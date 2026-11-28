@@ -219,6 +219,7 @@ docs/             design documentation
 | [`docs/LLD.md`](docs/LLD.md) | Detailed implementation design: modules, interfaces, data formats |
 | [`docs/ADR.md`](docs/ADR.md) | Architecture decision records |
 | [`docs/GLOSSARY.md`](docs/GLOSSARY.md) | How to write `glossary.txt` for a session |
+| [`docs/WORKFLOW.md`](docs/WORKFLOW.md) | Branches, commits, pull requests and releases |
 
 
 ## License
