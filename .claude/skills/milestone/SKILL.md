@@ -15,7 +15,7 @@ Determine the mode from the request: **start** or **close**. For "what is left /
    - The working tree is clean (`git status --short`). If not, ask the user how to proceed.
    - The previous milestone is closed: its plan file says `Status: closed`, or the user explicitly accepts overlapping.
 2. **Read** the milestone row in HLD §13 and every HLD/LLD section it references.
-3. **Branch:** create `milestone/m<n>-<short-name>` from `dev` (e.g. `milestone/m2-ingest-cli`). Never work on `main`.
+3. **Branch:** create `milestone/m<n>-<short-name>` from `dev` (e.g. `milestone/m2-ingest-cli`). Never work on `main`. `dev` is the repository's default branch, so a PR from the milestone branch targets `dev` by default; only release PRs target `main` (the `release` skill).
 4. **Slice the scope.** Split it into small slices, each one TDD cycle (`tdd` skill) and one commit (`conventional-commit` skill), roughly ≤ half a day of work. Each slice states:
    - its observable behaviour;
    - the public interface it touches (LLD section);

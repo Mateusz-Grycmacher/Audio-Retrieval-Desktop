@@ -65,6 +65,7 @@ build: AppImage packaging script added
 
 1. **Inspect:** run `git status --short`, `git diff --stat` and `git diff` (plus `git diff --cached` if something is already staged), and `git log --oneline -10` for context. The format defined in this skill wins over older history messages such as `init repo`.
 2. **Branch check:** if the current branch is `main`, do not commit there. Tell the user and propose creating a branch (the working branch is `dev`).
+   Never create `chore: release vX.Y.Z` commits, version bumps or tags by hand: python-semantic-release creates them on `main` (ADR-0009).
 3. **One logical change per commit.** If the diff contains unrelated changes (e.g. a feature plus an unrelated docs fix), split them: stage and commit each group separately, each with its own message. Keep code, its tests and its `docs/LLD.md` update **in the same commit**, as the project rules require.
 4. **Pre-commit checks for code changes** (anything in `src/`, `tests/`, `tools/`, `build/`, `pyproject.toml`):
    - Run the fast suite with `uv run pytest`, once `pyproject.toml` exists. **Do not commit on red** unless the user explicitly asks; report the failures instead.
