@@ -25,15 +25,19 @@ Conventions:
 src/ard/
 ├── __main__.py          # argument parsing: GUI (default) | ingest | search | export | import
 ├── core/
+│   ├── appdirs.py       # application directories (platformdirs, ARD_HOME)
+│   ├── errors.py        # ArdError hierarchy
+│   ├── logs.py          # logging setup, worker log forwarding
+│   ├── diagnostics.py   # diagnostic report
 │   ├── config.py        # Config (dataclass) ↔ config.toml
-│   ├── paths.py         # RootFolder, rel_path ↔ abs path, NFC normalization
+│   ├── paths.py         # RelPath, RootFolder, locate, name validation
 │   ├── platform/        # __init__.py (implementation selection), linux.py, windows.py
 │   ├── db/              # connection.py, schema.py, migrations/, repo.py, transfer.py
 │   ├── text/            # normalize.py, stem.py, highlight.py
-│   └── models/          # registry.py, mode_manager.py, onnx.py, device.py
+│   └── models/          # registry.py, mode_manager.py, onnx.py, device.py (no Qt)
 ├── ingest/              # scan.py, audio.py, asr.py, glossary.py, chunking.py, pipeline.py, worker.py
 ├── retrieval/           # search.py, fusion.py, rerank.py, locate.py
-└── ui/                  # main_window.py, search_tab.py, ingest_tab.py, player.py, dialogs/, strings.py
+└── ui/                  # main_window.py, mode_bridge.py, state_map.py, search_tab.py, ingest_tab.py, player.py, dialogs/, strings.py
 ```
 
 Dependencies between packages (allowed import directions):
@@ -46,55 +50,621 @@ ui ──► retrieval ──► core
 
 `ingest` and `retrieval` do not import each other. `core` imports nothing from the other packages.
 
-## 2. Configuration (`ard.core.config`) `[design]`
+## 2. Configuration (`ard.core.appdirs`, `ard.core.config`) `[design]`
 
-- File: `config.toml` in the configuration directory from `platformdirs` (HLD §4.1).
-- Keys: `root_folder`, `db_path`, `top_n`, `device` (`auto|cuda|cpu`), `asr.batch_size`, `asr.model`, `retrieval.preroll_s`, `retrieval.candidates` (default 50), `ui.selected_sessions`.
-- TODO: full list of keys with types, defaults and validation.
+Neither module imports Qt: both are also used by the worker process and the CLI.
+
+### 2.1 Application directories (`ard.core.appdirs`)
+
+All locations from HLD §4.1 are resolved in one place. No other module computes application paths.
+
+```python
+APP_NAME = "AudioRetrieval"
+
+def config_dir() -> Path: ...   # Linux ~/.config/AudioRetrieval;      Windows %APPDATA%\AudioRetrieval
+def data_dir() -> Path: ...     # Linux ~/.local/share/AudioRetrieval; Windows %LOCALAPPDATA%\AudioRetrieval
+def state_dir() -> Path: ...    # Linux ~/.local/state/AudioRetrieval; Windows %LOCALAPPDATA%\AudioRetrieval
+def logs_dir() -> Path: ...     # state_dir() / "logs"
+def models_dir() -> Path: ...   # data_dir() / "models"
+def temp_dir() -> Path: ...     # <system temp> / "AudioRetrieval"
+def default_db_path() -> Path: ...  # data_dir() / "index.db"
+```
+
+- Implemented with `platformdirs`: `appauthor=False` (no vendor subfolder on Windows), `roaming=True` only for `config_dir()`.
+- **`ARD_HOME` environment variable:** when set, every directory is placed under it (`$ARD_HOME/config`, `/data`, `/state`, `/temp`). It is used by tests (with `tmp_path`, so they never touch the real home) and allows a portable setup.
+- The functions only compute paths. Directories are created lazily, by the code that writes into them (`mkdir(parents=True, exist_ok=True)`).
+
+### 2.2 Data model
+
+Frozen dataclasses. A changed configuration is a new object, created with `dataclasses.replace`.
+
+```python
+Device = Literal["auto", "cuda", "cpu"]
+AsrModel = Literal["large-v3", "large-v3-turbo"]
+
+@dataclass(frozen=True)
+class AsrConfig:
+    model: AsrModel = "large-v3"
+    batch_size: int = 8                 # 1..32
+    beam_size: int = 5                  # 1..10
+
+@dataclass(frozen=True)
+class IngestConfig:
+    extensions: tuple[str, ...] = (".avi", ".mp4", ".mkv", ".mov", ".wmv", ".webm", ".m4v",
+                                   ".mp3", ".wav", ".m4a")
+    term_post_correction: bool = True   # HLD §11
+
+@dataclass(frozen=True)
+class RetrievalConfig:
+    candidates: int = 50                # per branch, 10..200
+    rrf_k: int = 60                     # 1..1000
+    preroll_s: float = 3.0              # 0..30
+
+@dataclass(frozen=True)
+class UiConfig:
+    selected_sessions: tuple[str, ...] = ()   # session NAMES; empty = all sessions
+    last_export_dir: Path | None = None
+    window_geometry: str | None = None        # base64 of QWidget.saveGeometry()
+
+@dataclass(frozen=True)
+class Config:
+    version: int = 1                    # config file format version
+    root_folder: Path | None = None     # None until chosen ("Wybierz folder źródłowy")
+    db_path: Path | None = None         # None = appdirs.default_db_path()
+    models_dir: Path | None = None      # None = appdirs.models_dir()
+    device: Device = "auto"
+    top_n: int = 10                     # 1..50
+    asr: AsrConfig = AsrConfig()
+    ingest: IngestConfig = IngestConfig()
+    retrieval: RetrievalConfig = RetrievalConfig()
+    ui: UiConfig = UiConfig()
+
+    def resolved_db_path(self) -> Path: ...
+    def resolved_models_dir(self) -> Path: ...
+```
+
+- `selected_sessions` stores session **names**, not database IDs. IDs change after an import (merge renumbers them, HLD §6.6), but names are stable.
+- Values that are not user settings (ASR language `pl`, VAD parameters, hallucination thresholds, chunking parameters) are **not** in the configuration. They are constants in their modules, because changing them affects data compatibility (`meta.chunking_version`) or quality, which is controlled by evaluation (HLD §10).
+
+### 2.3 File format
+
+`config_dir() / "config.toml"`, UTF-8. Default values are not written, so the file only contains what the user changed.
+
+```toml
+version = 1
+root_folder = "D:/Recordings"
+db_path = "D:/Recordings-index/index.db"
+device = "auto"
+top_n = 10
+
+[asr]
+batch_size = 12
+
+[ui]
+selected_sessions = ["Session_2026-01-15"]
+```
+
+- Paths are written with `/` (`Path.as_posix()`) and read back with `Path(...)`, so a file edited on Windows stays readable. Relative paths in the file are resolved against `config_dir()`.
+- Reading uses `tomllib` (standard library); writing uses `tomli-w`.
+
+### 2.4 Loading, validation and saving
+
+```python
+@dataclass(frozen=True)
+class ConfigIssue:
+    key: str                     # dotted key, e.g. "asr.batch_size"; "" for the whole file
+    kind: Literal["parse_error", "unknown_key", "invalid_value", "newer_version"]
+    detail: str                  # English, for the log
+
+@dataclass(frozen=True)
+class LoadResult:
+    config: Config
+    issues: tuple[ConfigIssue, ...]
+
+def load_config(path: Path | None = None) -> LoadResult: ...
+def save_config(config: Config, path: Path | None = None) -> None: ...
+
+class ConfigStore:
+    def __init__(self, path: Path | None = None) -> None: ...   # loads immediately
+    @property
+    def config(self) -> Config: ...
+    @property
+    def issues(self) -> tuple[ConfigIssue, ...]: ...           # from the initial load
+    def update(self, **changes: Any) -> Config: ...            # validate, save atomically, return new config
+```
+
+**Loading never fails.** A broken configuration must not prevent the app from starting:
+
+| Situation | Result |
+|---|---|
+| No file | Defaults, no issues (first start) |
+| TOML syntax error | File renamed to `config.toml.broken-<YYYYMMDD-HHMMSS>`, defaults, issue `parse_error` |
+| `version` greater than supported | File left untouched, defaults in memory, issue `newer_version`; `ConfigStore.update` refuses to save (so an older app never overwrites a newer file) |
+| Unknown key | Ignored, issue `unknown_key` |
+| Wrong type or out of range | That key uses its default, issue `invalid_value`; the other keys load normally |
+| `root_folder` points to a missing directory | Loaded as is. Checking existence is the job of the UI and `paths` (HLD §7.4), not of the configuration |
+
+- The GUI maps issues to Polish messages through `ard.ui.strings` (by `kind`) and shows them once after startup. The log always gets the English `detail`.
+- `ConfigStore.update(**changes)` takes top-level fields. Nested sections are passed as whole objects: `store.update(asr=replace(store.config.asr, batch_size=12))`. An invalid value raises `ValueError` and nothing is saved.
+- **Atomic save:** write to `config.toml.tmp` in the same directory, `flush` + `os.fsync`, then `platform.atomic_replace` (§3.4). Never leaves a half-written file, also on Windows.
+- Validation lives in one function `validate(raw: dict) -> tuple[Config, list[ConfigIssue]]`, used by both loading and `update`, so the rules cannot drift apart.
+- Format migrations: `version` exists from the start. When the format changes, `load_config` upgrades older files in memory, and the next save writes the new version.
 
 ## 3. Paths and platform (`ard.core.paths`, `ard.core.platform`) `[design]`
 
-- `to_rel(abs_path, root) -> str`: the result uses `/` as separator and is NFC-normalized.
-- `to_abs(rel_path, root) -> Path`: on Windows, falls back to a case-insensitive match when the file is missing (HLD §4.2).
-- `validate_name(name) -> list[Warning]`: detects characters and names forbidden on Windows, and case collisions.
-- `Platform` interface: `register_uri_scheme()`, `install_desktop_entry()`, `remove_desktop_entry()`, `prepare_cuda_libs()`, `open_external(path, t)`.
-- TODO: implementation details for Linux and Windows.
+### 3.1 Relative paths (`ard.core.paths`)
+
+A `RelPath` is the only form in which a recording's location is stored or passed between modules (HLD §4.2). It is portable: identical on Linux and Windows.
+
+```python
+RelPath = NewType("RelPath", str)
+
+class InvalidRelPath(ValueError): ...
+class PathOutsideRoot(ValueError): ...
+
+def normalize_rel(raw: str) -> RelPath: ...
+def to_rel(abs_path: Path, root: Path) -> RelPath: ...
+def to_abs(rel: RelPath, root: Path) -> Path: ...
+def session_of(rel: RelPath) -> str: ...
+```
+
+**`RelPath` invariants** (enforced by `normalize_rel`; every other constructor goes through it):
+- Unicode **NFC**.
+- Separator `/` only. `\` from Windows input is converted.
+- No leading `/`, no drive letter, no empty segments, no `.` or `..` segments, no trailing `/`.
+- At least two segments: `<session>/<file>` (deeper nesting allowed).
+
+Violations raise `InvalidRelPath`.
+
+**Functions:**
+- **`to_rel(abs_path, root)`:** makes both paths absolute **without resolving symlinks** (`os.path.abspath`), so a session folder that is a symlink stays inside the root. Raises `PathOutsideRoot` if `abs_path` is not under `root`, then applies `normalize_rel`.
+- **`to_abs(rel, root)`:** `root.joinpath(*rel.split("/"))`. Pure path arithmetic, no disk access.
+- **`session_of(rel)`:** the first segment.
+
+### 3.2 Root folder and locating files on disk
+
+```python
+NON_SESSION_DIRS = frozenset({"System Volume Information"})   # plus names starting with "." or "$" (ADR-0001)
+
+class RootFolder:
+    def __init__(self, path: Path) -> None: ...
+    @property
+    def path(self) -> Path: ...
+    def exists(self) -> bool: ...
+    def session_dirs(self) -> list[Path]: ...        # every first-level dir, except hidden/OS dirs (ADR-0001)
+    def to_rel(self, abs_path: Path) -> RelPath: ...
+    def to_abs(self, rel: RelPath) -> Path: ...
+    def locate(self, rel: RelPath) -> LocateResult: ...
+    def check_sample(self, rels: Sequence[RelPath], sample: int = 20) -> SampleCheck: ...
+
+@dataclass(frozen=True)
+class LocateResult:
+    path: Path | None
+    match: Literal["exact", "normalized", "ambiguous", "missing"]
+
+@dataclass(frozen=True)
+class SampleCheck:               # "Znaleziono 212 z 215 nagrań" (HLD §7.4)
+    checked: int
+    found: int
+```
+
+- **`locate`** first tries the exact path. If it does not exist, it walks segment by segment and compares directory entries by **`casefold(NFC(name))`**. This finds files whose case differs (a Windows copy) or whose names are stored in NFD (copied from macOS or through Samba). It runs on **both** systems.
+  - Exactly one candidate per segment: `normalized`.
+  - More than one: `ambiguous` and `path=None`. The UI then reports the conflict instead of guessing.
+  - Directory listings are cached per directory (LRU, 256 entries) for the lifetime of a `RootFolder`. The scan creates a new instance, so the cache never goes stale across scans.
+- **`check_sample`** checks a deterministic sample (every k-th path of the sorted list), so the startup check (HLD §7.4) stays fast for 500 h. The GUI shows the result and, when `found < checked`, suggests changing the folder.
+- Every first-level folder is a session; no name is reserved (ADR-0001). Folders whose names start with `.` or `$`, and those in `NON_SESSION_DIRS`, are skipped silently: they are created by the OS or by sync tools.
+- Files lying directly in the root are not recordings. The scan reports each of them as an issue of kind `outside_session` (§3.3), shown in the „Indeksowanie” tab; they never block indexing.
+
+### 3.3 Name validation (portability)
+
+```python
+@dataclass(frozen=True)
+class NameIssue:
+    rel: RelPath
+    kind: Literal["forbidden_char", "reserved_name", "trailing_dot_or_space",
+                  "segment_too_long", "path_too_long", "case_collision", "outside_session"]
+    severity: Literal["blocking", "warning", "info"]
+    detail: str
+
+def validate_rel(rel: RelPath, root: Path) -> list[NameIssue]: ...
+def find_case_collisions(rels: Iterable[RelPath]) -> list[NameIssue]: ...
+```
+
+Rules, applied on **every** OS (the database must work on Windows even when it is built on Linux):
+
+| Kind | Rule |
+|---|---|
+| `forbidden_char` | A segment contains any of `< > : " \ \| ? *` or a control character U+0000–U+001F |
+| `reserved_name` | A segment's stem, case-insensitive, is `CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9` or `LPT1`–`LPT9`. This also covers names with an extension, e.g. `nul.avi` |
+| `trailing_dot_or_space` | A segment ends with `.` or a space |
+| `segment_too_long` | A segment is longer than 255 characters |
+| `path_too_long` | `len(str(to_abs(rel, root)))` > 259: a warning only, because Windows long-path support is not guaranteed on the client machine |
+| `case_collision` | Two paths differ only by `casefold(NFC(...))`. They would overwrite each other on Windows |
+| `outside_session` | A file lies directly in the root, outside any session folder (`info`) |
+
+Severity: `path_too_long` is a `warning`, `outside_session` is `info`, and all other kinds are `blocking`.
+
+**Blocking rule (ADR-0002).** `start_ingestion` (§5) refuses to start when any recording **selected for indexing** has a `blocking` issue. This includes a case collision between a selected recording and any other file. The „Indeksowanie” tab always lists all issues in the root with their reason, and the confirmation dialog names the blocking ones. Issues in recordings that are not selected do not block the run. Files on disk are never renamed by the app.
+
+### 3.4 Platform layer (`ard.core.platform`)
+
+All OS-specific code lives here (HLD §8.4). Other modules call only the interface below.
+
+```python
+class Platform(Protocol):
+    name: Literal["linux", "windows"]
+
+    def prepare_cuda_libs(self) -> CudaLibsReport: ...
+    def atomic_replace(self, src: Path, dst: Path) -> None: ...
+    def lock_file(self, path: Path) -> FileLock: ...        # raises DbLocked if held elsewhere
+    def install_desktop_entry(self, executable: Path, icon: Path) -> None: ...
+    def remove_desktop_entry(self) -> None: ...
+    def register_uri_scheme(self, executable: Path) -> None: ...
+    def open_in_vlc(self, path: Path, start_s: float | None) -> bool: ...
+    def show_in_folder(self, path: Path) -> bool: ...
+
+def current() -> Platform: ...       # chosen once by sys.platform; tests inject a fake
+
+@dataclass(frozen=True)
+class CudaLibsReport:
+    loaded: tuple[str, ...]          # library names
+    missing: tuple[str, ...]
+    error: str | None
+```
+
+| Method | Linux (`linux.py`) | Windows (`windows.py`) |
+|---|---|---|
+| `prepare_cuda_libs` | Preloads `libcublas`, `libcublasLt` and `libcudnn*` from the bundled `nvidia-*` wheel directories with `ctypes.CDLL(..., RTLD_GLOBAL)`, in dependency order | `os.add_dll_directory()` for each bundled `nvidia/*/bin` directory |
+| `atomic_replace` | `os.replace` | `os.replace`, retried up to 10× every 100 ms on `PermissionError` (antivirus or the search indexer holding the file) |
+| `lock_file` | Exclusive `fcntl.flock(LOCK_EX \| LOCK_NB)` on the lock file; released on close or process exit | `msvcrt.locking(LK_NBLCK)` on the first byte of the lock file; released on close or process exit |
+| `install_desktop_entry` | Writes `~/.local/share/applications/ard.desktop` (with `MimeType=x-scheme-handler/ard;`) and the icon into `~/.local/share/icons/hicolor/256x256/apps/ard.png`. `executable` = the AppImage path from the `APPIMAGE` environment variable | No-op: the Inno Setup installer creates the shortcuts |
+| `remove_desktop_entry` | Deletes the files above and the `mimeapps.list` entry | No-op: the uninstaller handles it |
+| `register_uri_scheme` | Sets `x-scheme-handler/ard=ard.desktop` in `~/.config/mimeapps.list`, editing the file directly, preserving other entries and saving atomically (no `xdg-mime` subprocess) | Checks or repairs `HKCU\Software\Classes\ard` via `winreg`, which the installer normally creates |
+| `open_in_vlc` | VLC from `shutil.which("vlc")`, started with `--start-time=<s>` (`subprocess.Popen`, detached, argument list, no shell) | VLC path from the registry (`HKLM\SOFTWARE\VideoLAN\VLC`) or `%ProgramFiles%\VideoLAN\VLC\vlc.exe` |
+| `show_in_folder` | Returns `False`; the UI opens the parent folder with `QDesktopServices` | `explorer.exe /select,<path>` |
+
+- **`prepare_cuda_libs` never raises.** It must run **before** the first import of `ctranslate2` or `onnxruntime`: in the GUI process at startup, and as the first statement of the worker entry point. Its report feeds the device detection (§5) and the „Pomoc → Diagnostyka” report.
+- Methods that start external programs return `False` when the program is not available. The UI then falls back to its default behaviour (HLD §7.2). They never pass user data through a shell.
+- `atomic_replace` is the single implementation of atomic file replacement. It is used for `config.toml` (§2.4), the database import in „Zastąp” mode (§4) and `mimeapps.list`.
+- `ard.core.platform` does not import Qt. Qt-based fallbacks live in `ard.ui`.
 
 ## 4. Database (`ard.core.db`) `[design]`
 
-- DDL schema: HLD §5 (to be moved here together with the migrations once implemented).
-- Connections:
-  - `PRAGMA journal_mode=WAL`, `foreign_keys=ON`, `busy_timeout`;
-  - loading the `sqlite-vec` extension;
-  - swappable vector backend (`sqlite-vec` | numpy), chosen in M0.
-- Repositories: `SessionRepo`, `RecordingRepo`, `SegmentRepo`, `ChunkRepo`, `MetaRepo`.
-- Stage transactions:
-  - `commit_transcription(recording_id, segments)` sets the status to `transcribed`;
-  - `commit_index(recording_id, chunks, vectors)` sets the status to `done`.
-- `transfer.py`: `export_db(dst)`, `import_replace(src)`, `import_merge(src) -> MergeReport` (HLD §6.6).
-- TODO: migrations (`schema_version`), step-by-step merge algorithm, ID renumbering.
+Plain `sqlite3` from the standard library, no ORM. Vectors are stored and searched with the `sqlite-vec` extension from the start (Python package `sqlite-vec`, loaded per connection).
+
+### 4.1 Connections (`connection.py`)
+
+```python
+def open_db(path: Path, *, create: bool = False, read_only: bool = False) -> sqlite3.Connection: ...
+
+@contextmanager
+def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]: ...   # BEGIN IMMEDIATE … COMMIT / ROLLBACK
+```
+
+- Every connection:
+  - `isolation_level=None` (transactions only through `transaction()`);
+  - `PRAGMA journal_mode=WAL`, `synchronous=NORMAL`, `foreign_keys=ON`, `busy_timeout=5000`;
+  - `sqlite_vec.load(conn)` (requires `enable_load_extension`; that the bundled Python supports it on both systems is checked in M0).
+- One connection per thread and per process. Connections are never shared across processes: the worker opens its own.
+- `read_only=True` opens with the URI `file:…?mode=ro`. It is used to validate and plan imports from `.ardb` files, which are never modified.
+- On open, `open_db` checks `meta` (§4.6):
+  - an older `schema_version` causes a backup and then the migrations (`db-migration` skill);
+  - a newer one raises `SchemaTooNew`;
+  - a file that is not an ARD database raises `NotAnArdDatabase`.
+
+### 4.2 Database lock and single instance
+
+- Only **one instance of the application** runs per user (ADR-0003, HLD R13). See §8.1.
+- In addition, the GUI process holds an OS-level lock on `<db>.lock` while the database is open (`platform.lock_file`: `fcntl.flock` on Linux, `msvcrt.locking` on Windows). A second process that tries to open the same database for writing gets `DbLocked`. This also covers a second user on a shared disk.
+- The worker process is started by the lock owner and opens the database without taking the lock.
+
+### 4.3 Schema
+
+The DDL is in HLD §5. It moves into this section, with the migration list, when it is implemented. Additions and refinements:
+
+- `meta` also stores `app_version`, the version of the app that last wrote the database (for diagnostics).
+- Vectors table, with the session as a metadata column for filtering:
+  ```sql
+  CREATE VIRTUAL TABLE chunks_vec USING vec0(
+    chunk_id   INTEGER PRIMARY KEY,
+    session_id INTEGER,                           -- metadata column, for the session filter
+    embedding  float[1024] distance_metric=cosine
+  );
+  ```
+  Filtered KNN: `WHERE embedding MATCH ? AND k = ? AND session_id IN (…)`. If M0 shows that `IN` is not supported on metadata columns, the fallback is one KNN query per selected session, with the results merged by distance.
+- FTS rows (`chunks_fts`, external content) are written explicitly in the same transaction as `chunks`, without triggers.
+
+### 4.4 Repositories and stage transactions (`repo.py`)
+
+Repositories are thin classes over one connection: `MetaRepo`, `SessionRepo`, `RecordingRepo`, `SegmentRepo`, `ChunkRepo`. Input and output types are frozen dataclasses (`RecordingRow`, `SegmentIn`, `ChunkIn`, …), defined in `ard.core.db.types`.
+
+**Stage writes**, each one transaction (HLD §5 "Consistency"):
+
+```python
+def commit_transcription(conn, recording_id: int, segments: Sequence[SegmentIn], asr_model: str,
+                         glossary_hash: str | None) -> None: ...
+def commit_index(conn, recording_id: int, chunks: Sequence[ChunkIn], vectors: np.ndarray,
+                 chunking_version: int) -> None: ...
+def mark_error(conn, recording_id: int, message: str) -> None: ...
+```
+
+- **`commit_transcription`:**
+  1. Deletes any previous segments, chunks, FTS rows and vectors of the recording (a reprocess).
+  2. Inserts the segments and sets `status='transcribed'`.
+- **`commit_index`:**
+  1. Deletes the recording's previous chunks, FTS rows and vectors.
+  2. Inserts the new ones and sets `status='done'`, `processed_at=now (UTC)`, `origin_host`, `origin_db_id`.
+  3. Checks that `len(vectors) == len(chunks)` and that `vectors.shape[1] == meta.embedding_dim`, before writing anything.
+- **`mark_error`:** sets `status='error'` and `error_msg`, and keeps the derived data of the previous successful stage.
+
+**Status transitions:**
+
+| From | Event | To |
+|---|---|---|
+| — | Scan finds a new file | `pending` |
+| `pending` | `commit_transcription` | `transcribed` |
+| `transcribed` | `commit_index` | `done` |
+| any | Processing fails | `error` |
+| any | Scan: the fingerprint changed (file replaced) | `pending`; derived data deleted in the same transaction |
+| `error` | „Przetwórz ponownie”, or the fingerprint changed | `pending` |
+| `done`, `transcribed` | „Przetwórz ponownie” | `pending` (full reprocess) |
+| `done` | Re-embedding (embedding model or `chunking_version` changed) | `transcribed` |
+
+- Recordings in `error` are **not** retried automatically by „Uruchom indeksowanie → wszystkie nowe”. A broken file therefore does not slow down every run.
+- Search reads only `done` recordings.
+- A file missing from disk keeps its status. "Missing" is computed by the scan and by `RootFolder.locate` (§3.2), not stored.
+- **Deleting a recording** from the database ("removed from disk, delete from database") deletes the recording and all its derived rows. No tombstone is kept: a later „Scal” import from a database that still has the recording adds it back (HLD §6.6, the user's decision).
+
+### 4.5 Export and import (`transfer.py`)
+
+```python
+def export_db(conn, dst: Path, sessions: Collection[str] | None = None) -> ExportReport: ...
+def import_replace(current: Path, src: Path) -> None: ...
+def plan_merge(conn, src: Path) -> MergePlan: ...
+def apply_merge(conn, plan: MergePlan) -> MergeReport: ...
+```
+
+**Export:**
+1. Online backup (`conn.backup`) into a temporary file next to `dst`, safe during indexing: only committed recordings are included.
+2. If `sessions` is given, the other sessions are deleted from the temporary copy.
+3. `VACUUM INTO dst`, then the temporary file is deleted.
+
+The result is a standalone `.ardb`, i.e. an SQLite file with the same schema.
+
+**Common validation of `src`,** done on a temporary **copy** of `src`, so the source file is never modified:
+1. `PRAGMA integrity_check` must pass. Otherwise `CorruptDatabase` is raised.
+2. A copy with an older schema is migrated.
+3. A newer schema raises `SchemaTooNew`.
+4. `embedding_model`, `embedding_model_revision` and `embedding_dim` must equal the local values. Otherwise `EmbeddingMismatch` is raised, with the option to re-embed (HLD §6.6).
+
+**„Zastąp” (replace):**
+1. The current database is backed up as `<db>.bak-<YYYYMMDD-HHMMSS>`; the 3 newest backups are kept.
+2. All connections in the GUI process are closed.
+3. The validated copy is moved in with `platform.atomic_replace`.
+4. The database is reopened.
+
+**„Scal” (merge), in two steps:**
+1. **`plan_merge`** attaches the validated copy (`ATTACH DATABASE … AS src`) and computes a `MergePlan`. It writes nothing.
+   - Each source recording is matched to a local one by `rel_path`, or else by `fingerprint` (a moved file).
+   - The action follows the HLD §6.6 table: `add`, `replace`, `keep_local` or `skip`.
+   - The "version matching the file on the local disk" is decided by comparing each side's `fingerprint` with a fingerprint computed from the local file (§6.2), when the file exists.
+   - The GUI shows the summary from the plan („+12 nagrań, 3 zaktualizowane, 0 konfliktów”) and asks for confirmation.
+2. **`apply_merge`** first backs up the database (as for „Zastąp”). Then, in **one transaction**:
+   - sessions are upserted by name;
+   - for every `replace`, the local recording and its derived rows are deleted;
+   - for every `add`/`replace`, the recording is inserted with a new local ID, then its segments and chunks are copied with ID remapping (`old_chunk_id → new_chunk_id`), and the FTS rows and vectors are written for the new chunk IDs and the local `session_id`.
+
+   The plan carries a hash of the source copy and of the local `meta.updated_at`. If either changed since planning, `apply_merge` refuses (`StalePlan`).
+
+```python
+@dataclass(frozen=True)
+class MergeReport:
+    added: int
+    replaced: int
+    kept_local: int
+    skipped: int
+    backup_path: Path
+```
+
+Import is not available outside the RETRIEVAL mode (HLD §6.5). `ModeManager` (§5) enforces this.
+
+### 4.6 Errors
+
+All errors derive from `DbError`:
+- `NotAnArdDatabase`;
+- `SchemaTooNew(found: int, supported: int)`;
+- `EmbeddingMismatch(local: str, other: str)`;
+- `CorruptDatabase(detail: str)`;
+- `DbLocked(path: Path)`;
+- `StalePlan`.
+
+The UI maps each error type to a Polish message through `ard.ui.strings`.
 
 ## 5. Models and modes (`ard.core.models`) `[design]`
 
-### 5.1 `ModeManager`
+`ard.core.models` is pure Python and does not import Qt. The GUI uses it through a thin Qt adapter in `ard.ui` (§5.5). The CLI and the tests use it directly.
 
-States: `RETRIEVAL`, `SWITCHING_TO_INGEST`, `INGESTING`, `SWITCHING_TO_RETRIEVAL`, `IDLE` (no models, e.g. before a model pack is chosen).
+### 5.1 Device detection (`device.py`)
 
 ```python
-class ModeManager(QObject):
-    state_changed = Signal(Mode)
+MIN_DRIVER = {"linux": (525, 60), "windows": (528, 33)}   # HLD §8.1
 
-    def retrieval_models(self) -> RetrievalModels: ...   # AssertionError outside RETRIEVAL
-    def start_ingestion(self, job: IngestJob) -> None: ...
-    def interrupt(self, mode: Literal["now", "after_current"]) -> None: ...
+@dataclass(frozen=True)
+class GpuInfo:
+    name: str
+    driver_version: str
+    total_mb: int
+    free_mb: int
+
+@dataclass(frozen=True)
+class DeviceReport:
+    requested: Device                     # from the configuration
+    chosen: Literal["cuda", "cpu"]
+    reason: str                           # e.g. "driver 510.47 < 525.60"; English, for the log and Diagnostics
+    gpu: GpuInfo | None
+    cuda_libs: CudaLibsReport             # from platform.prepare_cuda_libs() (§3.4)
+
+def detect_device(requested: Device) -> DeviceReport: ...
+def free_vram_mb() -> int | None: ...    # None without an NVIDIA GPU / pynvml
+def wait_for_vram(target_free_mb: int, timeout_s: float = 5.0, poll_s: float = 0.2) -> bool: ...
 ```
 
-- TODO: transition diagram with events and error conditions, VRAM verification procedure (thresholds, timeouts).
+- **`auto`** chooses `cuda` only if:
+  - `pynvml` sees a GPU;
+  - the driver meets `MIN_DRIVER`;
+  - `prepare_cuda_libs` loaded everything.
 
-### 5.2 Model registry
+  Otherwise it chooses `cpu`, with the reason.
+- **`cuda`** requested explicitly but not available: the app falls back to `cpu` the same way, and the status bar shows the CPU-mode message (HLD §8.1).
+- Whether the models really initialize on the GPU is confirmed only when they are first loaded (§5.3). An initialization error there also leads to `cpu`.
 
-- The model pack's `manifest.json`: name, revision, SHA-256, path and type (ct2 | onnx).
-- TODO: manifest format, verification, and loading with CPU fallback.
+### 5.2 Model registry (`registry.py`)
+
+The model pack is described by `manifest.json` at the root of the models directory:
+
+```json
+{
+  "format": 1,
+  "pack_version": "2026.11.1",
+  "models": [
+    {
+      "role": "asr",
+      "id": "whisper-large-v3",
+      "kind": "ct2",
+      "precision": "float16",
+      "vram_mb": 4600,
+      "source": {"repo": "Systran/faster-whisper-large-v3", "revision": "<commit sha>"},
+      "path": "whisper-large-v3",
+      "files": [{"path": "model.bin", "size": 3087284237, "sha256": "…"}]
+    }
+  ]
+}
+```
+
+- **Roles:**
+  - `asr`: large-v3, fp16;
+  - `asr_light`: large-v3-turbo. It is used both on the GPU (fp16, ADR-0004) and on the CPU (int8);
+  - `embedding`;
+  - `reranker`.
+- **`vram_mb`** is the measured peak VRAM of the model at the default batch size. It is measured when the pack is built (M0) and used for the pre-check in §5.3.
+
+```python
+class ModelRegistry:
+    def __init__(self, models_dir: Path) -> None: ...
+    def check(self, *, full: bool = False) -> RegistryReport: ...   # full=False: presence + sizes; full=True: SHA-256
+    def model(self, role: ModelRole) -> ModelEntry: ...              # raises ModelMissing
+    @property
+    def pack_version(self) -> str: ...
+
+def install_pack(zip_path: Path, models_dir: Path, progress: Callable[[float], None],
+                 cancel: threading.Event) -> RegistryReport: ...
+```
+
+- **`check(full=False)`** runs at every start: it checks presence and sizes, which is fast. **`check(full=True)`** runs after unpacking and from „Pomoc → Diagnostyka”.
+- **`install_pack`** unpacks into a temporary sibling directory, runs the full check, then swaps the directories (`platform.atomic_replace` on the directory, with the old one removed afterwards). A failed or cancelled install leaves the previous pack intact.
+- A pack whose `embedding` model (id, revision, dimension) differs from the database's `meta` is installed, but the app reports that the database needs re-embedding (HLD §6.6, §8).
+
+### 5.3 `ModeManager` (`mode_manager.py`)
+
+The single owner of models and of the worker process (HLD §2.1, §2.2).
+
+**States:**
+
+| State | Models in memory | Meaning |
+|---|---|---|
+| `IDLE` | none | No usable model pack, or before `start()` |
+| `LOADING_RETRIEVAL` | being loaded | At startup or after indexing |
+| `RETRIEVAL` | embedding + reranker (GUI process) | Search available (default) |
+| `SWITCHING_TO_INGEST` | being released | Retrieval models released, VRAM pre-check |
+| `INGESTING` | worker process only | Stage A or B running |
+| `SWITCHING_TO_RETRIEVAL` | none | Worker ended, VRAM check before reloading |
+
+**Transitions:**
+
+| From | Event | To |
+|---|---|---|
+| `IDLE` | `start()` with a valid pack | `LOADING_RETRIEVAL` |
+| `LOADING_RETRIEVAL` | models loaded | `RETRIEVAL` |
+| `LOADING_RETRIEVAL` | GPU initialization fails | stays, retries on CPU and reports it; on a CPU failure → `IDLE` + error |
+| `RETRIEVAL` | `start_ingestion(job)` passes the pre-flight | `SWITCHING_TO_INGEST` |
+| `SWITCHING_TO_INGEST` | retrieval models released and the VRAM pre-check passed (or the user chose an option, see below) | `INGESTING` |
+| `SWITCHING_TO_INGEST` | `interrupt("now")` or "Cancel" in the VRAM prompt | `LOADING_RETRIEVAL` |
+| `INGESTING` | the last stage finished, `interrupt` completed, or a fatal error | `SWITCHING_TO_RETRIEVAL` |
+| `SWITCHING_TO_RETRIEVAL` | the worker has exited and VRAM is back to the baseline (or the timeout passed, with a warning) | `LOADING_RETRIEVAL` |
+
+**Interface:**
+
+```python
+class ModeManager:
+    def __init__(self, registry: ModelRegistry, loader: RetrievalLoader, launcher: WorkerLauncher,
+                 device: DeviceReport, clock: Clock = SystemClock()) -> None: ...
+    @property
+    def state(self) -> Mode: ...
+    def add_listener(self, listener: Callable[[ModeEvent], None]) -> None: ...
+    def start(self) -> None: ...
+    def retrieval_models(self) -> RetrievalModels: ...          # WrongMode outside RETRIEVAL
+    def start_ingestion(self, job: IngestJob) -> None: ...      # PreflightFailed with the reasons
+    def interrupt(self, how: Literal["now", "after_current"]) -> None: ...
+    def answer(self, prompt_id: str, choice: str) -> None: ...  # reply to a PromptRequired event
+    def shutdown(self, timeout_s: float = 10.0) -> None: ...    # app close: interrupt("now") + release everything
+```
+
+- **Threading:**
+  - Public methods are called from one thread (the GUI thread).
+  - Loading, releasing and waiting run on a single internal worker thread, so the GUI never blocks. A method called in a state that does not allow it raises `WrongMode`.
+  - Events (`StateChanged`, `Progress`, `PromptRequired`, `Error`, plus everything forwarded from the worker's IPC messages, §6.1) are delivered to the listeners **from the internal thread**. The Qt adapter re-emits them as queued signals.
+- **Dependency injection** (`RetrievalLoader`, `WorkerLauncher`, `Clock`, and the VRAM probe taken from `device.py`) keeps the state machine testable with `FakeModelLoader` and without a GPU (LLD §10).
+- **Pre-flight of `start_ingestion`:** it is refused (`PreflightFailed`) when:
+  - the state is not `RETRIEVAL`;
+  - the job contains no recording;
+  - any selected recording has a `blocking` name issue (§3.3, ADR-0002);
+  - the database is not writable.
+- **VRAM pre-check (ADR-0004):** after the retrieval models are released and `wait_for_vram` confirms the baseline, `free_vram_mb()` is compared with `vram_mb` of the `asr` model plus a 500 MB margin. If it is lower, a `PromptRequired(kind="low_vram")` is emitted, with these choices:
+  - `retry`: check again, e.g. after the user closed other programs;
+  - `light_model`: `asr_light` on the GPU;
+  - `cpu`: `asr_light` int8 on the CPU;
+  - `cancel`: return to search.
+
+  The state stays `SWITCHING_TO_INGEST` until `answer()` is called.
+- **GPU failure during a stage (ADR-0004):** the worker reports `GpuFailure` (§6.1) after its own batch reduction has run out (§6.3). The manager emits `PromptRequired(kind="gpu_failure")` with the choices `cpu` (continue the remaining queue on the CPU) and `stop`.
+- **Model used per recording:** stage A stores the exact model and device in `recordings.asr_model`, e.g. `large-v3/cuda-float16` or `large-v3-turbo/cpu-int8`, so quality differences can be traced and reprocessed later.
+- **Interruption:**
+  - **`interrupt("now")`:**
+    1. sets the worker's `cancel_event`;
+    2. after 5 s, `terminate()`;
+    3. after another 2 s, `kill()`.
+
+    It then moves to `SWITCHING_TO_RETRIEVAL` (HLD §2.2).
+  - **`interrupt("after_current")`:**
+    - in stage A: sets `stop_after_current`; the worker finishes the current recording and ends the stage; **stage B still runs** for the recordings transcribed in this run, so they become searchable;
+    - in stage B: the remaining recordings of stage B are processed.
+
+    In both cases „Przerwij teraz” stays available.
+- **VRAM release check between modes:**
+  - The baseline `free_vram_mb()` is recorded at startup, before any model is loaded.
+  - After the retrieval models are released, or after the worker exits, `wait_for_vram(baseline − 200 MB)` must succeed within 5 s.
+  - When it does not, the transition continues with a warning in the log and the Diagnostics report. This is only possible for the retrieval models: the worker process exit always frees its memory.
+
+### 5.4 Retrieval models (`onnx.py`)
+
+```python
+@dataclass(frozen=True)
+class RetrievalModels:
+    embedder: Embedder        # embed_query(text) -> np.ndarray; embed_passages(texts) -> np.ndarray
+    reranker: Reranker        # score(query, passages) -> np.ndarray
+    device: Literal["cuda", "cpu"]
+```
+
+- These are ONNX Runtime sessions with `CUDAExecutionProvider` or `CPUExecutionProvider`, and a tokenizer from the `tokenizers` package (no `transformers`). The `"zapytanie: "` query prefix for mmlw is applied inside `embed_query`.
+- `Embedder` is also used by stage B in the worker, constructed there from the same registry entry, so documents and queries go through identical code (HLD §8.2).
+- `RetrievalLoader.unload()` drops all session references and calls `gc.collect()`. The VRAM check is done by `ModeManager`.
+
+### 5.5 Qt adapter (`ard.ui.mode_bridge`)
+
+- `ModeBridge(QObject)` wraps `ModeManager`. It registers a listener and re-emits each `ModeEvent` as a Qt signal (`stateChanged`, `progress`, `promptRequired`, `error`, …) with `Qt.QueuedConnection` semantics, so slots always run in the GUI thread.
+- Widgets never call `ModeManager` directly; they go through the bridge.
+- The mapping of states to enabled and disabled widgets lives in a plain class (`ui/state_map.py`), unit-tested without Qt (LLD §10).
 
 ## 6. Ingestion (`ard.ingest`) `[design]`
 
@@ -112,9 +682,12 @@ class ModeManager(QObject):
 | `RecordingDone` | `recording_id`, `status` |
 | `RecordingFailed` | `recording_id`, `error` |
 | `Log` | `level`, `message` |
+| `BatchReduced` | `recording_id`, `old_batch_size`, `new_batch_size` |
+| `GpuFailure` | `recording_id`, `error` (after the batch reduction ran out, ADR-0004) |
 | `StageFinished` | `stage`, `interrupted: bool` |
 
-- Interruption: `cancel_event` (cooperative), then `terminate()` after 5 s, then `kill()` after another 2 s (HLD §2.2).
+- Interruption: `cancel_event` (cooperative), then `terminate()` after 5 s, then `kill()` after another 2 s (HLD §2.2). `stop_after_current` (a second `Event`) ends the stage after the current recording (§5.3).
+- **CUDA out-of-memory in the worker (ADR-0004):** the current recording is retried with half the batch size, down to 1, with a `BatchReduced` message each time. Any other CUDA error, or an out-of-memory error at batch size 1, ends the stage with `GpuFailure`; the recording returns to its previous status.
 - TODO: serialization format, exception handling and process exit codes.
 
 ### 6.2 Scan, audio, ASR, chunking, glossary
@@ -123,7 +696,24 @@ class ModeManager(QObject):
 - `audio.py`: `extract_wav(src, dst, cancel) -> AudioInfo` (time from sample count, AVI checks, HLD §6.7).
 - `asr.py`: parameters from HLD §6.3, hallucination filter.
 - `chunking.py`: `make_chunks(segments, params) -> list[Chunk]` (HLD §6.4).
-- `glossary.py`: `build_glossary(session_dir, global_dir) -> Glossary` (HLD §11).
+- `glossary.py`: `build_glossary(session_dir) -> Glossary`: PDFs anywhere in the session folder plus its `glossary.txt` (HLD §11, ADR-0001).
+  - PDF text via `pypdfium2` (ADR-0006).
+  - `Glossary` holds `terms: list[Term]` ordered by priority. Each `Term` has:
+    - `display: str`, the form used in prompts;
+    - `stem_key: str`;
+    - `forms: frozenset[str]`, the surface forms (ADR-0007);
+    - `score: float`;
+    - `source: Literal["glossary", "pdf"]`.
+  - `glossary.txt` format (user-facing guide: `docs/GLOSSARY.md`):
+    - UTF-8, with or without a BOM (Windows Notepad);
+    - one entry per line; a `#` starts a comment; empty lines are ignored;
+    - an entry is a term of one or more words, written exactly as it should appear in the transcript;
+    - the first form on a line is the display form; further forms of the same term may follow after ` | ` (e.g. `administrator danych | administratora danych | administratorem danych`).
+  - Priority:
+    - all `glossary.txt` entries come first, in file order;
+    - then the PDF terms by score;
+    - prompts take terms in this order until the token budget is used.
+  - Invalid lines (longer than 100 characters, or containing a control character) are skipped with an `info` issue shown in the glossary preview.
 - TODO: data structures (`Segment`, `Word`, `Chunk`), exact thresholds and algorithms.
 
 ## 7. Retrieval (`ard.retrieval`) `[design]`
@@ -138,14 +728,104 @@ Steps, in order: `normalize` → `bm25_candidates` and `dense_candidates` in par
 
 ## 8. GUI (`ard.ui`) `[design]`
 
+### 8.1 Single instance (ADR-0003)
+
+- At startup, before any model is loaded, the app tries to connect to a `QLocalServer` named `ard-<hash of the user name>`.
+  - If the server answers, the app sends its command-line arguments (e.g. an `ard://open?...` link) as one UTF-8 JSON message and exits with code 0.
+  - Otherwise it starts the server itself.
+- The running instance raises and activates its window, and handles a received `ard://` link like a click on a result.
+- A stale server name, left by a crashed process, is removed with `QLocalServer.removeServer` before listening.
+- CLI subcommands (`ard ingest`, `ard search`) are development tools. They do not start the server, but they respect the database lock (§4.2).
+
+### 8.2 Main window and tabs
+
 - `MainWindow`: shared bar (source folder, database, GPU and mode status), tabs, menus „Plik” (*File*) and „Pomoc → Diagnostyka” (*Help → Diagnostics*).
 - `SearchTab`, `IngestTab`, `PlayerWidget` (QMediaPlayer + synchronized transcript).
 - `strings.py`: all GUI texts, in Polish.
 - TODO: mapping `ModeManager` states to widget states, handling of the `ard://` scheme.
 
-## 9. Error handling and logging `[design]`
+## 9. Error handling and logging (`ard.core.errors`, `ard.core.logs`, `ard.core.diagnostics`) `[design]`
 
-- TODO: exception hierarchy, user-facing messages, log rotation, diagnostic report.
+### 9.1 Exception hierarchy (`errors.py`)
+
+Every **expected** failure, i.e. one the user can understand or act on, is an `ArdError`. Anything else is a bug and is handled by §9.4.
+
+```python
+class ArdError(Exception):
+    code: ClassVar[str]                  # stable key, e.g. "db.schema_too_new"; maps to a Polish message
+    def __init__(self, detail: str = "", **params: Any) -> None: ...   # detail: English, for logs; params: message placeholders
+```
+
+| Base | Subclasses (`code`) | Defined in |
+|---|---|---|
+| `PathError` | `InvalidRelPath` (`path.invalid`), `PathOutsideRoot` (`path.outside_root`) | §3.1 |
+| `PlatformError` | `CudaLibsUnavailable` (`platform.cuda_libs`) | §3.4 |
+| `DbError` | `NotAnArdDatabase`, `SchemaTooNew`, `EmbeddingMismatch`, `CorruptDatabase`, `DbLocked`, `StalePlan` (`db.*`) | §4.6 |
+| `ModelError` | `ModelMissing`, `PackInvalid`, `ModelInitFailed` (`model.*`) | §5.2 |
+| `ModeError` | `WrongMode`, `PreflightFailed` (`mode.*`; `PreflightFailed` carries the list of reasons) | §5.3 |
+| `IngestError` | `AudioDecodeFailed`, `AsrFailed`, `GpuFailure` (`ingest.*`) | §6 |
+
+- `InvalidRelPath` and `PathOutsideRoot` also derive from `ValueError`, as declared in §3.1.
+- Inside the worker process, `IngestError`s for one recording end as `mark_error` + `RecordingFailed` (§4.4, §6.1), and the stage continues with the next recording. Only `GpuFailure` ends the stage (ADR-0004).
+- Every `code` must have a message in `ard.ui.strings`. A unit test checks that every `ArdError` subclass has a non-empty `code` with a matching string.
+
+### 9.2 User-facing messages
+
+- The GUI shows the Polish message for `code`, formatted with `params`. The English `detail` and the traceback go into a collapsed „Szczegóły” (*Details*) section with a „Kopiuj” (*Copy*) button.
+- Errors that do not stop work (e.g. an issue loaded from `config.toml`, a VRAM warning) go to the status bar or to a non-modal notification. Errors that need a decision use a dialog. The `PromptRequired` events of `ModeManager` (§5.3) are always dialogs.
+
+### 9.3 Logging (`logs.py`)
+
+```python
+def setup_logging(*, level: str | None = None) -> None: ...          # GUI process and CLI
+def worker_log_handler(queue: multiprocessing.Queue) -> logging.Handler: ...   # inside the worker
+```
+
+- **One log file** per installation: `appdirs.logs_dir() / "ard.log"`, UTF-8, `RotatingFileHandler` (5 MB × 5 files). Line format: `2026-11-28T14:03:11.123Z LEVEL process logger: message`.
+- **Level:** `INFO` by default. `DEBUG` is enabled by `ARD_LOG=debug`, or by the „Pomoc → Diagnostyka” switch until the next restart. Third-party loggers (`onnxruntime`, `faster_whisper`, `PIL`, …) are capped at `WARNING`, except in `DEBUG` mode.
+- **Worker process:**
+  - Python log records are forwarded through the IPC queue (the `Log` message, §6.1) and written by the GUI process, so only one process writes `ard.log`.
+  - The worker's `stderr` is redirected at the OS level (file descriptor 2) to `logs/worker-<pid>.log`, to capture output from native libraries (CUDA, CTranslate2) when they crash. The 5 newest worker logs are kept, and empty ones are deleted when the worker exits normally.
+- **Content: no restrictions** (the user's decision). Logs may contain paths, query texts and transcript fragments, which helps debugging quality problems. The Diagnostics report says so next to its "Copy" button, so the client knows the report contains their data.
+- What is logged at `INFO`:
+  - application start (version, OS, device report);
+  - mode transitions;
+  - start and end of every indexing stage and recording, with durations;
+  - imports, exports and migrations;
+  - every `ArdError`.
+
+  At `DEBUG` additionally: queries with timings per retrieval step, ASR batch sizes, VRAM readings.
+
+### 9.4 Unexpected errors
+
+- **GUI process:**
+  - `sys.excepthook` and `threading.excepthook` are replaced, and Qt messages are routed to logging via `qInstallMessageHandler`.
+  - An unhandled exception:
+    1. is logged with its traceback and written to `logs/crash-<YYYYMMDD-HHMMSS>.log`, together with the diagnostic report;
+    2. if indexing is running, triggers `ModeManager.interrupt("now")`, so the app returns to search mode;
+    3. shows the dialog „Wystąpił nieoczekiwany błąd” (*An unexpected error occurred*) with „Kopiuj raport” (*Copy report*).
+  - **The application keeps running.**
+- **`ModeManager` internal thread:** an unhandled exception becomes an `Error` event, and the manager moves to the safest reachable state: release everything, then `LOADING_RETRIEVAL`, or `IDLE` if that fails.
+- **Worker process:** an unhandled exception is sent as a `Log` message at `ERROR` with the traceback, and the process exits with code 1. The manager treats a non-zero exit code (or death by a signal) like an interruption: the current recording keeps its previous status (HLD §2.2). If the same recording makes the worker die twice in one run, it is marked `error` (`ingest.worker_crashed`), so one bad file cannot block the whole queue.
+
+### 9.5 Diagnostic report (`diagnostics.py`)
+
+```python
+def build_report(*, device: DeviceReport, registry: ModelRegistry, db_path: Path | None,
+                 log_tail_lines: int = 200) -> str: ...      # Markdown text
+```
+
+The report, shown in „Pomoc → Diagnostyka” and attached to crash files, contains:
+- app version and build;
+- OS and Python version;
+- device report: GPU, driver, free VRAM, loaded CUDA libraries, ONNX Runtime providers;
+- model pack version and the result of the last `check()`;
+- database: path, `schema_version`, `embedding_model`, number of recordings per status, file size;
+- source folder: path and the result of `check_sample`;
+- configuration issues;
+- the last 200 lines of `ard.log`.
+
+The „Pełna weryfikacja modeli” (*Full model verification*) button runs `registry.check(full=True)` in the background and appends the result.
 
 ## 10. Tests `[design]`
 
@@ -177,13 +857,187 @@ The project follows **TDD**: test first, then implementation. The process is des
   - path portability (HLD §4.2);
   - the merge table (HLD §6.6);
   - AVI handling (HLD §6.7).
-- **CI:** fast suite on Ubuntu and Windows (CPU). `gpu`/`models`/`slow` tests run on the dev machine before a milestone is closed.
 - Quality (Recall@10, MRR, WER) is measured by `tools/eval`, not by the fast suite.
-- TODO: concrete fixtures (media generator, `root-folder` builder), timing thresholds for interruption tests, quality metric baseline.
+
+### 10.1 Test dependencies and configuration
+
+These are development-only dependencies, never bundled in the installer:
+- `pytest`;
+- `pytest-socket`;
+- `pytest-timeout`;
+- `pytest-qt`;
+- `pytest-cov`;
+- `hypothesis`.
+
+`pyproject.toml`:
+
+```toml
+[tool.pytest.ini_options]
+addopts = "--disable-socket --allow-unix-socket -m 'not slow and not models and not gpu' --strict-markers"
+timeout = 60
+markers = [
+  "slow: long-running (chaos interruption, multi-recording pipeline)",
+  "models: needs the real model pack (ARD_MODELS_DIR)",
+  "gpu: needs CUDA",
+  "media: needs real recordings (ARD_TEST_MEDIA)",
+  "windows_only", "linux_only",
+]
+```
+
+- `--allow-unix-socket` is needed for `multiprocessing` and `QLocalServer` on Linux. On Windows, `QLocalServer` uses named pipes, which `pytest-socket` does not block.
+- An autouse fixture sets `ARD_HOME` to a fresh `tmp_path` (§2.1), so no test ever touches the real configuration, models or database.
+- `hypothesis` runs with `derandomize=True` in CI, so property tests are deterministic.
+
+### 10.2 Shared fixtures (`tests/conftest.py`, `tests/media.py`, `tests/rootfs.py`)
+
+| Fixture / helper | Provides |
+|---|---|
+| `ard_home` (autouse) | Isolated `ARD_HOME` in `tmp_path` |
+| `db` | A freshly created database (`open_db(create=True)`) with `meta` filled for `FakeEmbedder` (dimension 1024) |
+| `make_root(tmp_path, layout)` | Builds a source folder from a dict, e.g. `{"Session_1": ["a.avi", "sub/b.mp4"], "loose.avi": None}`. Files are created by `media.py`, so they are valid media unless marked `"broken"` |
+| `media.tone(path, seconds, codec)` | Short generated media via PyAV (a few kB); also `silence`, `avi_mpeg4_mp3_vbr`, `avi_without_index`, `avi_pcm`, `truncated` |
+| `fake_platform` | A `Platform` implementation that records calls (for `ModeManager`, config and import tests) |
+| `fake_clock` | A controllable `Clock` for timeouts in `ModeManager` (no real waiting) |
+| `schema_fixture(version)` | Loads `tests/fixtures/db/schema_v<N>.sql` into a new database (the `db-migration` skill) |
+
+Generated media are created in `tmp_path` (or a session-scoped cache directory) and **never committed** (`.gitignore` allows only explicit tiny assets in `tests/fixtures/`).
+
+### 10.3 Fakes (`tests/fakes.py`)
+
+| Fake | Contract |
+|---|---|
+| `FakeASR` | Implements the ASR interface of `ard.ingest.asr`. Returns scripted segments and words with timestamps for a given duration. Options: `delay_per_segment` (cooperative-interruption tests), `oom_at_batch_size` (raises a CUDA out-of-memory error at or above the given batch size, for ADR-0004), `fail_on` (raises for given files) |
+| `FakeEmbedder` | `embed_query` / `embed_passages` return L2-normalized 1024-dim vectors: the sum of hashed one-hot vectors of normalized tokens, so texts sharing words are similar. Fully deterministic |
+| `FakeReranker` | Scores by the share of query stems present in the passage |
+| `FakeModelLoader` | Implements `RetrievalLoader` and the worker's model loading. It records every load and unload with a timestamp and mode, and exposes `loaded_now()` and `max_concurrent()`. Tests assert that it never holds an ingestion model and a retrieval model at the same time, and never Whisper and the embedding model together |
+| `FakeVram` | Scriptable `free_vram_mb()` / `wait_for_vram()` (low-VRAM prompt, VRAM-not-released warning) |
+| `stubborn_worker` | A worker entry point that ignores `cancel_event` and sleeps in a loop. It tests the `terminate()` / `kill()` path |
+
+### 10.4 Interruption and timing
+
+- **Cooperative interruption** (fakes, fast suite): for each checkpoint (switching, audio extraction, ASR, embedding, DB write), a parametrized test sets `cancel_event` and asserts:
+  - the worker exits within **2 s**;
+  - the interrupted recording keeps its status;
+  - finished recordings are intact;
+  - no temp WAV remains;
+  - `ModeManager` ends in `RETRIEVAL`.
+- **Hard interruption** (fast suite): `stubborn_worker` must be terminated within **5 s + 2 s + 1 s** of slack. The test uses the real clock, and its timeout is raised to 30 s.
+- **Chaos test** (`slow`): 50 runs of a real worker process (with fakes inside) killed at random moments (seed fixed, printed on failure). After each run it asserts `PRAGMA integrity_check == "ok"`, no partially visible recording, matching chunk/FTS/vector counts per `done` recording, and no orphaned temp files after the next start.
+- Timing assertions use **upper bounds only**, never exact durations, so slow CI runners do not cause false failures.
+
+### 10.5 Real media and models
+
+- **`ARD_TEST_MEDIA`** points to a directory **outside the repository** with real recordings (client samples, Polish speech). Client files never enter git.
+  - The repository contains only `tests/media_manifest.toml`: expected file names, SHA-256 and a short description of what each file covers (codec, VBR, missing index, duration).
+  - Tests marked `media` are skipped with a clear reason when the variable is not set, and fail when a listed file is missing or has a different checksum.
+- **`ARD_MODELS_DIR`** points to an installed model pack for the `models` and `gpu` tests, which are skipped with a reason when it is not set.
+- These tests run on the dev machine: before a milestone is closed (`milestone` skill) and before a release. They never run in CI.
+
+### 10.6 CI (GitHub Actions)
+
+`.github/workflows/ci.yml`, on every push and pull request:
+
+| Job | Runner | Steps |
+|---|---|---|
+| `test` | matrix `ubuntu-latest`, `windows-latest`; Python 3.12 | `uv sync --frozen`, `ruff check`, `ruff format --check`, `mypy`, `lint-imports` (import directions, §1), `pytest --cov` (fast suite) |
+| `coverage` | `ubuntu-latest`, after `test` | Merges the coverage of both runners; **fails below 85 %** for `ard.core` (without `ard.core.platform`), `ard.ingest` and `ard.retrieval`. `ard.ui` and `ard.core.platform` are reported but excluded from the threshold |
+
+- CI never downloads models and never needs a GPU. It only uses fakes and generated media.
+- The uv cache is enabled. Each job has a timeout of 30 min.
 
 ## 11. Build and packaging `[design]`
 
 - TODO: `ard.spec` (hidden imports, bundled CUDA libraries, `sqlite-vec`), AppImage, Inno Setup, model pack build.
+
+
+## 12. Evaluation tooling (`tools/eval`) `[design]`
+
+Dev machine only (ADR-0005). The code lives outside `src/ard/`. It may import `ard.*`, but `ard.*` never imports `tools.eval`, MLflow, `ranx` or `jiwer`. `lint-imports` enforces this with a forbidden-import contract.
+
+### 12.1 Layout
+
+```
+tools/eval/
+├── docker-compose.yml     # mlflow (port 5000) + postgres + ollama; named volumes
+├── README.md              # how to start the stack and run evaluations
+├── dataset/
+│   ├── queries.yaml       # the labelled test set (committed; contains query texts and time ranges, no media)
+│   └── asr_refs/          # manually corrected reference transcripts (committed only with the client's consent, otherwise in ARD_TEST_MEDIA)
+├── baseline.json          # last accepted metrics (committed)
+├── run.py                 # `python -m tools.eval.run <suite> [--param k=v ...]`
+├── annotate.py            # CLI for building queries.yaml with local LLM suggestions
+└── suites/                # retrieval.py, asr.py, perf.py, crossplatform.py
+```
+
+The evaluation dependencies are the `eval` group in `pyproject.toml`: `mlflow`, `ranx`, `jiwer`, `pyyaml`, `ollama` (client). Runs use `uv run --group eval python -m tools.eval.run …`.
+
+### 12.2 Test set format (`queries.yaml`)
+
+```yaml
+version: 1
+recordings:                       # which indexed recordings the set refers to, with fingerprints (§4)
+  - rel_path: Session_2026-01-15/lecture_02.avi
+    fingerprint: "…"
+queries:
+  - id: q001
+    text: "art. 15 RODO"
+    type: term                    # term | name | phrase | descriptive
+    relevant:                     # one or more labelled ranges; graded relevance optional (default 1)
+      - {rel_path: Session_2026-01-15/lecture_02.avi, start_s: 2829.0, end_s: 2870.0, grade: 2}
+    source: manual                # manual | llm_suggested_accepted | llm_suggested_edited
+```
+
+- **Hit rule (HLD §10):** a returned fragment is relevant when its time range overlaps a labelled range of the same recording by at least 1 s. Several results that hit the same labelled range count once (the first one) for Recall and nDCG.
+- The set's **hash** (SHA-256 of the normalized YAML) is logged with every run, so results from different versions of the set are never compared silently.
+- If the `recordings` fingerprints do not match the evaluated database, the run stops: the set refers to different files.
+
+### 12.3 Suites and MLflow conventions
+
+| Suite (MLflow experiment) | Parameters (examples) | Metrics |
+|---|---|---|
+| `retrieval` | `embedding_model`, `reranker`, `use_bm25`, `use_dense`, `use_rerank`, `rrf_k`, `candidates`, `chunk_s`, `overlap_s`, `use_pdf_glossary` | `recall_at_10`, `mrr_at_10`, `ndcg_at_10`, the same per query type, `recall_at_50` (candidate stage) |
+| `asr` | `asr_model`, `compute_type`, `batch_size`, `beam_size`, `use_hotwords`, `use_initial_prompt`, `post_correction` | `wer`, `cer`, `term_error_rate`, `realtime_factor` |
+| `perf` | `device`, `batch_size` | `query_ms_p50`, `query_ms_p95`, `index_audio_h_per_h`, `vram_peak_mb_stage_a`, `vram_peak_mb_stage_b` |
+| `crossplatform` | `platform_a`, `platform_b` | `top10_overlap`, `rank_correlation` (Kendall τ) |
+
+- **Tags on every run:**
+  - `git_sha`, plus `git_dirty` when the working tree has uncommitted changes;
+  - `pack_version` and `dataset_hash`;
+  - `schema_version` and `host`.
+- **Artifacts:**
+  - per-query rankings as JSON (query, top 10 with `rel_path`, range, score, hit flag);
+  - the `ranx` report;
+  - for `asr`, the aligned diff of the reference and the hypothesis.
+- **Variant comparisons** use `ranx.compare` with a paired t-test (p < 0.05). A variant is declared better only when the difference is significant.
+- **Changes to the chunking parameters** need re-chunking and re-embedding of the evaluation database copy (never the user's database). The suite works on a copy in `tools/eval/runs/` (ignored by git).
+
+### 12.4 Baseline (`baseline.json`)
+
+```json
+{
+  "accepted_at": "2026-12-15",
+  "git_sha": "…",
+  "dataset_hash": "…",
+  "pack_version": "2026.11.1",
+  "metrics": {"retrieval.recall_at_10": 0.82, "retrieval.mrr_at_10": 0.61, "asr.wer": 0.091},
+  "tolerance": {"retrieval.recall_at_10": 0.01, "asr.wer": 0.005}
+}
+```
+
+- `python -m tools.eval.run check-baseline` compares the latest runs with the baseline. It fails when a metric is worse than the baseline by more than its tolerance, or when `dataset_hash` differs (then the comparison is meaningless and the baseline must be re-accepted).
+- The baseline is updated only with the user's approval (the `milestone` and `release` skills), in its own commit: `test(eval): baseline updated`.
+
+### 12.5 Test-set annotation (`annotate.py`)
+
+- **Input:** an indexed evaluation database and a list of recordings.
+- **Loop:**
+  1. The tool picks fragments, either at random with a seed or from a list.
+  2. It shows the transcript text with timestamps.
+  3. It asks the local LLM (Ollama, a Polish-capable model such as Bielik, quantized to fit in the 6 GB of VRAM on its own) for 1–3 candidate queries of different types.
+  4. The developer accepts, edits or rejects each one, and can adjust the time range. Accepted entries are appended to `queries.yaml` with their `source`.
+- **Mix of queries:** at least 30 % of the queries must be written from scratch by the developer (`source: manual`), so the set is not biased towards what an LLM finds easy. `annotate.py stats` reports the mix.
+- **Network:** the Ollama client connects only to `localhost`; the tool refuses any other host.
+- **GPU:** Ollama and the app's models share the GPU. `run.py` checks that the Ollama container holds no model in VRAM (Ollama API `/api/ps`) before a GPU run, and asks to unload it otherwise.
 
 ---
 
@@ -194,3 +1048,12 @@ The project follows **TDD**: test first, then implementation. The process is des
 | 2026-11-28 | Document skeleton created from HLD |
 | 2026-11-28 | §10: TDD test strategy (layout, markers, fakes, invariant tests) |
 | 2026-11-28 | Document translated to English; status markers renamed to `[design]` / `[in progress]` / `[implemented]` |
+| 2026-11-28 | §1, §2: `ard.core.appdirs` added; configuration designed (data model, file format, loading/validation/saving) |
+| 2026-11-28 | §3: relative paths, `RootFolder.locate`, name validation and the platform layer designed |
+| 2026-11-28 | §3, §6.2: session layout without reserved folders (ADR-0001), issue severities and blocking rule (ADR-0002) |
+| 2026-11-28 | §4: database designed (connections, lock, schema refinements, repositories, status transitions, export/import/merge, errors); §8.1 single instance (ADR-0003) |
+| 2026-11-28 | §5: device detection, model registry and manifest, ModeManager state machine (pure Python), retrieval models, Qt adapter; §6.1 GPU failure messages (ADR-0004) |
+| 2026-11-28 | §9: exception hierarchy with message codes, user-facing errors, logging (no content restrictions), unexpected-error handling, diagnostic report |
+| 2026-11-28 | §10: test dependencies and pytest configuration, shared fixtures, fake contracts, interruption timing, real media outside the repo (`ARD_TEST_MEDIA`), CI on GitHub Actions with an 85 % coverage threshold |
+| 2026-11-28 | §12: evaluation tooling (layout, test-set format, suites and MLflow conventions, baseline, annotation with a local LLM) (ADR-0005) |
+| 2026-11-28 | §6.2: glossary data model, `glossary.txt` format and priority; pypdfium2 (ADR-0006); surface forms for post-correction (ADR-0007) |
