@@ -224,7 +224,7 @@ docs/             design documentation
 
 ## License
 
-Copyright © 2026 TheGrycek.
+Copyright © 2026 Mateusz Grycmacher.
 
 This project is licensed under the **[PolyForm Noncommercial License 1.0.0](LICENSE.md)**. You may use, modify and distribute the software **for noncommercial purposes only**. Any commercial use requires a separate written agreement with the copyright holder.
 
