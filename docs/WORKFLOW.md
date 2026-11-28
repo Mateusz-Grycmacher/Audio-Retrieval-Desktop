@@ -1,6 +1,6 @@
 # Development workflow: branches, pull requests and releases
 
-This document describes how changes move from a working branch to a release delivered to the client. The decisions behind it are in [`ADR.md`](ADR.md) (ADR-0008, ADR-0009). The technical details of the CI workflows are in [`LLD.md`](LLD.md) §10.6–§10.7. Claude Code follows the same rules through the `conventional-commit`, `milestone` and `release` skills.
+This document describes how changes move from a working branch to a release delivered to the client. The decisions behind it are in [`ADR.md`](ADR.md) (ADR-0008, ADR-0009, ADR-0010). The technical details of the CI workflows are in [`LLD.md`](LLD.md) §10.6–§10.7. Claude Code follows the same rules through the `conventional-commit`, `milestone` and `release` skills.
 
 ---
 
@@ -8,12 +8,14 @@ This document describes how changes move from a working branch to a release deli
 
 | Branch | Role | Rules |
 |---|---|---|
-| `dev` | **Default branch.** Integration of all work | Requires green CI (`test`). Small changes may be committed directly |
-| `milestone/m<n>-<name>` | Work on one milestone (e.g. `milestone/m2-ingest-cli`) | Created from `dev` by the `milestone` skill; merged back into `dev` through a PR |
+| `dev` | **Default branch**, **always releasable** (ADR-0010) | Requires green CI (`test`). Receives only finished work. Small, finished changes may be committed directly |
+| `milestone/m<n>-<name>` | **One branch per milestone** (e.g. `milestone/m2-ingest-cli`); its slices are commits on this branch; **unfinished work lives here** | Created from `dev` by the `milestone` skill. Merged into `dev` with one PR when the milestone is closed. Updated from `dev` regularly (`git merge dev`) |
+| `fix/<name>` | Optional short branch for a hotfix | Created from `dev`, PR into `dev`, then a release (§4.5) |
 | `main` | **Released code only.** Every merge into `main` is a release | Protected: changes only through a PR from `dev`, merge commits only, required checks `test` + `release-preview`, no direct pushes (except the release workflow's token) |
 
 ```
-milestone/m2-… ──PR──► dev ──release PR──► main ──(CI)──► tag vX.Y.Z + GitHub Release
+milestone/m2-… ──PR (milestone closed)──► dev ──release PR──► main ──(CI)──► tag vX.Y.Z + GitHub Release
+fix/…          ──PR──────────────────────┘
                         ▲                    │
                         └──── release commit synced back by CI
 ```
@@ -41,7 +43,7 @@ Full rules: `.claude/skills/conventional-commit/SKILL.md`.
 
 ## 3. Pull requests into `dev`
 
-Used for milestone branches, and for any change you want reviewed separately.
+Used for milestone branches (one PR per milestone, opened when the milestone is closed by the `milestone` skill), hotfix branches, and any change you want reviewed separately. There are no per-slice feature branches: slices are commits on the milestone branch. **Merging into `dev` means "ready to be released"** (ADR-0010): no half-done features, green CI, docs updated.
 
 1. Push the branch and open a PR. The base is `dev` by default.
 2. **Title:** a Conventional Commit line describing the whole change, e.g. `feat(ingest): stage A worker added`.
@@ -101,6 +103,14 @@ A release is prepared on `dev` with the `release` skill. Merging the release PR 
 The client installs over the previous version. Configuration, database and models are kept, and the database is backed up before it is migrated.
 
 **Rollback:** install the previous installer, then „Plik → Przywróć kopię bazy…” (*File → Restore database backup…*) with the pre-migration backup.
+
+### 4.5 Hotfixes
+
+Because `dev` is always releasable, a hotfix uses the normal path:
+1. Fix the problem test-first on `dev`, directly or on a short `fix/<name>` branch with a PR into `dev`. Use a `fix:` commit.
+2. Run the release procedure (§4.1–§4.4). The result is a patch version, e.g. `1.2.0` → `1.2.1`.
+
+Since the change is small, the checks focus on the fixed area. The full checklist still applies; items that cannot be affected may be waived with a reason in the PR.
 
 ## 5. Versions before 1.0
 

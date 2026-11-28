@@ -3,7 +3,7 @@
 
 | | |
 |---|---|
-| Version | 0.9 (draft) |
+| Version | 0.10 (draft) |
 | Date | 2026-11-28 |
 | Platform | One application, **Audio Retrieval Desktop (ARD)**, **installed on Linux x64 and Windows 10/11 x64** (equal target platforms). Development happens on Linux first, then the Windows version is verified and polished (§13). Machines: Linux (dev: indexing + tests) and Windows (client: mainly search). Both machines: Lenovo Legion, RTX 3060 Laptop 6 GB, different NVIDIA driver versions; CPU fallback |
 
@@ -608,7 +608,7 @@ Document embeddings are computed on Linux and query embeddings on Windows, so bo
 
 ### 8.5 Updates and versions (ADR-0008)
 
-- **Versioning (ADR-0009):** SemVer, derived from Conventional Commits by **python-semantic-release**. Work happens on `dev`, which is the repository's default branch; a release is a merge commit of a PR `dev` → `main`, made after the release checklist in the PR is complete. On `main`, CI bumps the version in `pyproject.toml`, updates `CHANGELOG.md`, tags `vX.Y.Z`, creates the GitHub Release with the installers built by CI, and syncs `main` back into `dev`. Every PR to `main` also builds test installers for the VM and client-laptop checks. The version is shown in „Pomoc → O programie” (*Help → About*) and in the diagnostic report. Only **stable** releases are delivered to the client.
+- **Versioning (ADR-0009):** SemVer, derived from Conventional Commits by **python-semantic-release**. Work happens on `dev`, which is the repository's default branch and is kept **releasable at all times**: unfinished work stays on milestone branches, and hotfixes are ordinary changes on `dev` followed by a release (ADR-0010); a release is a merge commit of a PR `dev` → `main`, made after the release checklist in the PR is complete. On `main`, CI bumps the version in `pyproject.toml`, updates `CHANGELOG.md`, tags `vX.Y.Z`, creates the GitHub Release with the installers built by CI, and syncs `main` back into `dev`. Every PR to `main` also builds test installers for the VM and client-laptop checks. The version is shown in „Pomoc → O programie” (*Help → About*) and in the diagnostic report. Only **stable** releases are delivered to the client.
 - **Delivery folder** `ARD-<version>/`, handed over manually (USB drive, cloud link, network share):
   - `ARD-Setup-<version>.exe` (Windows) and/or `ARD-<version>-x86_64.AppImage` (Linux);
   - `AKTUALIZACJA.txt`: a short Polish note with what changed (the same text as the „Co nowego” window), the update steps, and whether a new model pack is needed;

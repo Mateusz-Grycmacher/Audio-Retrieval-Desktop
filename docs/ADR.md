@@ -21,6 +21,7 @@ Rules:
 | [ADR-0007](#adr-0007-term-post-correction-uses-surface-forms-seen-in-the-materials) | Term post-correction uses surface forms seen in the materials | Accepted | 2026-11-28 |
 | [ADR-0008](#adr-0008-offline-update-delivery-backup-restore-and-a-polish-whats-new-window) | Offline update delivery, backup restore and a Polish "What's new" window | Accepted | 2026-11-28 |
 | [ADR-0009](#adr-0009-releases-cut-by-python-semantic-release-on-merge-of-dev-into-main) | Releases cut by python-semantic-release on merge of dev into main | Accepted | 2026-11-28 |
+| [ADR-0010](#adr-0010-dev-is-always-releasable-hotfixes-go-through-dev) | `dev` is always releasable; hotfixes go through `dev` | Accepted | 2026-11-28 |
 
 ---
 
@@ -239,3 +240,29 @@ The version must follow SemVer from Conventional Commits, and releases need chec
 - `main` is protected: PR only, required CI, merge commits only, no direct pushes. The release workflow pushes with a dedicated token (`RELEASE_TOKEN`, a GitHub App or a fine-grained token with a bypass rule).
 - The Windows VM is used for **testing** installers, not for building them.
 - `dev` receives the release commit automatically. A sync conflict, which is rare and only in `pyproject.toml` or `CHANGELOG.md`, fails the workflow visibly and is resolved by hand.
+
+## ADR-0010: `dev` is always releasable; hotfixes go through `dev`
+
+Status: Accepted · Date: 2026-11-28 · Supersedes: —
+Affects: HLD §8.5; ADR-0009; the `milestone` and `release` skills
+
+### Context
+With releases cut from `dev` (ADR-0009), an urgent fix for the client would also release any unfinished work that sits on `dev`. A separate hotfix path from `main` would need a second release flow and more branch bookkeeping.
+
+### Decision
+`dev` is kept **releasable at all times**. Only finished work is merged into it, meaning:
+- CI is green;
+- the TDD cycle and the reviews are done;
+- the docs are updated;
+- nothing half-done is visible to the user.
+
+Unfinished work stays on `milestone/…` branches until it is finished.
+
+A **hotfix** is an ordinary change on `dev` (directly or through a short `fix/…` branch and a PR into `dev`), followed by a normal release PR `dev` → `main`. It produces a patch version.
+
+### Alternatives considered
+- `hotfix/…` branches from `main` with a PR straight into `main`: a second release path to maintain, and the fix reaches `dev` only through the sync.
+
+### Consequences
+- Each milestone has one branch, and it is merged into `dev` with one PR when the milestone is closed (the `milestone` skill). The milestone branch takes in `dev` regularly to avoid drift.
+- A hotfix release still goes through the full release checklist. Its scope is small, so the checks are quick.
