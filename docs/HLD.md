@@ -3,7 +3,7 @@
 
 | | |
 |---|---|
-| Version | 0.7 (draft) |
+| Version | 0.9 (draft) |
 | Date | 2026-11-28 |
 | Platform | One application, **Audio Retrieval Desktop (ARD)**, **installed on Linux x64 and Windows 10/11 x64** (equal target platforms). Development happens on Linux first, then the Windows version is verified and polished (§13). Machines: Linux (dev: indexing + tests) and Windows (client: mainly search). Both machines: Lenovo Legion, RTX 3060 Laptop 6 GB, different NVIDIA driver versions; CPU fallback |
 
@@ -34,6 +34,7 @@ A desktop application for searching information spoken in Polish-language video 
 | R11 | **Exclusive modes:** ingestion and retrieval never run at the same time, and memory (VRAM/RAM) only ever holds the models of one mode. Ingestion models are loaded only after clicking **„Uruchom indeksowanie”** (*Start indexing*), after the retrieval models have been released; when ingestion ends, the reverse happens (§2.1) |
 | R12 | **Ingestion can be interrupted at any moment** (also while loading models, extracting audio, running ASR, embedding or writing), with a guaranteed consistent database and released VRAM; the app returns to search mode within seconds (§2.2) |
 | R13 | **Single instance:** only one instance of the application runs per user; starting it again brings the running window to the front and passes it any `ard://` link. The open database is protected by a lock file (ADR-0003) |
+| R14 | **Updates:** stable releases are delivered manually as a delivery folder (installer, Polish update note, model pack only when needed). Upgrading keeps configuration, database and models; the database is backed up before migration and can be restored from the app. A Polish „Co nowego” window shows the changes (§8.5, ADR-0008) |
 | R10 | GUI **in Polish only** (texts in a single resources module, so a translation remains possible later) |
 
 ### 1.2 Out of scope (v1)
@@ -589,7 +590,7 @@ Document embeddings are computed on Linux and query embeddings on Windows, so bo
 
 - **On Linux (main development platform):** development, unit and integration tests on GPU, quality evaluation (§10), producing the database, building and testing the AppImage on a clean system (VM / container with the oldest supported distribution).
 - **Windows virtual machine on the dev machine** (KVM/QEMU + virt-manager, Windows 11 x64):
-  - **building the installer** (PyInstaller does not cross-compile): locally in the VM, optionally also on GitHub Actions `windows-latest`;
+  - **testing the installers** built by GitHub Actions (ADR-0009): the PR test builds before a release, and the final builds after it;
   - **functional tests on a clean system** using VM snapshots (return to a "fresh Windows" state before each installation): installer, model wizard, choosing the source folder, importing a database from Linux, search, player, uninstall;
   - testing the **CPU fallback path**. The VM usually has no GPU, which is exactly the "client without a working driver" scenario;
   - the recordings folder shared from the host (virtiofs / Samba share) as `root-folder`, which additionally tests path portability (§4.2).
@@ -604,6 +605,21 @@ Document embeddings are computed on Linux and query embeddings on Windows, so bo
 - File locking: Windows does not allow deleting or replacing an open file. The „Zastąp” import closes all database connections before `os.replace`, and temporary WAV files are closed before deletion.
 - Concurrency via `QThread` / `concurrent.futures` with `spawn`-safe code (Windows has no `fork`). The entry point is guarded with `if __name__ == "__main__"` + `multiprocessing.freeze_support()` for PyInstaller.
 - Tests (`pytest`) run in CI on `ubuntu` **and** `windows` from the start (CPU, small test models), so incompatibilities show up continuously, not only at the port stage.
+
+### 8.5 Updates and versions (ADR-0008)
+
+- **Versioning (ADR-0009):** SemVer, derived from Conventional Commits by **python-semantic-release**. Work happens on `dev`, which is the repository's default branch; a release is a merge commit of a PR `dev` → `main`, made after the release checklist in the PR is complete. On `main`, CI bumps the version in `pyproject.toml`, updates `CHANGELOG.md`, tags `vX.Y.Z`, creates the GitHub Release with the installers built by CI, and syncs `main` back into `dev`. Every PR to `main` also builds test installers for the VM and client-laptop checks. The version is shown in „Pomoc → O programie” (*Help → About*) and in the diagnostic report. Only **stable** releases are delivered to the client.
+- **Delivery folder** `ARD-<version>/`, handed over manually (USB drive, cloud link, network share):
+  - `ARD-Setup-<version>.exe` (Windows) and/or `ARD-<version>-x86_64.AppImage` (Linux);
+  - `AKTUALIZACJA.txt`: a short Polish note with what changed (the same text as the „Co nowego” window), the update steps, and whether a new model pack is needed;
+  - `ARD-models-<pack version>.zip`, only when the release requires a newer pack.
+- **Upgrade:**
+  - **Windows:** the installer installs over the previous version (fixed Inno Setup `AppId`) and replaces only the program files. Configuration, database and models in `%APPDATA%` / `%LOCALAPPDATA%` are kept.
+  - **Linux:** the new AppImage replaces the old file. On the next start, desktop integration updates the path in `ard.desktop`.
+  - The model pack is versioned independently. Each app version declares the pack versions it supports; with an unsupported pack it starts in `IDLE` and asks for the new one.
+- **Database on the first start:** a backup (`<db>.bak-<date>`), then the forward migration. An older app version refuses a newer database (§12).
+- **Rollback:** install the previous installer, then „Plik → Przywróć kopię bazy…” (*File → Restore database backup…*) and choose the backup taken before the migration. Work done after the upgrade is lost.
+- **What's new:** on the first start of a new version, a „Co nowego” window lists the user-facing changes in Polish. It is also available under „Pomoc”.
 
 ## 9. Repository structure
 
@@ -722,7 +738,7 @@ Decisions about models and parameters (embedding, reranker, chunk size, overlap,
 | M6 | „Indeksowanie” tab (tree, queue, progress, glossary editing), mode manager (retrieval ↔ ingestion switching, VRAM release verification) + database export/import (replace/merge) | Complete application, A↔B migration test |
 | M7 | Offline model pack, first-run wizard, AppImage + desktop integration, test on a clean Linux | **Version 1.0-linux** (complete, used on the dev machine) |
 | **Phase 2: Windows** | | |
-| M8 | PyInstaller build in the Windows VM, Windows-specific fixes (paths, file locks, CUDA DLLs, codecs), Inno Setup installer, tests on a clean Windows (VM snapshots) | `.exe` installer passing the tests in the VM (CPU mode) |
+| M8 | Windows build in GitHub Actions (PyInstaller + Inno Setup, ADR-0009), Windows-specific fixes (paths, file locks, CUDA DLLs, codecs), Inno Setup installer, tests on a clean Windows (VM snapshots) | `.exe` installer passing the tests in the VM (CPU mode) |
 | M9 | Tests on the client's laptop: GPU/driver, importing the database from Linux, comparing Linux vs Windows results (§8.2), performance, AVI playback | **Version 1.0** on both systems |
 
 ## 14. Possible extensions (v2+)

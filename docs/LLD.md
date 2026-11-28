@@ -105,6 +105,7 @@ class UiConfig:
     selected_sessions: tuple[str, ...] = ()   # session NAMES; empty = all sessions
     last_export_dir: Path | None = None
     window_geometry: str | None = None        # base64 of QWidget.saveGeometry()
+    last_seen_version: str | None = None      # app version whose „Co nowego” was shown (ADR-0008)
 
 @dataclass(frozen=True)
 class Config:
@@ -348,7 +349,7 @@ def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]: ...  
   - `sqlite_vec.load(conn)` (requires `enable_load_extension`; that the bundled Python supports it on both systems is checked in M0).
 - One connection per thread and per process. Connections are never shared across processes: the worker opens its own.
 - `read_only=True` opens with the URI `file:…?mode=ro`. It is used to validate and plan imports from `.ardb` files, which are never modified.
-- On open, `open_db` checks `meta` (§4.6):
+- On open, `open_db` checks `meta` (§4.7):
   - an older `schema_version` causes a backup and then the migrations (`db-migration` skill);
   - a newer one raises `SchemaTooNew`;
   - a file that is not an ARD database raises `NotAnArdDatabase`.
@@ -469,7 +470,24 @@ class MergeReport:
 
 Import is not available outside the RETRIEVAL mode (HLD §6.5). `ModeManager` (§5) enforces this.
 
-### 4.6 Errors
+### 4.6 Backups and restore (ADR-0008)
+
+```python
+def list_backups(db_path: Path) -> list[BackupInfo]: ...          # newest first
+def restore_backup(db_path: Path, backup: Path) -> Path: ...      # returns the backup of the replaced database
+```
+
+- `BackupInfo` holds `path`, `created_at`, `schema_version`, `app_version` and the number of recordings. They are read from the backup in read-only mode. A backup with a newer schema than the app supports is listed, but marked as not restorable.
+- `restore_backup`:
+  1. backs up the current database first, so a restore can itself be undone;
+  2. closes all connections;
+  3. copies the backup to a temporary file and validates it (`integrity_check`, schema);
+  4. moves it in with `platform.atomic_replace`.
+
+  It is available only in the RETRIEVAL mode.
+- Backups are created before every migration, „Zastąp” import and merge (§4.5). The 3 newest are kept.
+
+### 4.7 Errors
 
 All errors derive from `DbError`:
 - `NotAnArdDatabase`;
@@ -760,7 +778,7 @@ class ArdError(Exception):
 |---|---|---|
 | `PathError` | `InvalidRelPath` (`path.invalid`), `PathOutsideRoot` (`path.outside_root`) | §3.1 |
 | `PlatformError` | `CudaLibsUnavailable` (`platform.cuda_libs`) | §3.4 |
-| `DbError` | `NotAnArdDatabase`, `SchemaTooNew`, `EmbeddingMismatch`, `CorruptDatabase`, `DbLocked`, `StalePlan` (`db.*`) | §4.6 |
+| `DbError` | `NotAnArdDatabase`, `SchemaTooNew`, `EmbeddingMismatch`, `CorruptDatabase`, `DbLocked`, `StalePlan` (`db.*`) | §4.7 |
 | `ModelError` | `ModelMissing`, `PackInvalid`, `ModelInitFailed` (`model.*`) | §5.2 |
 | `ModeError` | `WrongMode`, `PreflightFailed` (`mode.*`; `PreflightFailed` carries the list of reasons) | §5.3 |
 | `IngestError` | `AudioDecodeFailed`, `AsrFailed`, `GpuFailure` (`ingest.*`) | §6 |
@@ -945,7 +963,58 @@ Generated media are created in `tmp_path` (or a session-scoped cache directory) 
 - CI never downloads models and never needs a GPU. It only uses fakes and generated media.
 - The uv cache is enabled. Each job has a timeout of 30 min.
 
+### 10.7 Release workflows (ADR-0009)
+
+| Workflow / job | Trigger | Steps |
+|---|---|---|
+| `release-preview` | PR with base `main` | 1. `semantic-release --noop version --print` gives the next version (empty = no release).<br>2. If a release is due, fail when `src/ard/ui/whats_new/<version>.md` is missing.<br>3. Build test installers with the version `<next>.dev0+pr<N>.<sha7>` (PEP 440 local version): AppImage in an `ubuntu:20.04` container, Inno Setup installer on `windows-latest`.<br>4. Upload them as workflow artifacts (retention 14 days) |
+| `release` | push to `main` | 1. `semantic-release version`: bump, `CHANGELOG.md`, commit `chore: release vX.Y.Z`, tag, push (with `RELEASE_TOKEN`).<br>2. `semantic-release publish`: GitHub Release with the changelog section.<br>3. Build the final installers from the tag and attach them to the release.<br>4. Sync `dev`: `git merge --ff-only main`, falling back to a merge commit `chore: release vX.Y.Z merged into dev`; on a conflict the job fails |
+
+- If no release is due (only non-releasing commit types), `release` stops after step 1 and nothing is built.
+- **Repository settings:**
+  - the **default branch is `dev`**: clones, new branches and new PRs target `dev` by default; only the release PR targets `main` explicitly (`--base main`);
+  - `main` is protected (PR required, `test` + `release-preview` required, no direct pushes except the release token);
+  - only "merge commit" is allowed for PRs into `main`;
+  - `dev` requires `test`.
+- `.github/pull_request_template.md` contains the release checklist from the `release` skill (§3 and §6 there).
+
+python-semantic-release configuration in `pyproject.toml`:
+
+```toml
+[tool.semantic_release]
+version_toml = ["pyproject.toml:project.version"]
+commit_message = "chore: release v{version}"
+tag_format = "v{version}"
+major_on_zero = false
+allow_zero_version = true
+build_command = ""                      # installers are built by separate jobs
+
+[tool.semantic_release.branches.main]
+match = "main"
+
+[tool.semantic_release.changelog]
+mode = "update"
+insertion_flag = "<!-- version list -->"
+exclude_commit_patterns = ['''^(docs|test|refactor|build|ci|chore|style)(\(.*\))?: ''']
+
+[tool.semantic_release.commit_parser_options]
+parse_squash_commits = false
+```
+
 ## 11. Build and packaging `[design]`
+
+### 11.1 Versions and compatibility (ADR-0008)
+
+- The single source of the app version is `version` in `pyproject.toml`, read at runtime with `importlib.metadata.version("ard")`. It is changed only by python-semantic-release on `main` (§10.7, ADR-0009).
+- `ard/compat.py` declares:
+  - `SUPPORTED_PACK = ">=2026.11,<2027"`, a version range checked by `ModelRegistry` (§5.2); an unsupported pack gives `IDLE` + the wizard;
+  - `SCHEMA_VERSION`, the database schema this version writes (§4).
+- **What's new:** Polish texts in `src/ard/ui/whats_new/<version>.md` (GUI content, R10), bundled into the package.
+  - On start, if `ui.last_seen_version` (§2.2) is older than the running version, `WhatsNewDialog` shows every release text newer than `last_seen_version`, then stores the current version.
+  - A first install (no `last_seen_version`) shows nothing.
+- **Inno Setup:** a fixed `AppId` (a GUID, never changed), `UsePreviousAppDir=yes`, and `CloseApplications=yes` so a running instance is closed before files are replaced. User data directories are never touched by the installer or the uninstaller.
+
+### 11.2 Packaging
 
 - TODO: `ard.spec` (hidden imports, bundled CUDA libraries, `sqlite-vec`), AppImage, Inno Setup, model pack build.
 
@@ -1057,3 +1126,6 @@ queries:
 | 2026-11-28 | §10: test dependencies and pytest configuration, shared fixtures, fake contracts, interruption timing, real media outside the repo (`ARD_TEST_MEDIA`), CI on GitHub Actions with an 85 % coverage threshold |
 | 2026-11-28 | §12: evaluation tooling (layout, test-set format, suites and MLflow conventions, baseline, annotation with a local LLM) (ADR-0005) |
 | 2026-11-28 | §6.2: glossary data model, `glossary.txt` format and priority; pypdfium2 (ADR-0006); surface forms for post-correction (ADR-0007) |
+| 2026-11-28 | §2.2 `ui.last_seen_version`; §4.6 backups and restore; §11.1 versions, pack compatibility, „Co nowego”, installer upgrade settings (ADR-0008) |
+| 2026-11-28 | §10.7 release workflows and python-semantic-release configuration; §11.1 version source (ADR-0009) |
+| 2026-11-28 | §10.7: default branch is `dev` |

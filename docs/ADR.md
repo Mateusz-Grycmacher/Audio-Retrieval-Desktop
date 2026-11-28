@@ -19,6 +19,8 @@ Rules:
 | [ADR-0005](#adr-0005-evaluation-tooling-mlflow-in-docker-ranx-jiwer-and-a-locally-assisted-test-set) | Evaluation tooling: MLflow in Docker, ranx, jiwer and a locally assisted test set | Accepted | 2026-11-28 |
 | [ADR-0006](#adr-0006-pypdfium2-instead-of-pymupdf-for-pdf-text-extraction) | pypdfium2 instead of PyMuPDF for PDF text extraction | Accepted | 2026-11-28 |
 | [ADR-0007](#adr-0007-term-post-correction-uses-surface-forms-seen-in-the-materials) | Term post-correction uses surface forms seen in the materials | Accepted | 2026-11-28 |
+| [ADR-0008](#adr-0008-offline-update-delivery-backup-restore-and-a-polish-whats-new-window) | Offline update delivery, backup restore and a Polish "What's new" window | Accepted | 2026-11-28 |
+| [ADR-0009](#adr-0009-releases-cut-by-python-semantic-release-on-merge-of-dev-into-main) | Releases cut by python-semantic-release on merge of dev into main | Accepted | 2026-11-28 |
 
 ---
 
@@ -175,3 +177,65 @@ The glossary keeps, for every term, all **surface forms** (inflected variants) f
 ### Consequences
 - The correction is more conservative: it only produces forms that really occur in the materials.
 - Users can add frequent inflected forms to `glossary.txt` themselves (`docs/GLOSSARY.md`).
+
+## ADR-0008: Offline update delivery, backup restore and a Polish "What's new" window
+
+Status: Accepted · Date: 2026-11-28 · Supersedes: —
+Affects: HLD §8, §8.5 (new); requirements R3, R4, R14 (new)
+
+### Context
+The application makes no network connections (R3), so it cannot check for or download updates. The database is migrated forward only, so after an upgrade an older version cannot open it. The client needs to know what changed in plain language, and to be able to go back if a release has a problem.
+
+### Decision
+- **Delivery:** the developer hands each **stable** release to the client manually (USB drive, cloud link or network share) as a delivery folder. The folder contains:
+  - the installer for the target OS;
+  - a short Polish update note;
+  - the model pack, only when the new version requires a newer pack.
+
+  There are no test or pre-release builds for the client.
+- **Upgrade:** installing over the previous version replaces only the program. Configuration, database and models are kept. On the first start, the database is backed up and then migrated.
+- **Rollback:** „Plik → Przywróć kopię bazy…” (*File → Restore database backup…*) restores any kept backup. The documented rollback procedure is: install the previous installer, then restore the backup taken before the migration. Work done after the upgrade is lost.
+- **What's new:** after the first start of a new version, a „Co nowego” (*What's new*) window shows the user-facing changes in Polish. They are also available under „Pomoc” (*Help*). The text is GUI content, written for every release.
+
+### Alternatives considered
+- Private GitHub Releases downloaded by the client: an extra account or access to manage, with no benefit over a direct hand-off.
+- Update checks in the application: rejected, it breaks R3.
+- Reversible (down) migrations: much more work and testing, for a rare situation.
+- Only `CHANGELOG.md`: technical and in English, not suitable for the client.
+- Release candidates for the client: rejected, testing before a release is the developer's job (VM + the client's laptop checklist).
+
+### Consequences
+- Every release needs a Polish "What's new" text and an update note (the `release` skill).
+- The app declares which model pack versions it supports and asks for a newer pack when needed.
+- Backups taken before migrations must be kept until the user deletes them or newer backups replace them (the 3 newest are kept).
+
+## ADR-0009: Releases cut by python-semantic-release on merge of dev into main
+
+Status: Accepted · Date: 2026-11-28 · Supersedes: —
+Affects: HLD §8.3, §8.5, §13 (M8); the `release` skill
+
+### Context
+The version must follow SemVer from Conventional Commits, and releases need checks that CI cannot run: GPU tests, evaluation against the baseline, VM and client-laptop tests, and the Polish „Co nowego” text. A fully automatic release on every push would publish before these checks. Building the installers by hand in a VM for every release is slow and not reproducible.
+
+### Decision
+- **Branches:** work happens on `dev`. `main` receives changes only through a pull request `dev` → `main`, merged with a **merge commit**, so every Conventional Commit is kept. Merging the PR is the release decision, taken after the release checklist in the PR is complete.
+- **Release workflow on `main`:** on every push to `main`, python-semantic-release:
+  - computes the version;
+  - updates `version` in `pyproject.toml` and `CHANGELOG.md`;
+  - commits `chore: release vX.Y.Z`, tags it and creates the GitHub Release.
+
+  The workflow then builds the AppImage and the Windows installer, attaches them to the release, and syncs `main` back into `dev`.
+- **PR workflow:** every PR `dev` → `main` builds test installers, so the VM and client-laptop checks can run before the merge. It also checks that „Co nowego” exists for the previewed version.
+- **Version scheme:** before 1.0.0, breaking changes bump the minor version.
+
+### Alternatives considered
+- release-please (a release PR maintained by a bot): an extra PR per release, and the bot owns `CHANGELOG.md` formatting.
+- python-semantic-release triggered manually: nothing enforces the checklist before the click.
+- Local releases through the skill only: no reproducible builds, and Windows has to be built in the VM by hand.
+- Squash merges: they would collapse the commits that the version calculation relies on.
+- A version taken from the git tag with no release commit: `CHANGELOG.md` in the repository would not be updated.
+
+### Consequences
+- `main` is protected: PR only, required CI, merge commits only, no direct pushes. The release workflow pushes with a dedicated token (`RELEASE_TOKEN`, a GitHub App or a fine-grained token with a bypass rule).
+- The Windows VM is used for **testing** installers, not for building them.
+- `dev` receives the release commit automatically. A sync conflict, which is rare and only in `pyproject.toml` or `CHANGELOG.md`, fails the workflow visibly and is resolved by hand.
