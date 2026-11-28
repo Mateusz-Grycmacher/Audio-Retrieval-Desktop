@@ -1,0 +1,49 @@
+# Normalize line endings: LF in the repository and in working trees on both
+# Linux and Windows, except for files that Windows tools require as CRLF.
+* text=auto eol=lf
+
+# --- Text: source, config, docs ---------------------------------------------
+*.py      text eol=lf diff=python
+*.pyi     text eol=lf diff=python
+*.toml    text eol=lf
+*.cfg     text eol=lf
+*.ini     text eol=lf
+*.yaml    text eol=lf
+*.yml     text eol=lf
+*.json    text eol=lf
+*.md      text eol=lf diff=markdown
+*.txt     text eol=lf
+*.sql     text eol=lf
+*.sh      text eol=lf
+*.spec    text eol=lf diff=python
+*.desktop text eol=lf
+AppRun    text eol=lf
+
+# --- Windows-only files: CRLF -----------------------------------------------
+*.iss     text eol=crlf
+*.bat     text eol=crlf
+*.cmd     text eol=crlf
+*.ps1     text eol=crlf
+
+# --- Binary -------------------------------------------------------------------
+*.png     binary
+*.jpg     binary
+*.jpeg    binary
+*.ico     binary
+*.icns    binary
+*.svg     text eol=lf
+*.pdf     binary
+*.avi     binary
+*.mp4     binary
+*.mkv     binary
+*.wav     binary
+*.mp3     binary
+*.m4a     binary
+*.zip     binary
+*.db      binary
+*.ardb    binary
+*.onnx    binary
+
+# --- Repository statistics ----------------------------------------------------
+docs/**             linguist-documentation
+tests/fixtures/**   linguist-vendored
