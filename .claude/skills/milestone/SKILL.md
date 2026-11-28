@@ -49,6 +49,8 @@ Determine the mode from the request: **start** or **close**. For "what is left /
 
 **During the milestone:**
 - After each slice's commit, tick it in the plan file in the same commit.
+- **One branch per milestone.** Slices are commits on the milestone branch; there are no per-slice feature branches.
+- `dev` must stay **releasable** (ADR-0010), so the milestone branch is merged into `dev` only when the milestone is closed (see Close). Bring `dev` into the milestone branch regularly (`git merge dev`), e.g. after a hotfix, to avoid drift.
 - New work discovered mid-milestone becomes a new slice, or goes to "Deferred" if it is out of scope. Do not silently grow the scope.
 
 ## Close
@@ -70,4 +72,4 @@ Determine the mode from the request: **start** or **close**. For "what is left /
    - the metrics;
    - what was deferred;
    - the suggested next milestone.
-7. **Do not** merge into `dev` or `main`, tag or push unless the user asks. Releases go through the `release` skill.
+7. **Open the PR into `dev`** (`gh pr create --base dev --head milestone/m<n>-…`, title e.g. `feat: M<n> <name> completed`), with the done criteria, metrics and deferred items in the body. **Do not** merge it, tag or push to `main` yourself; the user merges it (merge commit). Releases go through the `release` skill.
