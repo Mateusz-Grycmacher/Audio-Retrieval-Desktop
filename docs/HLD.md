@@ -3,7 +3,7 @@
 
 | | |
 |---|---|
-| Version | 0.2 (draft) |
+| Version | 0.7 (draft) |
 | Date | 2026-11-28 |
 | Platform | One application, **Audio Retrieval Desktop (ARD)**, **installed on Linux x64 and Windows 10/11 x64** (equal target platforms). Development happens on Linux first, then the Windows version is verified and polished (§13). Machines: Linux (dev: indexing + tests) and Windows (client: mainly search). Both machines: Lenovo Legion, RTX 3060 Laptop 6 GB, different NVIDIA driver versions; CPU fallback |
 
@@ -22,17 +22,18 @@ A desktop application for searching information spoken in Polish-language video 
 | R3 | Everything local, **zero network connections** at runtime; models are delivered as an **offline pack** (§8) |
 | R4 | Easy installation: **one application, one installer per OS**: `ARD-Setup-<version>.exe` (Windows) and `ARD-<version>-x86_64.AppImage` (Linux), containing both ingestion and retrieval; no Docker, no Python/CUDA installation by the user |
 | R4a | **Delivery order: Linux first.** All functionality is built and tested on Linux, then the Windows version is verified and polished. Code is portable from the start (§8.4), so the port does not require a rewrite |
-| R5 | Recordings and database on the local disk only; fixed layout `root-folder/<session>/<recording>` |
+| R5 | Recordings and database on the local disk only; fixed layout `root-folder/<session>/<recording>`; every folder of `root-folder` is a session (ADR-0001) |
 | R6 | Ingestion and retrieval may run on **different computers**; the `root-folder` path is configured separately on each machine |
 | R6a | Ingestion can run on **either computer** (also on both, on different sessions): the app runs on Linux and Windows, and the database is portable between systems |
 | R6c | Typical setup: **Linux (dev) does ingestion and tests, Windows (client) does retrieval**. The app must not depend on a specific NVIDIA driver version (§8.1) |
 | R6b | **Fast database migration** between computers in both directions: full copy (replace) or merge without losing work done on the other machine (§6.6) |
 | R7 | Ingestion is started **manually** |
-| R8 | PDF materials related to the lectures are used to improve transcription quality |
+| R8 | PDF materials related to the lectures, stored in the session folder, are used to improve transcription quality (ADR-0001) |
 | R9 | Search GUI: query field, result list, session filter, configurable N, built-in player, full transcript view |
 | R5a | `root-folder` is chosen in the GUI with a **„Wybierz folder źródłowy”** (*Choose source folder*) button (system folder dialog) and remembered in the configuration |
 | R11 | **Exclusive modes:** ingestion and retrieval never run at the same time, and memory (VRAM/RAM) only ever holds the models of one mode. Ingestion models are loaded only after clicking **„Uruchom indeksowanie”** (*Start indexing*), after the retrieval models have been released; when ingestion ends, the reverse happens (§2.1) |
 | R12 | **Ingestion can be interrupted at any moment** (also while loading models, extracting audio, running ASR, embedding or writing), with a guaranteed consistent database and released VRAM; the app returns to search mode within seconds (§2.2) |
+| R13 | **Single instance:** only one instance of the application runs per user; starting it again brings the running window to the front and passes it any `ard://` link. The open database is protected by a lock file (ADR-0003) |
 | R10 | GUI **in Polish only** (texts in a single resources module, so a translation remains possible later) |
 
 ### 1.2 Out of scope (v1)
@@ -118,6 +119,7 @@ So that every stage has the full 6 GB of VRAM available (largest possible `batch
 - **Search is disabled during indexing:** the „Wyszukiwanie” tab shows the message „Trwa indeksowanie: wyszukiwanie będzie dostępne po zakończeniu lub przerwaniu” (*Indexing in progress: search will be available when it finishes or is stopped*), with progress and a **„Przerwij teraz”** (*Stop now*) button.
 - **Closing the application during indexing** requires confirmation and acts like „Przerwij teraz” (§2.2).
 - The same rule applies to CPU (no-GPU mode): one set of models in RAM at a time.
+- Exclusivity also holds across processes: only one application instance runs per user (R13, ADR-0003).
 
 ### 2.2 Interrupting indexing at any moment
 
@@ -128,7 +130,7 @@ Indexing runs in a **separate worker process** (`multiprocessing`, `spawn` start
 | Action | Behaviour | Time until search is back |
 |---|---|---|
 | **„Przerwij teraz”** (*Stop now*) | Interrupts the current operation immediately; the current recording returns to its previous state, finished ones stay in the database | ≤ ~5 s + loading the retrieval models (~5–10 s) |
-| **„Zatrzymaj po bieżącym nagraniu”** (*Stop after current recording*) | Finishes the current recording (or stage), then ends normally | after the recording finishes |
+| **„Zatrzymaj po bieżącym nagraniu”** (*Stop after current recording*) | Finishes the current recording. In stage A, the recordings already transcribed in this run still go through stage B, so they become searchable; then indexing ends normally | after the current recording and the short stage B |
 
 **How "Stop now" works (two steps):**
 1. **Cooperative interruption:** the GUI sets a flag (`multiprocessing.Event`). The worker checks it at every loop point:
@@ -162,7 +164,7 @@ Indexing runs in a **separate worker process** (`multiprocessing`, `spawn` start
 | Embedding/reranker inference | ONNX Runtime GPU (CUDA EP), CPU EP fallback; models exported to ONNX (fp16) at build time | No PyTorch in the package (~2.5 GB less), fast startup |
 | Database | SQLite (WAL) + FTS5 + the `sqlite-vec` extension | One file, no server, easy copying; ~50k chunks for 500 h → brute-force KNN in a few ms |
 | Polish stemming | `pystempel` (pure Python) | Lightweight; improves BM25 for Polish inflection |
-| PDF | PyMuPDF | Fast and accurate text extraction |
+| PDF | `pypdfium2` (PDFium, Apache-2.0 / BSD) | Fast and accurate text extraction; license compatible with distribution (ADR-0006) |
 | Polish word frequency | `wordfreq` | Telling technical terms apart from common words |
 | Fuzzy matching | `rapidfuzz` | Post-correction of terms (optional) |
 | Packaging (shared) | PyInstaller (onedir), one `ard.spec` file with per-OS sections | Same build process on both platforms |
@@ -171,12 +173,12 @@ Indexing runs in a **separate worker process** (`multiprocessing`, `spawn` start
 | Developer mode | `uv sync` + `uv run ard` (from source) | Day-to-day work on the dev machine |
 | CUDA | CUDA 12 runtime from the pip wheels `nvidia-cublas-cu12`, `nvidia-cudnn-cu12` (cuDNN 9), bundled in the package / venv | Independent of any CUDA Toolkit installed on the system; only a driver ≥ the minimum is required (§8.1); shared by CTranslate2 and ONNX Runtime |
 | Project management | `uv`, `pyproject.toml`, single package `ard` | |
+| Evaluation (dev machine only, ADR-0005) | MLflow in `docker compose` (+ Postgres), `ranx`, `jiwer`, local LLM via Ollama for test-set suggestions | Repeatable experiments with history; standard IR/ASR metrics; client data never leaves the machine. Separate `eval` dependency group, never bundled |
 
 ## 4. On-disk data layout
 
 ```
 <root-folder>/                       # configured separately on each machine
-├── _materialy/                      # (optional) global PDFs and glossary.txt
 ├── Session_2026-01-15/
 │   ├── lecture_01.mp4
 │   ├── lecture_02.mp4
@@ -186,9 +188,10 @@ Indexing runs in a **separate worker process** (`multiprocessing`, `spawn` start
     └── ...
 ```
 
-- **Session** = first-level subfolder of `root-folder`. Deeper nesting is allowed; the session is always the first path segment.
+- **Session** = every first-level folder of `root-folder`, named after the session or its date. No folder name is reserved. Everything inside a session folder (recordings, PDFs, `glossary.txt`, subfolders) belongs to that session; the session is always the first path segment (ADR-0001).
+- Hidden and operating-system folders (names starting with `.` or `$`, `System Volume Information`) are not sessions.
+- Files lying directly in `root-folder` are not indexed; the „Indeksowanie” tab tells the user that recordings must be inside a session folder.
 - The database stores **only paths relative** to `root-folder`, with `/` as separator (e.g. `Session_2026-01-15/lecture_01.mp4`). The full path is built at runtime: `config.root_folder / rel_path`.
-- The folder name `_materialy` is fixed: the app looks for global materials there.
 - **Primary recording format: AVI.** Also supported: `.mp4 .mkv .mov .wmv .webm .m4v` (configurable list) and audio files (`.mp3 .wav .m4a`). AVI handling details in §6.7.
 
 ### 4.1 Application file locations
@@ -210,7 +213,7 @@ The database is produced on Linux and used on Windows, so `rel_path` must be ide
 - The separator is always `/`. Conversion to an OS path happens only in `paths.py`.
 - Names are normalized to **Unicode NFC** (Polish characters can come in different forms, e.g. from macOS or through Samba).
 - Windows is case-insensitive, Linux is not. The scan **warns about collisions** between names that differ only in case, and search on Windows falls back to a case-insensitive match when a file is missing.
-- The scan rejects (with a warning) names that are not allowed on Windows: the characters `<>:"\|?*`, reserved names (`CON`, `NUL`…), a trailing dot or space.
+- Names that are not allowed on Windows (the characters `<>:"\|?*`, reserved names `CON`, `NUL`…, a trailing dot or space) and case collisions **block indexing** when they occur among the recordings selected for processing. The „Indeksowanie” tab lists them with the reason, and the user renames the files; the app never renames them. Problems in recordings that are not selected are listed but do not block the run (ADR-0002).
 - `file_mtime` changes when files are copied between file systems, so file identity is decided by the `fingerprint` (§6.2).
 
 The configuration does not need manual editing. `root_folder` and `db_path` are set in the GUI („Wybierz folder źródłowy”, „Wybierz plik bazy” (*Choose database file*)), and the TOML file just stores them. Example `config.toml`:
@@ -361,7 +364,12 @@ segments, info = pipeline.transcribe(
 )
 ```
 
-- **CPU fallback:** `large-v3-turbo` with `compute_type="int8"`, chosen automatically when CUDA is missing or VRAM runs out.
+- **CPU fallback:** `large-v3-turbo` with `compute_type="int8"`, chosen automatically when CUDA is not available at all (no GPU, driver too old, §8.1).
+- **Not enough free VRAM or a GPU error (ADR-0004):**
+  - Before stage A, if free VRAM is below the model's requirement, the user chooses: retry (after closing other programs), the lighter model `large-v3-turbo` on the GPU, the CPU, or cancel.
+  - During a stage, CUDA out-of-memory automatically halves the batch size and retries the current recording, down to 1.
+  - Any other GPU error, or out-of-memory at batch size 1, stops the stage and asks whether to continue on the CPU.
+  - The model and device used are stored per recording.
 - **Hallucination filter:** drops segments with `no_speech_prob > 0.6` and a low `avg_logprob`, repeated n-grams, and known Whisper hallucination phrases for Polish (e.g. „Napisy wykonane przez…", „Dziękuję za uwagę." in silence).
 - **Model order in VRAM:** per §2.1, first ASR of all selected recordings (Whisper only), then embedding of all of them (embedding model only). Each model is loaded once per indexing run, and the whole GPU memory is available to the current stage, which allows a larger ASR `batch_size` (e.g. 12–16 instead of 8; the value is tuned in M0).
 
@@ -391,6 +399,7 @@ The parameters are versioned (`meta.chunking_version`). A change requires re-chu
 - Before starting, a confirmation dialog shows the number of recordings, the estimated time, and a note that search will be unavailable until indexing ends.
 - Progress bar: stage (switching / A: transcription / B: embedding), current recording, whole queue, estimated time left; log panel; VRAM indicator.
 - Preview of the term glossary generated from PDFs, editable and savable to `glossary.txt`.
+- List of structure problems: Windows-incompatible names and case collisions (they block indexing of the selected recordings, §4.2), and files lying outside any session folder.
 - **„Eksportuj bazę…”** (*Export database…*) / **„Importuj bazę…”** (*Import database…*) (§6.6); also in the „Plik” (*File*) menu. Import is unavailable during indexing.
 - Settings: device (auto/cuda/cpu), ASR model, batch size.
 
@@ -627,7 +636,7 @@ Audio-Retrieval-Desktop/
 │       └── player.py              # QMediaPlayer
 ├── tools/
 │   ├── export_onnx.py             # model export + quantization
-│   └── eval/                      # test set and evaluation scripts (§10)
+│   └── eval/                      # evaluation runner, test-set tools, baseline.json, docker-compose.yml (§10)
 ├── build/
 │   ├── ard.spec                   # PyInstaller (shared, per-OS sections)
 │   ├── linux/                     # AppImage: AppRun, ard.desktop, icon, build_appimage.sh
@@ -643,17 +652,27 @@ Decisions about models and parameters (embedding, reranker, chunk size, overlap,
 - **Retrieval metrics:** Recall@10, MRR@10, nDCG@10. A result counts as a hit when its range overlaps the labelled fragment.
 - **ASR metrics:** WER on 2–3 manually corrected 10-minute fragments, plus a separate *Term Error Rate* for glossary terms (measures the effect of the PDFs, §11).
 - **Baseline comparisons:** BM25 vs dense vs hybrid vs hybrid + reranker; mmlw vs bge-m3; with and without PDFs.
+- **Performance:** query latency (p50/p95) on GPU and CPU, indexing throughput (audio hours per hour), peak VRAM per stage.
+- **Cross-platform consistency:** top-10 results for the same queries on Linux and Windows (§8.2).
 - The `tools/eval` script runs on every parameter change (quality regression).
+
+**Tooling (dev machine only, ADR-0005):**
+- **MLflow** runs in `docker compose` (MLflow server + Postgres + artifact volume, `http://localhost:5000`). Every evaluation run logs its parameters, metrics, model versions, the test-set hash and the per-query rankings as artifacts.
+- **Metrics:** `ranx` (retrieval metrics, significance tests between variants) and `jiwer` (WER/CER).
+- **Accepted baseline:** `tools/eval/baseline.json` in the repository. MLflow keeps the full history; the repository keeps the last accepted result, which milestones and releases are checked against.
+- **Building the test set:** queries and labelled time ranges are written by the developer. A **local** LLM (Ollama in the same compose stack) suggests candidate queries for selected fragments, which are accepted, edited or rejected in a CLI tool. Client recordings and transcripts never leave the machine.
+- All evaluation tooling is a separate `eval` dependency group. The application never imports it, and it is not part of the installer. `tools/eval` may only talk to services on localhost; the application itself makes no network connections (R3).
 
 ## 11. Using PDFs to improve transcription
 
-**Sources:** PDFs in the session folder (priority) and in `root-folder/_materialy/` (global), plus manual `glossary.txt` files (one term per line, always included with the highest priority).
+**Sources:** PDFs anywhere inside the session folder, plus a manual `glossary.txt` file in the session folder (one term per line, always included with the highest priority). There are no global materials shared by all sessions (ADR-0001).
 
 **Term extraction (once per session, cached by file hash):**
-1. Text from the PDFs via PyMuPDF, with headers/footers that repeat across pages removed.
+1. Text from the PDFs via `pypdfium2` (ADR-0006), with headers/footers that repeat across pages removed.
 2. Candidates: words and 2–3-grams, including proper names (capital letter mid-sentence), acronyms (`[A-ZĄĆĘŁŃÓŚŹŻ]{2,}`), terms with digits/symbols (e.g. „ISO 27001", „art. 15").
 3. Scoring: frequency in the PDFs × rarity in general Polish (`wordfreq`; the rarer, the more important). Common words are dropped.
-4. Result: a list of terms sorted by score, for preview and editing in the „Indeksowanie” tab.
+4. Every term keeps all its **surface forms** (inflected variants) found in the materials, grouped by stem (ADR-0007).
+5. Result: a list of terms sorted by score, for preview and editing in the „Indeksowanie” tab. How to write `glossary.txt` is described in `docs/GLOSSARY.md`.
 
 **Use in ASR:**
 - `hotwords`: the top terms that fit Whisper's context limit (~224 prompt tokens). faster-whisper adds them to every decoding window, so they apply to the whole recording, not just its start.
@@ -662,7 +681,7 @@ Decisions about models and parameters (embedding, reranker, chunk size, overlap,
 
 **Post-correction (optional, enabled by default in conservative mode):**
 - Transcript words with a low `probability` (from word timestamps) are fuzzy-matched (`rapidfuzz`, normalized distance that accounts for Polish characters) against the glossary terms.
-- A replacement happens only with high similarity (≥ 0.9) and low ASR confidence (< 0.5). The original word stays in `words_json`, so the correction can be reviewed and undone.
+- A replacement happens only with high similarity (≥ 0.9) and low ASR confidence (< 0.5). The replacement must be a **surface form** of the term with the same stem as the transcript word, never just the base form, so inflection is preserved; without a suitable form the word stays unchanged (ADR-0007). The original word stays in `words_json`, so the correction can be reviewed and undone.
 
 **Side effect for retrieval:** correctly spelled technical terms strongly improve BM25 for single-word queries.
 
@@ -678,7 +697,7 @@ Decisions about models and parameters (embedding, reranker, chunk size, overlap,
 | Different / older NVIDIA drivers (on the client side, outside our control) | No GPU acceleration or a startup error | Bundled CUDA runtime, pinned to the oldest driver, `pynvml` diagnostics, CPU fallback (§8.1) |
 | Linux ↔ Windows path differences (case, Unicode, forbidden characters) | Results that cannot be played on the client | NFC normalization, name validation during the scan, case-insensitive matching (§4.2) |
 | No GPU in the Windows VM used for testing | The Windows CUDA path is tested only on the client's machine | The VM covers the build, installation and CPU mode; diagnostics and CPU fallback limit the impact; a mandatory GPU checklist on the client's laptop before release (§8.3) |
-| 6 GB VRAM | OOM during batched ASR | Exclusive modes (§2.1): VRAM always holds the models of one stage only; adaptive `batch_size` (reduced on OOM) |
+| 6 GB VRAM, partly used by other programs | OOM during batched ASR | Exclusive modes (§2.1): VRAM always holds the models of one stage only; VRAM pre-check with a user prompt; batch size halved on OOM (§6.3, ADR-0004) |
 | A library does not release VRAM after a model is deleted | Less memory for the next stage, OOM | Ingestion models in a separate process whose termination guarantees VRAM release (§2.2); for retrieval models, verification via `pynvml` and a repeated-switching test in M0/M6 |
 | Interruption during a non-interruptible native call (model loading, a long batch) | Delayed or impossible interruption | Two-step interruption: flag + `terminate()`/`kill()` after 5 s; atomic SQLite transactions; temporary file cleanup (§2.2). Test in M6: interruption at every stage and at random moments ("chaos" test) with a database consistency check |
 | Database mismatch after copying (different model / schema) | Wrong results | `meta` validation on open and import, schema migrations |

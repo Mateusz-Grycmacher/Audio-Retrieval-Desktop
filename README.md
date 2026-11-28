@@ -109,21 +109,22 @@ The app detects this automatically, switches to CPU mode and shows a notice in t
 
 ## Organizing recordings
 
-All recordings live in one **source folder**. Every first-level subfolder is one **session**:
+All recordings live in one **source folder**. Every folder inside it is one **session**, usually named after the session or its date. Everything inside a session folder belongs to that session:
 
 ```
 Recordings/                        ← source folder („Wybierz folder źródłowy”)
-├── _materialy/                    ← (optional) PDFs and glossary.txt shared by all sessions
 ├── Session_2026-01-15/
 │   ├── lecture_01.avi
 │   ├── lecture_02.avi
 │   ├── materials.pdf              ← (optional) materials for this session
-│   └── glossary.txt               ← (optional) terms, one per line
+│   └── glossary.txt               ← (optional) terms, one per line (see docs/GLOSSARY.md)
 └── Session_2026-02-03/
     └── ...
 ```
 
 - Supported formats: **AVI** (primary), MP4, MKV, MOV, WMV, WebM and M4V, plus MP3, WAV and M4A audio files.
+- Files lying directly in the source folder, outside any session folder, are not indexed.
+- File names must also be valid on Windows (no `: ? * < > | "`, no names such as `CON`, no trailing dot). Otherwise indexing of the affected recordings is blocked until they are renamed.
 - The app **never modifies** your recordings.
 - The database stores paths relative to the source folder. The same folder layout can therefore live in a different location on each machine.
 
@@ -182,7 +183,7 @@ The project follows **test-driven development**: tests first, then the implement
 ```bash
 uv run pytest                             # fast suite (no GPU, no real models)
 uv run pytest tests/unit/test_x.py::test_y -x
-uv run pytest -m "gpu or models or slow"  # heavy tests, on a machine with a GPU
+uv run pytest -m "gpu or models or media or slow"  # heavy tests, on a machine with a GPU
 ```
 
 Tests run without network access and are deterministic. CI runs the fast suite on Ubuntu and Windows.
@@ -217,6 +218,7 @@ docs/             design documentation
 | [`docs/HLD.md`](docs/HLD.md) | Requirements, architecture, technology decisions, risks, roadmap |
 | [`docs/LLD.md`](docs/LLD.md) | Detailed implementation design: modules, interfaces, data formats |
 | [`docs/ADR.md`](docs/ADR.md) | Architecture decision records |
+| [`docs/GLOSSARY.md`](docs/GLOSSARY.md) | How to write `glossary.txt` for a session |
 
 
 ## License
