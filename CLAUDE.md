@@ -13,6 +13,10 @@ Design phase: there is no code yet. **`docs/HLD.md` is the source of truth** for
 
 **Every code change must update `docs/LLD.md` in the same change.** Code that would contradict `docs/HLD.md` needs the user's approval first. The detailed rules for maintaining both documents are in `.claude/rules/design-docs.md`: what belongs where, stable IDs, status markers, change history, conflicts, and the end-of-task checklist.
 
+## Designing: questions first
+
+Before writing any design (an LLD/HLD section, an interface, a data format), use the `architecture-design` skill: ask the user about the important decisions first, and only then write. Minor decisions are listed and taken with sensible defaults.
+
 ## Development style: TDD
 
 The project is developed strictly **test-first**: write failing tests, then the minimal implementation, then refactor, then update the docs. Use the `tdd` skill (`.claude/skills/tdd/SKILL.md`) for every code change. It defines the cycle, the hard rules (never edit a test just to get green; tests are deterministic and offline), the pytest markers (`slow`, `models`, `gpu`) and the fakes for models.
@@ -40,8 +44,9 @@ Platforms: Linux x64 (AppImage) and Windows 10/11 x64 (Inno Setup). **Developmen
 - `uv sync`: install dev environment.
 - `uv run ard`: launch the GUI from source.
 - `uv run ard ingest …` / `uv run ard search …`: CLI used for development and evaluation (M2/M3).
-- `uv run pytest`: fast suite (excludes `gpu`/`models`/`slow`). `uv run pytest tests/unit/test_x.py::test_name -x` runs a single test, and `uv run pytest -m "gpu or models or slow"` runs the heavy tests on the dev machine. CI runs the fast suite on Ubuntu and Windows.
-- `tools/build_model_pack.py`: the only code allowed to touch the network. It downloads, exports and quantizes the models to ONNX/CT2 and packs them.
+- `uv run pytest`: fast suite (excludes `gpu`/`models`/`media`/`slow`). `uv run pytest tests/unit/test_x.py::test_name -x` runs a single test, and `uv run pytest -m "gpu or models or media or slow"` runs the heavy tests on the dev machine. CI runs the fast suite on Ubuntu and Windows.
+- `tools/build_model_pack.py`: the only code allowed to download from the internet. It downloads, exports and quantizes the models to ONNX/CT2 and packs them.
+- `tools/eval/` (dev machine only, ADR-0005): MLflow in `docker compose` (`tools/eval/docker-compose.yml`), `ranx`/`jiwer` metrics, `queries.yaml` test set, `baseline.json`. Run with `uv run --group eval python -m tools.eval.run <suite>`. It may talk to localhost services only, and `src/ard` never imports it.
 - `tools/eval/`: retrieval/ASR evaluation (Recall@10, MRR, nDCG, WER, Term Error Rate, §10). Rerun it after changing models or chunking parameters.
 - Packaging: one `build/ard.spec` for PyInstaller, then `build/linux/` (AppImage) or `build/windows/ard.iss` (Inno Setup).
 
@@ -83,7 +88,8 @@ Invariants that span multiple modules:
 - **Ingestion details.**
   - Chunks are about 45 s / 180 words with about 10 s overlap, and boundaries snap to segments and sentences (§6.4). Segments are stored separately, so re-chunking or re-embedding never requires re-transcription.
   - AVI timing is computed from decoded sample count, not container headers. User video files are never modified (§6.7).
-  - PDFs in the session folder or `root/_materialy/` plus `glossary.txt` provide Whisper `hotwords` and `initial_prompt` (§11).
+  - PDFs and `glossary.txt` inside the session folder provide Whisper `hotwords` and `initial_prompt` (§11). Every folder of the root is a session; there are no global materials (ADR-0001).
+  - Windows-incompatible names among the selected recordings block indexing (ADR-0002).
 - **Portability rules (§8.4).**
   - Use only `pathlib`/`platformdirs`.
   - No shelling out to system tools (`ffmpeg`, `nvidia-smi`, `xdg-open`); use the library equivalents.

@@ -68,9 +68,10 @@ The project uses `uv` + `pytest`. Once `pyproject.toml` exists, the markers belo
 uv run pytest                                   # fast suite (default: excludes gpu, models, slow)
 uv run pytest tests/unit/test_chunking.py::test_name -x   # single test, stop at first failure
 uv run pytest -m gpu                            # needs NVIDIA GPU (dev machine)
-uv run pytest -m models                         # needs real model pack installed
+uv run pytest -m models                         # needs real model pack installed (ARD_MODELS_DIR)
+uv run pytest -m media                          # needs real recordings (ARD_TEST_MEDIA)
 uv run pytest -m slow                           # long tests: chaos interruption, full pipeline
-uv run pytest -m "gpu or models or slow"        # everything heavy, before a milestone is closed
+uv run pytest -m "gpu or models or media or slow"        # everything heavy, before a milestone is closed
 ```
 
 Markers:
@@ -81,6 +82,7 @@ Markers:
 | `slow` | Long-running (chaos interruption, multi-recording pipeline) | Nightly / manually |
 | `models` | Uses the real offline model pack | Dev machine only |
 | `gpu` | Requires CUDA | Dev machine only (and client laptop checklist, HLD §8.3) |
+| `media` | Uses real recordings from `ARD_TEST_MEDIA` (outside the repo; client files never enter git) | Dev machine only |
 | `windows_only` / `linux_only` | Platform-specific behaviour (`ard.core.platform`) | On the matching OS |
 
 ## Test layout

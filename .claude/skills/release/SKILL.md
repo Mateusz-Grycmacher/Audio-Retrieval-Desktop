@@ -25,7 +25,7 @@ The version lives in **one place**: `version` in `pyproject.toml`. The app reads
 - Show the computed version and the commit list, and wait for the user's confirmation.
 
 ## 3. Pre-release checks (all must pass, or be explicitly waived by the user)
-1. `uv run pytest` and `uv run pytest -m "gpu or models or slow"` on the dev machine. CI is green on Ubuntu and Windows.
+1. `uv run pytest` and `uv run pytest -m "gpu or models or media or slow"` on the dev machine. CI is green on Ubuntu and Windows.
 2. `tools/eval`: no metric below the accepted baseline.
 3. `invariant-reviewer` over `<last-tag>..HEAD`, and a **full** `docs-sync` audit.
 4. **Model pack compatibility:** check the `manifest.json` version that this release requires.

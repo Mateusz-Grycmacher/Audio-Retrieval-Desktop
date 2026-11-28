@@ -35,7 +35,8 @@ You review code changes in Audio Retrieval Desktop for violations of the project
 - No connection is left open across `os.replace` or a file deletion.
 
 **4. Offline (HLD R3)**
-- No network access outside `tools/build_model_pack.py`. Look for `requests`, `httpx`, `urllib`, `socket`, `huggingface_hub` downloads, `from_pretrained` without a local path, and telemetry.
+- No network access in the application (`src/ard`). Only `tools/build_model_pack.py` may download from the internet, and `tools/eval` may talk to services on **localhost only** (MLflow, Ollama; ADR-0005). Look for `requests`, `httpx`, `urllib`, `socket`, `huggingface_hub` downloads, `from_pretrained` without a local path, telemetry, and non-localhost URLs in `tools/eval`.
+- `src/ard` never imports `tools.eval`, `mlflow`, `ranx`, `jiwer` or `ollama`.
 - Model paths come from the local registry or manifest.
 
 **5. Portability Linux → Windows (HLD §4.2, §8.4)**

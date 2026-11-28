@@ -55,7 +55,7 @@ Determine the mode from the request: **start** or **close**. For "what is left /
 
 1. **Every slice is ticked**, or the user has explicitly moved it to "Deferred".
 2. **Heavy checks** on the dev machine, as far as they exist at this stage:
-   - `uv run pytest` (fast suite) and `uv run pytest -m "gpu or models or slow"`;
+   - `uv run pytest` (fast suite) and `uv run pytest -m "gpu or models or media or slow"`;
    - `tools/eval` against the stored baseline, from M3 on. Report the metrics. A drop below the baseline blocks closing unless the user accepts it. Update the baseline only with the user's approval.
    - CI is green on Ubuntu and Windows, from M1 on.
 3. **Reviews over the whole milestone range** (`git log dev..HEAD` or the merge base):
