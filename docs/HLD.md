@@ -1,0 +1,716 @@
+
+# Audio Retrieval Desktop — High Level Design
+
+| | |
+|---|---|
+| Version | 0.2 (draft) |
+| Date | 2026-11-28 |
+| Platform | One application, **Audio Retrieval Desktop (ARD)**, **installed on Linux x64 and Windows 10/11 x64** (equal target platforms). Development happens on Linux first, then the Windows version is verified and polished (§13). Machines: Linux (dev: indexing + tests) and Windows (client: mainly search). Both machines: Lenovo Legion, RTX 3060 Laptop 6 GB, different NVIDIA driver versions; CPU fallback |
+
+> Language: all documentation is in English. Only the GUI is in Polish (R10). Polish GUI labels are quoted as they appear in the app, with an English gloss where useful.
+
+## 1. Goal
+
+A desktop application for searching information spoken in Polish-language video recordings (lectures and training sessions, 1–1.5 h each, up to ~500 h in total). The user types a word, a phrase, a sentence or a description, and gets back a list of the N (default 10) best-matching recording fragments, each of which can be played immediately from the right moment.
+
+### 1.1 Key requirements
+
+| ID | Requirement |
+|---|---|
+| R1 | **Ingestion** pipeline: video → audio → Polish transcription with timestamps → chunks → embeddings → vector database |
+| R2 | **Retrieval** pipeline: query → hybrid search (BM25 + vector) → **cross-encoder reranking** → top N fragments (session, file, time range, text, link that opens the recording at that moment) |
+| R3 | Everything local, **zero network connections** at runtime; models are delivered as an **offline pack** (§8) |
+| R4 | Easy installation: **one application, one installer per OS**: `ARD-Setup-<version>.exe` (Windows) and `ARD-<version>-x86_64.AppImage` (Linux), containing both ingestion and retrieval; no Docker, no Python/CUDA installation by the user |
+| R4a | **Delivery order: Linux first.** All functionality is built and tested on Linux, then the Windows version is verified and polished. Code is portable from the start (§8.4), so the port does not require a rewrite |
+| R5 | Recordings and database on the local disk only; fixed layout `root-folder/<session>/<recording>` |
+| R6 | Ingestion and retrieval may run on **different computers**; the `root-folder` path is configured separately on each machine |
+| R6a | Ingestion can run on **either computer** (also on both, on different sessions): the app runs on Linux and Windows, and the database is portable between systems |
+| R6c | Typical setup: **Linux (dev) does ingestion and tests, Windows (client) does retrieval**. The app must not depend on a specific NVIDIA driver version (§8.1) |
+| R6b | **Fast database migration** between computers in both directions: full copy (replace) or merge without losing work done on the other machine (§6.6) |
+| R7 | Ingestion is started **manually** |
+| R8 | PDF materials related to the lectures are used to improve transcription quality |
+| R9 | Search GUI: query field, result list, session filter, configurable N, built-in player, full transcript view |
+| R5a | `root-folder` is chosen in the GUI with a **„Wybierz folder źródłowy”** (*Choose source folder*) button (system folder dialog) and remembered in the configuration |
+| R11 | **Exclusive modes:** ingestion and retrieval never run at the same time, and memory (VRAM/RAM) only ever holds the models of one mode. Ingestion models are loaded only after clicking **„Uruchom indeksowanie”** (*Start indexing*), after the retrieval models have been released; when ingestion ends, the reverse happens (§2.1) |
+| R12 | **Ingestion can be interrupted at any moment** (also while loading models, extracting audio, running ASR, embedding or writing), with a guaranteed consistent database and released VRAM; the app returns to search mode within seconds (§2.2) |
+| R10 | GUI **in Polish only** (texts in a single resources module, so a translation remains possible later) |
+
+### 1.2 Out of scope (v1)
+
+- Speaker diarization.
+- Automatic folder watching (watcher).
+- Real-time database synchronization (network, cloud); migration happens through a file (USB drive / network share).
+- Exporting search results.
+- Searching inside PDF content (PDFs only support transcription, see §11).
+- Answer generation by an LLM (RAG with synthesis); the system returns source fragments.
+
+## 2. Overall architecture
+
+One desktop application (one process, one installer) with two tabs: **„Wyszukiwanie”** (*Search*, retrieval) and **„Indeksowanie”** (*Indexing*, ingestion). Both tabs use the same database, configuration, source folder and model directory. The diagram shows the typical two-machine setup running the same application:
+
+```mermaid
+flowchart LR
+    subgraph PC_A["Computer A (Linux, dev) — ARD, Indexing tab"]
+        V[(root-folder/\nsession/*.avi)] --> I1[Audio extraction\nPyAV]
+        P[(PDF\nmaterials)] --> G[Term glossary\nbuilder]
+        I1 --> I2[ASR\nfaster-whisper large-v3]
+        G --> I2
+        I2 --> I3[Normalization +\nchunking]
+        I3 --> I4[Embedding\nONNX Runtime GPU]
+        I4 --> DB1[(index.db\nSQLite + FTS5 + sqlite-vec)]
+    end
+    DB1 <-- "Export / Import\n(replace or merge)" --> DB2
+    subgraph PC_B["Computer B (Windows, client) — ARD, Search tab"]
+        Q[Query] --> S1[Query embedding]
+        Q --> S2[BM25 / FTS5]
+        S1 --> DB2[(index.db)]
+        S2 --> DB2
+        DB2 --> F[RRF fusion\ntop 50]
+        F --> R[Reranker\ncross-encoder]
+        R --> UI[Top N list +\nplayer + transcript]
+        V2[(root-folder/\nsession/*.avi)] --> UI
+    end
+```
+
+| Component | Responsibility |
+|---|---|
+| `ard.core` | Database schema and access, configuration, **mode and model manager** (§2.1), GPU detection, text normalization/stemming, relative path handling, database export/import |
+| `ard.ingest` | Scan, audio extraction, ASR, PDF glossary, chunking, embedding, job queue in a worker |
+| `ard.retrieval` | Hybrid search, RRF, reranking, moment localization |
+| `ard.ui` | Main window: shared bar (source folder, database, GPU status), „Wyszukiwanie” and „Indeksowanie” tabs, player, settings, diagnostics |
+
+Machine roles are not built into the application. Every computer runs the same app with full functionality; the "Linux indexes, Windows searches" split only reflects how it is used. The client can index new recordings at any time in the „Indeksowanie” tab. Databases are moved and merged between computers by the migration mechanism (§6.6).
+
+### 2.1 Operating modes: retrieval or ingestion, never both
+
+So that every stage has the full 6 GB of VRAM available (largest possible `batch_size`, no OOM risk, no fallback to CPU), the application is in **exactly one mode** at any time, and memory holds only that mode's models.
+
+| Mode | Loaded models | Available in the GUI |
+|---|---|---|
+| **Search** (default) | embedding (ONNX) + reranker (ONNX), ~1.5 GB VRAM | Search, player, transcript, browsing and scanning the recording list, glossary editing, database export/import |
+| **Indexing** | stage A: Whisper (~4.5 GB); stage B: embedding (~0.8 GB). Never both at once | Progress, logs, **„Przerwij”** (*Stop*); search disabled |
+
+```
+            application start
+                  │  load retrieval models (in background, ~5–10 s)
+                  ▼
+        ┌──────────────────┐     [Start indexing]       ┌───────────────────────────┐
+        │  SEARCH          │ ─────────────────────────► │ SWITCHING                 │
+        │ embedding+rerank │                            │ release embedding+rerank  │
+        └──────────────────┘                            │ check free VRAM           │
+                 ▲                                      └────────────┬──────────────┘
+                 │                                                   ▼
+   ┌─────────────┴─────────────┐                        ┌───────────────────────────┐
+   │ SWITCHING                 │   finish / Stop /      │ INDEXING                  │
+   │ release ingestion models  │◄────── error ──────────│ A: Whisper → ASR of queue │
+   │ load embedding+rerank     │                        │    release Whisper        │
+   └───────────────────────────┘                        │ B: embedding → chunks     │
+                                                        │    release embedding      │
+                                                        └───────────────────────────┘
+```
+
+- The **mode manager** (`ard.core.models.ModeManager`) is the only place that loads and releases models. Retrieval models live in the GUI process, ingestion models only in a separate **worker process** (§2.2). It implements the state machine `RETRIEVAL → SWITCHING → INGESTION → SWITCHING → RETRIEVAL`. Using a model outside the current mode is a programming error (assertion), never a silent reload.
+- **Releasing memory:**
+  - retrieval models (GUI process): drop the ONNX Runtime sessions, `gc.collect()`, then verify via `pynvml` that VRAM dropped back to the baseline (tolerance ~200 MB);
+  - ingestion models: **terminate the worker process**, which guarantees that the driver frees all GPU memory, regardless of any leaks in libraries. Stages A and B run in separate processes started one after another, which gives a hard separation between Whisper and the embedding model.
+- The **embedding model** is used in both modes. In indexing mode it is loaded only in stage B, after Whisper has been released, with a larger batch than for queries.
+- **Switching cost:** ~10–20 s in each direction (loading Whisper from an SSD takes ~5–10 s), negligible compared to minutes of ASR.
+- **Search is disabled during indexing:** the „Wyszukiwanie” tab shows the message „Trwa indeksowanie: wyszukiwanie będzie dostępne po zakończeniu lub przerwaniu” (*Indexing in progress: search will be available when it finishes or is stopped*), with progress and a **„Przerwij teraz”** (*Stop now*) button.
+- **Closing the application during indexing** requires confirmation and acts like „Przerwij teraz” (§2.2).
+- The same rule applies to CPU (no-GPU mode): one set of models in RAM at a time.
+
+### 2.2 Interrupting indexing at any moment
+
+Indexing runs in a **separate worker process** (`multiprocessing`, `spawn` start method, identical on Linux and Windows). The GUI process only controls it and receives progress through an IPC queue. This makes interruption possible at any time, including places that cannot be interrupted from Python (loading a model, a long native CTranslate2/ONNX call).
+
+**Two buttons in the GUI:**
+
+| Action | Behaviour | Time until search is back |
+|---|---|---|
+| **„Przerwij teraz”** (*Stop now*) | Interrupts the current operation immediately; the current recording returns to its previous state, finished ones stay in the database | ≤ ~5 s + loading the retrieval models (~5–10 s) |
+| **„Zatrzymaj po bieżącym nagraniu”** (*Stop after current recording*) | Finishes the current recording (or stage), then ends normally | after the recording finishes |
+
+**How "Stop now" works (two steps):**
+1. **Cooperative interruption:** the GUI sets a flag (`multiprocessing.Event`). The worker checks it at every loop point:
+   - audio extraction: every PyAV packet (a fraction of a second);
+   - ASR: between consecutive segments yielded by the faster-whisper generator, i.e. every batch of 30 s windows (~1–3 s on GPU);
+   - embedding: every chunk batch (< 1 s);
+   - database write: the transaction is rolled back (`ROLLBACK`).
+
+   When it sees the flag, the worker cleans up (deletes WAV files, rolls back the transaction) and exits on its own.
+2. **Hard interruption:** if the worker does not exit within **5 s** (e.g. Whisper is still loading or a long native call is running), the GUI terminates it (`Process.terminate()`, then `kill()` after another 2 s). The operating system then frees all of the process's memory, including VRAM.
+
+**Why interruption is always safe for the data:**
+- Every database write is a single SQLite transaction in WAL mode, and SQLite guarantees atomicity even when the process is killed: an uncommitted transaction is simply discarded the next time the database is opened. The database never contains half a recording.
+- A recording interrupted in stage A stays `pending`; one interrupted in stage B stays `transcribed` (the transcription is not lost, §5).
+- Temporary files (WAV) carry the process PID in their name. Every time indexing or the app starts, orphaned files left by processes that no longer exist are deleted.
+- After an interruption, the GUI verifies via `pynvml` that VRAM is back to the baseline before loading the retrieval models.
+
+**When the button is active:** from clicking „Uruchom indeksowanie” until search mode is back, i.e. while releasing the retrieval models, loading the ingestion models, extracting, running ASR, embedding and writing. Interrupting during the switching phase cancels the start and restores search mode right away.
+
+## 3. Technology stack
+
+| Area | Choice | Rationale |
+|---|---|---|
+| Language | Python 3.12 | Best ecosystem for ML models; packaged into an executable |
+| GUI | PySide6 (Qt 6.x, LGPL) | Cross-platform; built-in `QMediaPlayer` with the FFmpeg backend (default in Qt 6.5+ on Linux and Windows, same codec set on both: avi/mp4/mkv, Xvid/H.264/H.265, MP3/AAC) |
+| Audio extraction | PyAV (wheel bundles the FFmpeg libraries) | No external `ffmpeg.exe`, no subprocess calls |
+| ASR | `faster-whisper` (CTranslate2) + `large-v3` model (float16) | Best Polish quality among local models; ~4.5 GB VRAM, fits an RTX 3060 Laptop (6 GB); no PyTorch |
+| VAD | Silero VAD (built into faster-whisper) | Skips silence, reduces hallucinations |
+| Embeddings | `sdadas/mmlw-retrieval-roberta-large` (1024 dim) as the main candidate; `BAAI/bge-m3` as the alternative | Top of the Polish retrieval benchmark PIRB; final choice based on evaluation (§10) |
+| Reranker | `sdadas/polish-reranker-roberta-v3` (or the latest version) as the main candidate; `BAAI/bge-reranker-v2-m3` as the alternative | A cross-encoder significantly improves top-10 precision |
+| Embedding/reranker inference | ONNX Runtime GPU (CUDA EP), CPU EP fallback; models exported to ONNX (fp16) at build time | No PyTorch in the package (~2.5 GB less), fast startup |
+| Database | SQLite (WAL) + FTS5 + the `sqlite-vec` extension | One file, no server, easy copying; ~50k chunks for 500 h → brute-force KNN in a few ms |
+| Polish stemming | `pystempel` (pure Python) | Lightweight; improves BM25 for Polish inflection |
+| PDF | PyMuPDF | Fast and accurate text extraction |
+| Polish word frequency | `wordfreq` | Telling technical terms apart from common words |
+| Fuzzy matching | `rapidfuzz` | Post-correction of terms (optional) |
+| Packaging (shared) | PyInstaller (onedir), one `ard.spec` file with per-OS sections | Same build process on both platforms |
+| Linux installer | AppImage (`appimagetool`) from the PyInstaller output | One file, works on most distributions without root; desktop integration on first start (§8) |
+| Windows installer | Inno Setup | Standard installer, Start menu shortcut, uninstaller |
+| Developer mode | `uv sync` + `uv run ard` (from source) | Day-to-day work on the dev machine |
+| CUDA | CUDA 12 runtime from the pip wheels `nvidia-cublas-cu12`, `nvidia-cudnn-cu12` (cuDNN 9), bundled in the package / venv | Independent of any CUDA Toolkit installed on the system; only a driver ≥ the minimum is required (§8.1); shared by CTranslate2 and ONNX Runtime |
+| Project management | `uv`, `pyproject.toml`, single package `ard` | |
+
+## 4. On-disk data layout
+
+```
+<root-folder>/                       # configured separately on each machine
+├── _materialy/                      # (optional) global PDFs and glossary.txt
+├── Session_2026-01-15/
+│   ├── lecture_01.mp4
+│   ├── lecture_02.mp4
+│   ├── materials.pdf                # (optional) PDFs for this session
+│   └── glossary.txt                 # (optional) manual term glossary for the session
+└── Session_2026-02-03/
+    └── ...
+```
+
+- **Session** = first-level subfolder of `root-folder`. Deeper nesting is allowed; the session is always the first path segment.
+- The database stores **only paths relative** to `root-folder`, with `/` as separator (e.g. `Session_2026-01-15/lecture_01.mp4`). The full path is built at runtime: `config.root_folder / rel_path`.
+- The folder name `_materialy` is fixed: the app looks for global materials there.
+- **Primary recording format: AVI.** Also supported: `.mp4 .mkv .mov .wmv .webm .m4v` (configurable list) and audio files (`.mp3 .wav .m4a`). AVI handling details in §6.7.
+
+### 4.1 Application file locations
+
+Paths are determined by the `platformdirs` library:
+
+| What | Windows | Linux |
+|---|---|---|
+| Program | `C:\Program Files\Audio Retrieval Desktop\` | `~/Applications/ARD-<version>-x86_64.AppImage` (dev mode: repository + `.venv`) |
+| Configuration | `%APPDATA%\AudioRetrieval\config.toml` | `~/.config/AudioRetrieval/` |
+| Models | `%LOCALAPPDATA%\AudioRetrieval\models\` | `~/.local/share/AudioRetrieval/models/` |
+| Database (default, configurable) | `%LOCALAPPDATA%\AudioRetrieval\index.db` | `~/.local/share/AudioRetrieval/index.db` |
+| Logs | `%LOCALAPPDATA%\AudioRetrieval\logs\` | `~/.local/state/AudioRetrieval/logs/` |
+| Temporary files (WAV) | `%TEMP%\AudioRetrieval\` | `$TMPDIR/AudioRetrieval/` |
+
+### 4.2 Path portability Linux ↔ Windows
+
+The database is produced on Linux and used on Windows, so `rel_path` must be identical on both systems:
+- The separator is always `/`. Conversion to an OS path happens only in `paths.py`.
+- Names are normalized to **Unicode NFC** (Polish characters can come in different forms, e.g. from macOS or through Samba).
+- Windows is case-insensitive, Linux is not. The scan **warns about collisions** between names that differ only in case, and search on Windows falls back to a case-insensitive match when a file is missing.
+- The scan rejects (with a warning) names that are not allowed on Windows: the characters `<>:"\|?*`, reserved names (`CON`, `NUL`…), a trailing dot or space.
+- `file_mtime` changes when files are copied between file systems, so file identity is decided by the `fingerprint` (§6.2).
+
+The configuration does not need manual editing. `root_folder` and `db_path` are set in the GUI („Wybierz folder źródłowy”, „Wybierz plik bazy” (*Choose database file*)), and the TOML file just stores them. Example `config.toml`:
+
+```toml
+root_folder = "D:/Recordings"
+db_path     = "D:/Recordings-index/index.db"
+top_n       = 10
+device      = "auto"        # auto | cuda | cpu
+```
+
+## 5. Data model (SQLite)
+
+```sql
+-- database metadata; checked on open and import
+CREATE TABLE meta (
+  key   TEXT PRIMARY KEY,
+  value TEXT
+);
+-- keys: db_id (UUID of the database instance), host_name, schema_version,
+--       embedding_model, embedding_model_revision, embedding_dim,
+--       chunking_version, created_at, updated_at
+
+CREATE TABLE sessions (
+  id       INTEGER PRIMARY KEY,
+  name     TEXT NOT NULL UNIQUE          -- subfolder name
+);
+
+CREATE TABLE recordings (
+  id            INTEGER PRIMARY KEY,
+  session_id    INTEGER NOT NULL REFERENCES sessions(id),
+  rel_path      TEXT NOT NULL UNIQUE,    -- relative to root-folder
+  file_size     INTEGER NOT NULL,
+  file_mtime    REAL NOT NULL,
+  fingerprint   TEXT NOT NULL,           -- sha1(size + 3 samples of 1 MB: start/middle/end)
+  duration_s    REAL,                    -- from decoded audio, not from the header
+  container     TEXT,                    -- e.g. avi
+  video_codec   TEXT,                    -- e.g. mpeg4 (Xvid)
+  audio_codec   TEXT,                    -- e.g. mp3
+  seek_warning  INTEGER DEFAULT 0,       -- 1 = missing AVI index / duration mismatch
+  status        TEXT NOT NULL,           -- pending | transcribed | done | error
+  error_msg     TEXT,
+  asr_model     TEXT,
+  glossary_hash TEXT,                    -- which materials supported the transcription
+  processed_at  TEXT,                    -- UTC ISO-8601; resolves conflicts when merging
+  origin_host   TEXT,                    -- computer that processed the recording
+  origin_db_id  TEXT                     -- meta.db_id of the source database
+);
+
+-- full transcript (context view in the GUI)
+CREATE TABLE segments (
+  id            INTEGER PRIMARY KEY,
+  recording_id  INTEGER NOT NULL REFERENCES recordings(id) ON DELETE CASCADE,
+  idx           INTEGER NOT NULL,
+  start_s       REAL NOT NULL,
+  end_s         REAL NOT NULL,
+  text          TEXT NOT NULL,
+  words_json    TEXT                     -- [[word, start, end, prob], ...]
+);
+CREATE INDEX ix_segments_rec ON segments(recording_id, idx);
+
+-- search units
+CREATE TABLE chunks (
+  id            INTEGER PRIMARY KEY,
+  recording_id  INTEGER NOT NULL REFERENCES recordings(id) ON DELETE CASCADE,
+  idx           INTEGER NOT NULL,
+  start_s       REAL NOT NULL,
+  end_s         REAL NOT NULL,
+  seg_from      INTEGER NOT NULL,        -- segment range
+  seg_to        INTEGER NOT NULL,
+  text          TEXT NOT NULL,
+  text_stem     TEXT NOT NULL            -- normalized and stemmed text
+);
+CREATE INDEX ix_chunks_rec ON chunks(recording_id);
+
+CREATE VIRTUAL TABLE chunks_fts USING fts5(
+  text_stem, content='chunks', content_rowid='id',
+  tokenize = 'unicode61 remove_diacritics 0'
+);
+
+CREATE VIRTUAL TABLE chunks_vec USING vec0(
+  chunk_id INTEGER PRIMARY KEY,
+  embedding float[1024] distance_metric=cosine
+);
+```
+
+**Consistency:** indexing has two stages (§2.1, §6.1), and each is written transactionally per recording. Stage A writes the segments and the status `transcribed`. Stage B writes chunks, FTS and vectors plus the status `done` in a single transaction. An interruption leaves no partial data: the interrupted recording returns to its previous state (`pending` or `transcribed`), and the next run resumes from the right stage, so the costly transcription is never repeated. Search sees only `done` recordings.
+
+**Compatibility:** when opening a database, the app compares `meta.embedding_model` and `schema_version` with its own configuration. On a mismatch it shows a clear message instead of returning wrong results.
+
+**Estimated size for 500 h:** ~50k chunks × 4 KB (fp32 vector) ≈ 200 MB, plus ~150 MB of text, FTS and segments. In total **< 0.5 GB**.
+
+## 6. Ingestion pipeline („Indeksowanie” tab)
+
+### 6.1 Flow
+
+```
+[Scan root-folder] → recording list with status (new / changed / transcribed / done / error)
+        │  the user selects recordings or whole sessions → [Start indexing]
+        ▼
+mode switch: release the retrieval models (§2.1)
+
+STAGE A: transcription (only Whisper loaded), for every `pending` recording:
+  1. Prepare the session's term glossary (cached by PDF hash)               §11
+  2. Audio extraction → WAV 16 kHz mono PCM (PyAV), AVI checks             ~30-60 s  §6.7
+     (the next recording is extracted in the background while ASR runs on the current one)
+  3. ASR faster-whisper (BatchedInferencePipeline, VAD, word_timestamps)    ~5-10 min / 1.5 h
+  4. Post-processing: hallucination filter, (optional) term correction      §6.3
+  5. Write segments, status `transcribed`, delete the WAV
+→ release Whisper
+
+STAGE B: embedding (only the embedding model loaded), for every `transcribed` recording:
+  6. Chunking                                                                §6.4
+  7. Normalization + stemming → text_stem
+  8. Chunk embedding (large batch, fp16, GPU)                                ~5-10 s
+  9. Transactional write of chunks, FTS, vectors; status `done`
+→ release the embedding model
+
+mode switch: load the retrieval models, re-enable search
+```
+
+**Estimated time for a 1.5 h recording on an RTX 3060 Laptop:** about 6–12 min. 500 h means about 35–65 h of machine time, which can be spread over many runs.
+
+### 6.2 Change detection
+
+- **New:** `rel_path` not in the database.
+- **Changed:** different `file_size`/`file_mtime` and a different `fingerprint`. When only the mtime changes (e.g. after copying), the fingerprint avoids reprocessing.
+- **Deleted from disk:** marked in the GUI; removed from the database at the user's request.
+- **Renamed / moved** files with the same fingerprint within the root are detected as a path change, without re-transcription.
+
+### 6.3 ASR parameters
+
+```python
+model = WhisperModel("large-v3", device="cuda", compute_type="float16")
+pipeline = BatchedInferencePipeline(model)
+segments, info = pipeline.transcribe(
+    wav_path,
+    language="pl",
+    task="transcribe",
+    batch_size=8,                       # tune for 6 GB VRAM
+    vad_filter=True,
+    vad_parameters={"min_silence_duration_ms": 500},
+    word_timestamps=True,
+    beam_size=5,
+    condition_on_previous_text=False,   # reduces loops/hallucinations in long recordings
+    hotwords=session_hotwords,          # terms from PDFs/glossary (§11)
+    initial_prompt=session_prompt,
+)
+```
+
+- **CPU fallback:** `large-v3-turbo` with `compute_type="int8"`, chosen automatically when CUDA is missing or VRAM runs out.
+- **Hallucination filter:** drops segments with `no_speech_prob > 0.6` and a low `avg_logprob`, repeated n-grams, and known Whisper hallucination phrases for Polish (e.g. „Napisy wykonane przez…", „Dziękuję za uwagę." in silence).
+- **Model order in VRAM:** per §2.1, first ASR of all selected recordings (Whisper only), then embedding of all of them (embedding model only). Each model is loaded once per indexing run, and the whole GPU memory is available to the current stage, which allows a larger ASR `batch_size` (e.g. 12–16 instead of 8; the value is tuned in M0).
+
+### 6.4 Chunking
+
+For lectures (one speaker, continuous narration):
+
+- The base unit is the **Whisper segment** (usually a sentence or part of one).
+- Segments are joined into a chunk until it reaches **~45 s or ~180 words** (hard limit 60 s / 300 words; the embedding model's limit is 512 tokens).
+- A chunk boundary preferably falls at the end of a sentence (`.?!`) or in a pause > 1.5 s (from VAD).
+- **Overlap:** the last ~10 s (whole segments) of the previous chunk are repeated at the start of the next one, so information at the boundary is not lost.
+- `start_s` = start of the first word, `end_s` = end of the last word (from word timestamps).
+- The embedded text (not the displayed text) gets a context prefix `"<session name> / <file name>: "`, which helps with queries about a lecture's topic.
+
+The parameters are versioned (`meta.chunking_version`). A change requires re-chunking and re-embedding, but **not** re-transcription, because the segments stay in the database.
+
+### 6.5 GUI: the „Indeksowanie” tab
+
+- The source folder and the database are chosen in the shared window bar (§7.4). After the folder changes, the recording list in this tab refreshes automatically (scan only, no processing).
+- Tree: sessions with their recordings, with columns: status, duration, processing date, number of chunks.
+- Selecting recordings and sessions for processing happens in search mode and loads no models.
+- Buttons:
+  - **„Skanuj”** (*Scan*);
+  - **„Uruchom indeksowanie”** (*Start indexing*): selected / all new; switches the mode, §2.1;
+  - **„Przerwij teraz”** (*Stop now*) and **„Zatrzymaj po bieżącym nagraniu”** (*Stop after current recording*): active for the whole indexing run, §2.2;
+  - **„Przetwórz ponownie”** (*Reprocess*).
+- Before starting, a confirmation dialog shows the number of recordings, the estimated time, and a note that search will be unavailable until indexing ends.
+- Progress bar: stage (switching / A: transcription / B: embedding), current recording, whole queue, estimated time left; log panel; VRAM indicator.
+- Preview of the term glossary generated from PDFs, editable and savable to `glossary.txt`.
+- **„Eksportuj bazę…”** (*Export database…*) / **„Importuj bazę…”** (*Import database…*) (§6.6); also in the „Plik” (*File*) menu. Import is unavailable during indexing.
+- Settings: device (auto/cuda/cpu), ASR model, batch size.
+
+### 6.6 Database migration between computers
+
+Ingestion can run on both computers, so migration supports both directions and two modes. Databases do not depend on paths (only `rel_path`), so the file works on any machine with the same subfolder layout.
+
+**Export:**
+- A consistent snapshot via the SQLite Online Backup API (safe while the database is open, also during indexing; it then contains only committed recordings), with a WAL checkpoint and `VACUUM INTO`.
+- The file `ard-<host>-<date>.ardb` (SQLite with the `.ardb` extension) is written to the chosen drive or network share. Optionally only selected sessions are exported.
+- The size is < 0.5 GB for 500 h, so the export takes seconds, and copying over USB 3 or LAN up to a few dozen seconds.
+
+**Import, „Zastąp” (*Replace*) mode:**
+- The current database is archived first (`index.db.bak-<date>`, the last 3 copies are kept), then swapped atomically (write to a temporary file and `os.replace`).
+- For use when indexing happens on one machine only.
+
+**Import, „Scal” (*Merge*) mode (default):**
+- The merge unit is the **recording** (a `recording` with its segments, chunks, FTS and vectors). Recordings are independent of each other, so merging is simple and deterministic.
+- Matching by `rel_path`, and when the path differs, by `fingerprint` (detects moved files).
+
+| Situation | Action |
+|---|---|
+| Recording only in the imported database | Added |
+| Recording only in the local database | Kept |
+| In both, same `fingerprint` | Newer `processed_at` wins (e.g. reprocessed with a better glossary); equal ones are skipped |
+| In both, different `fingerprint` (file changed) | The version matching the file on the local disk wins; if the file is missing, the newer `processed_at` |
+| Different statuses in the two databases | The more advanced version wins: `done` > `transcribed` > `pending` / `error` |
+
+- Before merging, `embedding_model`, `embedding_dim` and `schema_version` are checked for compatibility. An older schema is migrated automatically. With a different embedding model, the import is blocked with a message that offers to re-embed the imported database (segments are in the database, so no re-transcription).
+- The whole merge runs in one transaction (`ATTACH DATABASE` and `INSERT … SELECT`). IDs are renumbered and the FTS and vec indexes updated. A backup is made before merging, as in „Zastąp” mode.
+- Before committing, a summary is shown, e.g. „+12 nagrań, 3 zaktualizowane, 0 konfliktów” (*+12 recordings, 3 updated, 0 conflicts*).
+- For 500 h, merging takes under a minute.
+
+**Typical flow in this project (Linux dev and Windows client):** indexing and quality tests on Linux, then „Eksportuj”, moving the `.ardb` file (USB / LAN), and on Windows „Importuj → Scal” (or „Zastąp” if the client does not index on their own). The file format is identical on both systems, because SQLite is platform-independent.
+
+**Recommended workflow with two indexing machines:** each machine processes different sessions, and from time to time they exchange databases in both directions („Eksportuj” on A, „Importuj → Scal” on B, and vice versa). Processing the same recording twice does not corrupt data, it only wastes GPU time. The „Indeksowanie” tab shows a "processed on" column (`origin_host`).
+
+### 6.7 AVI file handling
+
+AVI is an old container with a few known problems that affect timestamp and seeking accuracy:
+
+| Problem | Effect | Solution |
+|---|---|---|
+| Typical AVI codecs: MPEG-4 ASP (Xvid/DivX), MJPEG, H.264; audio MP3 (often VBR), PCM, AC-3 | No support in the player | PyAV and the FFmpeg backend of Qt Multimedia support all of them; M0 tests a sample of the client's real files |
+| **VBR MP3 in AVI**: inaccurate audio timestamps | Transcript timestamps drift relative to the video (growing over the recording) | Time computed from the **number of decoded samples** (not from packet headers); resampling with `av.AudioResampler` to 16 kHz while preserving continuity; control check: audio duration vs video duration (tolerance ±1 s), with a warning in the log and the recording status when exceeded |
+| **Missing / damaged index** (`idx1`, e.g. interrupted recording) | Slow or inaccurate seeking in the player, wrong file duration | Ingestion detects the missing index and flags the recording "seeking may be inaccurate"; duration is computed from decoding, not from the header. The client's files are **never modified** (no remux) |
+| Files > 2 GB (OpenDML / AVI 2.0) | Older parsers truncate the file | FFmpeg supports OpenDML; covered by tests |
+| Seeking to a keyframe (sparse keyframes in Xvid, even every 10 s) | Playback starts a few seconds away from the target | Qt (FFmpeg) decodes from the keyframe up to the requested position; additionally the 3 s pre-roll (§7.3) masks the inaccuracy |
+
+The `recordings` table also stores `container`, `video_codec`, `audio_codec` and `seek_warning` (flag), which helps diagnose problematic files.
+
+## 7. Retrieval pipeline („Wyszukiwanie” tab)
+
+### 7.1 Query flow
+
+```
+query (word / phrase / sentence / description)
+   │
+   ├─► normalization + stemming ─► FTS5 MATCH (BM25) ────────── top 50 ─┐
+   │                                                                    ├─► RRF (k=60) ─► top 50 candidates
+   └─► "zapytanie: " + q ─► embedding ─► sqlite-vec KNN (cosine) ─ top 50┘
+                                                                            │
+                  session filter (WHERE recording.session_id IN …) ◄────────┤ (applied in both branches)
+                                                                            ▼
+                                         cross-encoder reranker (q, chunk.text) ─► sort ─► top N
+                                                                            ▼
+                                     moment localization within the chunk (§7.3) ─► results to GUI
+```
+
+(`"zapytanie: "` is the query prefix that the mmlw embedding model expects.)
+
+- **Why hybrid:** single-word queries, proper names, abbreviations and symbols (e.g. „RODO", „Kubernetes", „art. 15") are handled poorly by embeddings alone; BM25 catches them. Descriptive queries („jak prowadzący tłumaczył różnicę między…", *how the lecturer explained the difference between…*) are better served by vectors. RRF combines both rankings without weight tuning.
+- **Inflection:** BM25 works on `text_stem`, so „umowy", „umową" and „umowie" (inflected forms of *agreement*) match each other. The query goes through the same normalization. A phrase in quotes forces an exact match (`NEAR`/phrase query in FTS5).
+- **Deduplication:** adjacent chunks of the same recording that overlap in time (overlap) are merged; the one with the higher score stays. This keeps a single passage from filling the top 10.
+- **Latency (GPU):** embedding ~20 ms, KNN ~10 ms, FTS ~5 ms, reranking 50 pairs ~150 ms, so **< 0.5 s**. On CPU ~1–2 s.
+
+### 7.2 Result format
+
+| Field | Example |
+|---|---|
+| Rank / score | 1 · 0.93 |
+| Session | `Session_2026-01-15` |
+| File | `lecture_02.mp4` |
+| Range | `00:47:12 – 00:47:58` |
+| Fragment | chunk text with the matched words **highlighted** (by stems) |
+| Link | `ard://open?path=Session_2026-01-15/lecture_02.mp4&t=2829` (internal, handled by the app) |
+
+Clicking a result opens the recording in the built-in player at position `t`. Result context menu:
+- „Otwórz w zewnętrznym odtwarzaczu" (*Open in external player*): VLC with `--start-time` if installed, otherwise the default player from the start of the recording;
+- „Kopiuj odnośnik" (*Copy link*): path, timestamp and text;
+- „Pokaż w folderze" (*Show in folder*).
+
+### 7.3 Timestamp precision
+
+A chunk is ~45 s long, and playback should start as close as possible to the relevant statement:
+1. Within the winning chunk, the **segment** with the most hits on the query stems is chosen. Without lexical hits, the segment with the highest embedding similarity is chosen (segment embeddings of the chunk are computed on the fly; it is only a few sentences, so the cost is negligible).
+2. Playback starts **3 s before** that segment (pre-roll, configurable).
+
+### 7.4 GUI: main window and the „Wyszukiwanie” tab
+
+The mockup shows the GUI as the user sees it (in Polish):
+
+```
+┌────────────────────────────────────────────────────────────────────────────┐
+│ Folder źródłowy: D:\Nagrania            [Wybierz folder źródłowy]   [⚙]   │
+│ Baza: index.db (215 nagrań)                          GPU: RTX 3060 ✓       │
+├─[ Wyszukiwanie ]──[ Indeksowanie ]─────────────────────────────────────────┤
+│ [ Wpisz szukaną frazę…                                   ] [Szukaj]  N:[10]│
+│ Sesje: [☑ Wszystkie ▾]                                                     │
+├───────────────────────────────┬────────────────────────────────────────────┤
+│ WYNIKI                        │  ┌──────────────────────────────────────┐  │
+│ 1. Sesja_2026-01-15           │  │                                      │  │
+│    wyklad_02.mp4 47:12–47:58  │  │           ODTWARZACZ WIDEO           │  │
+│    „…zgodnie z art. 15 RODO   │  │                                      │  │
+│    administrator musi…"       │  └──────────────────────────────────────┘  │
+│ 2. Sesja_2026-02-03           │  ◄◄  ▶  ►►  ━━━━━━━●━━━━━━  47:15 / 1:28:04│
+│    wyklad_01.mp4 12:03–12:41  ├────────────────────────────────────────────┤
+│    „…"                        │ TRANSKRYPCJA (wyklad_02.mp4)               │
+│ 3. …                          │ 46:58  …poprzedni segment…                 │
+│                               │▶47:12  zgodnie z art. 15 RODO administrator│
+│                               │ 47:20  …                                   │
+└───────────────────────────────┴────────────────────────────────────────────┘
+```
+
+- **Source folder:**
+  - The „Wybierz folder źródłowy” button opens the system folder dialog, and the path is remembered.
+  - On first start (or when the folder no longer exists), the app asks for it and for the database file / import.
+  - After a choice, it checks whether the database's files exist under the new path and shows e.g. „Znaleziono 212 z 215 nagrań” (*Found 212 of 215 recordings*).
+- **Session filter:** multi-select list with a search box, remembered between runs.
+- **N** from 1 to 50, default 10.
+- **Context view:** the full transcript of the recording (from the `segments` table) scrolls in sync with the player, and the current segment is highlighted. Clicking a segment seeks the video. The fragment from the result is additionally marked.
+- Shortcuts: `Enter` (search), `↑/↓` (results), `Space` (play/pause), `←/→` (±5 s).
+- **Status indicators:**
+  - mode (Search / Switching / Indexing);
+  - model loading at startup, missing database, model mismatch;
+  - video file missing under `root-folder` (e.g. a wrong root, which matters with two machines);
+  - CPU mode.
+- **In indexing mode** the query field and the result list are disabled and replaced by a message with progress and the „Przerwij teraz” button. The player and the transcript of the last results stay available, because they need no models.
+
+## 8. Installation and distribution
+
+| | Audio Retrieval Desktop |
+|---|---|
+| Contents | Python runtime, PySide6, PyAV, CTranslate2, ONNX Runtime GPU, CUDA 12 / cuDNN 9 libraries |
+| Models (offline pack) | Whisper large-v3 (CT2 fp16, ~3.1 GB), Whisper large-v3-turbo (CPU fallback, ~1.6 GB), embedding ONNX (~0.9 GB), reranker ONNX (~0.9 GB) |
+| Installer size (without models) | ~1.5 GB (Windows `.exe`), ~1.5 GB (Linux `.AppImage`) |
+
+Both platforms are built from the same code and the same `ard.spec`. Only the last packaging step differs:
+
+| | Linux | Windows |
+|---|---|---|
+| Artifact | `ARD-<version>-x86_64.AppImage` | `ARD-Setup-<version>.exe` |
+| Tool | PyInstaller + `appimagetool` | PyInstaller + Inno Setup |
+| Installation | Copy the file to `~/Applications/`, `chmod +x`, run; no root | Installer wizard (Next → Next) |
+| System integration | On first start the app offers „Dodaj do menu aplikacji” (*Add to application menu*): `~/.local/share/applications/ard.desktop`, icon, `ard://` registration via `xdg-mime` | Start menu shortcut, entry in "Apps & features", `ard://` registration in the registry |
+| Uninstall | „Usuń integrację” (*Remove integration*) in the app menu, then delete the AppImage | Standard uninstaller |
+| Model pack | Chosen in the first-run wizard (detected automatically next to the AppImage) | Detected by the installer next to `Setup.exe` or chosen in the wizard |
+| System requirements | glibc ≥ 2.31 (Ubuntu 20.04+, Debian 11+, Fedora 34+); `libfuse2` for AppImage, with the `--appimage-extract-and-run` fallback if missing | Windows 10 22H2 / 11, x64 |
+
+- The AppImage is built on the oldest supported system (container or VM with Ubuntu 20.04), so it runs on newer distributions.
+- A `.deb` package / Flatpak is a possible extension (§14), but not required in v1.
+- **Models as an offline pack:**
+  - One pack `ARD-models-<version>.zip` (~6.5 GB, all models), with a `manifest.json`: model name, source revision, SHA-256 of every file, pack version.
+  - The installer automatically detects a pack lying next to `Setup.exe` (e.g. on a USB drive) and unpacks it. It can also be chosen manually in the first-run wizard („Wskaż paczkę modeli”, *Choose model pack*).
+  - After unpacking, the files are verified (SHA-256). Damage produces a clear message, not an error at runtime.
+  - Packs are built on the dev machine by `tools/build_model_pack.py`, which downloads the models (the only place in the project with network access), exports them to ONNX/CT2, quantizes and packs them. The pack is **identical for Linux and Windows** (ONNX/CT2 models are platform-independent).
+  - At runtime the app sets `HF_HUB_OFFLINE=1` and loads models only from local paths, so **no network connection is ever made**.
+  - Updating a model means a new pack with a new version. Changing the embedding model requires re-embedding the database (§12), which the app announces when the pack is imported.
+- **Requirements:** Linux x64 (glibc ≥ 2.31) or Windows 10/11 x64; an NVIDIA driver meeting the minimum from §8.1. Without a GPU the app runs on CPU (slower). Free space: ~9 GB (app + models) plus the database.
+
+### 8.1 NVIDIA driver compatibility
+
+The drivers on the two laptops differ, and we have no control over the client's machine. Therefore:
+- **The CUDA runtime ships with the app** (CUDA 12.x, cuDNN 9 from pip wheels) instead of being taken from the system. Only the driver is required from the system. Thanks to *CUDA minor version compatibility*, any driver of the 12 line supports a 12.x runtime.
+- **Minimum driver:** ≥ 525.60 (Linux) / ≥ 528.33 (Windows). The CUDA runtime version is pinned so that it fits both laptops. First we record the actual driver versions (`nvidia-smi`) on both machines and pick CUDA ≤ the oldest of them.
+- **Diagnostics at startup** (`pynvml`): driver version, GPU model, free VRAM. If the driver is too old, there is no GPU, or CUDA initialization fails, the app **switches to CPU automatically** with a visible message („Tryb CPU: zaktualizuj sterownik NVIDIA do ≥ …”, *CPU mode: update the NVIDIA driver to ≥ …*) instead of crashing.
+- Search on the client also works on CPU (~1–2 s per query), so a driver problem on the client's side does not block use.
+- In the „Pomoc → Diagnostyka” (*Help → Diagnostics*) menu, an environment report (OS, driver, CUDA, ONNX Runtime providers, model versions) can be copied and sent to the developer.
+
+### 8.2 Model consistency across systems
+
+Document embeddings are computed on Linux and query embeddings on Windows, so both sides must use **the same model file**:
+- An identical ONNX file (same revision and SHA-256, stored in `meta.embedding_model_revision`) and the same ONNX Runtime version on both platforms (`uv.lock` lockfile).
+- Small numerical differences between fp16 GPU and fp32 CPU (~1e-3 in cosine) do not change the ranking in practice. A regression test in `tools/eval` compares the top-10 results between Linux and Windows on the same query set.
+
+### 8.3 Build and tests
+
+- **On Linux (main development platform):** development, unit and integration tests on GPU, quality evaluation (§10), producing the database, building and testing the AppImage on a clean system (VM / container with the oldest supported distribution).
+- **Windows virtual machine on the dev machine** (KVM/QEMU + virt-manager, Windows 11 x64):
+  - **building the installer** (PyInstaller does not cross-compile): locally in the VM, optionally also on GitHub Actions `windows-latest`;
+  - **functional tests on a clean system** using VM snapshots (return to a "fresh Windows" state before each installation): installer, model wizard, choosing the source folder, importing a database from Linux, search, player, uninstall;
+  - testing the **CPU fallback path**. The VM usually has no GPU, which is exactly the "client without a working driver" scenario;
+  - the recordings folder shared from the host (virtiofs / Samba share) as `root-folder`, which additionally tests path portability (§4.2).
+- **GPU test on Windows:** passing the RTX 3060 through to a VM on a laptop is not practical (the card is shared with the display / Optimus), so the Windows CUDA path is tested before release on the client's physical laptop. It is a short checklist: diagnostics, query time, playback.
+- All dependencies (including model licenses: Whisper MIT, mmlw/polish-reranker Apache 2.0, bge MIT, Qt LGPL, FFmpeg in PyAV LGPL) allow redistribution.
+
+### 8.4 Code portability rules (so that the Windows port is a verification, not a rewrite)
+
+- Paths only through `pathlib` and `platformdirs`; no hard-coded `/home/...`, `C:\...` or separators in strings. Database paths go through `ard.core.paths` (§4.2).
+- No shell or system tool calls (`ffmpeg`, `xdg-open`, `nvidia-smi`): everything through Python libraries (PyAV, `pynvml`, `QDesktopServices`). OS-dependent code (desktop integration, `ard://` registration, loading CUDA DLLs) lives in one module, `ard.core.platform`, with `linux.py` / `windows.py` implementations.
+- Text files always with `encoding="utf-8"`; file names normalized to NFC.
+- File locking: Windows does not allow deleting or replacing an open file. The „Zastąp” import closes all database connections before `os.replace`, and temporary WAV files are closed before deletion.
+- Concurrency via `QThread` / `concurrent.futures` with `spawn`-safe code (Windows has no `fork`). The entry point is guarded with `if __name__ == "__main__"` + `multiprocessing.freeze_support()` for PyInstaller.
+- Tests (`pytest`) run in CI on `ubuntu` **and** `windows` from the start (CPU, small test models), so incompatibilities show up continuously, not only at the port stage.
+
+## 9. Repository structure
+
+```
+Audio-Retrieval-Desktop/
+├── pyproject.toml                 # uv, single package, entry point `ard`
+├── src/ard/
+│   ├── __main__.py                # app start (GUI) + CLI (`ard ingest`, `ard search`) for tests
+│   ├── core/
+│   │   ├── config.py              # TOML, platformdirs
+│   │   ├── db/                    # schema, migrations, repositories, backup, export/import/merge
+│   │   ├── text/                  # normalization, stemming, highlight
+│   │   ├── models/                # ModeManager (modes, loading/releasing), ONNX sessions, device detection
+│   │   ├── platform/              # linux.py / windows.py: desktop integration, ard://, CUDA DLLs
+│   │   └── paths.py               # rel_path ↔ abs path relative to root
+│   ├── ingest/
+│   │   ├── scan.py
+│   │   ├── audio.py               # PyAV, AVI checks
+│   │   ├── asr.py                 # faster-whisper
+│   │   ├── glossary.py            # PDF → terms (§11)
+│   │   ├── chunking.py
+│   │   ├── pipeline.py            # stages A/B, transactions, interruption points
+│   │   └── worker.py              # worker process (spawn), progress IPC, interruption handling
+│   ├── retrieval/
+│   │   └── search.py              # hybrid, RRF, rerank, localization
+│   └── ui/
+│       ├── main_window.py         # shared bar, tabs, menu
+│       ├── search_tab.py
+│       ├── ingest_tab.py
+│       └── player.py              # QMediaPlayer
+├── tools/
+│   ├── export_onnx.py             # model export + quantization
+│   └── eval/                      # test set and evaluation scripts (§10)
+├── build/
+│   ├── ard.spec                   # PyInstaller (shared, per-OS sections)
+│   ├── linux/                     # AppImage: AppRun, ard.desktop, icon, build_appimage.sh
+│   └── windows/                   # Inno Setup: ard.iss
+└── tests/
+```
+
+## 10. Quality and evaluation
+
+Decisions about models and parameters (embedding, reranker, chunk size, overlap, hybrid weighting) are validated on **our own test set**:
+
+- **Data set:** 3–5 transcribed lectures and ~50–100 queries of different types (single terms, proper names, phrases, descriptive questions), each with the correct time ranges labelled.
+- **Retrieval metrics:** Recall@10, MRR@10, nDCG@10. A result counts as a hit when its range overlaps the labelled fragment.
+- **ASR metrics:** WER on 2–3 manually corrected 10-minute fragments, plus a separate *Term Error Rate* for glossary terms (measures the effect of the PDFs, §11).
+- **Baseline comparisons:** BM25 vs dense vs hybrid vs hybrid + reranker; mmlw vs bge-m3; with and without PDFs.
+- The `tools/eval` script runs on every parameter change (quality regression).
+
+## 11. Using PDFs to improve transcription
+
+**Sources:** PDFs in the session folder (priority) and in `root-folder/_materialy/` (global), plus manual `glossary.txt` files (one term per line, always included with the highest priority).
+
+**Term extraction (once per session, cached by file hash):**
+1. Text from the PDFs via PyMuPDF, with headers/footers that repeat across pages removed.
+2. Candidates: words and 2–3-grams, including proper names (capital letter mid-sentence), acronyms (`[A-ZĄĆĘŁŃÓŚŹŻ]{2,}`), terms with digits/symbols (e.g. „ISO 27001", „art. 15").
+3. Scoring: frequency in the PDFs × rarity in general Polish (`wordfreq`; the rarer, the more important). Common words are dropped.
+4. Result: a list of terms sorted by score, for preview and editing in the „Indeksowanie” tab.
+
+**Use in ASR:**
+- `hotwords`: the top terms that fit Whisper's context limit (~224 prompt tokens). faster-whisper adds them to every decoding window, so they apply to the whole recording, not just its start.
+- `initial_prompt`: a short, natural sentence in the style of the lecture with the key terms, e.g. „Wykład o ochronie danych osobowych: RODO, administrator danych, art. 15…" (*A lecture on personal data protection: GDPR, data controller, art. 15…*). It also sets the punctuation style.
+- With many terms (>~40), the best ones per session are chosen. Optionally (v2): choosing terms per recording by matching the file name to PDF chapters.
+
+**Post-correction (optional, enabled by default in conservative mode):**
+- Transcript words with a low `probability` (from word timestamps) are fuzzy-matched (`rapidfuzz`, normalized distance that accounts for Polish characters) against the glossary terms.
+- A replacement happens only with high similarity (≥ 0.9) and low ASR confidence (< 0.5). The original word stays in `words_json`, so the correction can be reviewed and undone.
+
+**Side effect for retrieval:** correctly spelled technical terms strongly improve BM25 for single-word queries.
+
+## 12. Risks and mitigations
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| Whisper hallucinations in silence / loops in long recordings | Junk chunks, false hits | VAD, `condition_on_previous_text=False`, no_speech/logprob/repetition filter, list of known hallucinations |
+| Polish inflection in BM25 | Lower recall for lexical queries | `pystempel` stemming; hybrid with dense; evaluation; if needed, switch to a lemmatizer (Morfeusz 2) |
+| Packaging CUDA/cuDNN with PyInstaller | GPU startup failure | Bundled libraries from the pip `nvidia-*` wheels (`.so` in the AppImage, `.dll` on Windows), test on a clean system (VM + physical laptop), automatic CPU fallback with a message |
+| The Windows port pushes problems to the end of the project | Delayed delivery to the client | Portability rules from the start (§8.4), Windows CI from M1, an early smoke test of the Windows package in M0 (only "do CUDA and the AVI player work") |
+| AppImage: missing `libfuse2` on newer distributions / glibc differences | The app does not start on Linux | Build on the oldest supported distribution, `--appimage-extract-and-run` fallback, note in the documentation |
+| Different / older NVIDIA drivers (on the client side, outside our control) | No GPU acceleration or a startup error | Bundled CUDA runtime, pinned to the oldest driver, `pynvml` diagnostics, CPU fallback (§8.1) |
+| Linux ↔ Windows path differences (case, Unicode, forbidden characters) | Results that cannot be played on the client | NFC normalization, name validation during the scan, case-insensitive matching (§4.2) |
+| No GPU in the Windows VM used for testing | The Windows CUDA path is tested only on the client's machine | The VM covers the build, installation and CPU mode; diagnostics and CPU fallback limit the impact; a mandatory GPU checklist on the client's laptop before release (§8.3) |
+| 6 GB VRAM | OOM during batched ASR | Exclusive modes (§2.1): VRAM always holds the models of one stage only; adaptive `batch_size` (reduced on OOM) |
+| A library does not release VRAM after a model is deleted | Less memory for the next stage, OOM | Ingestion models in a separate process whose termination guarantees VRAM release (§2.2); for retrieval models, verification via `pynvml` and a repeated-switching test in M0/M6 |
+| Interruption during a non-interruptible native call (model loading, a long batch) | Delayed or impossible interruption | Two-step interruption: flag + `terminate()`/`kill()` after 5 s; atomic SQLite transactions; temporary file cleanup (§2.2). Test in M6: interruption at every stage and at random moments ("chaos" test) with a database consistency check |
+| Database mismatch after copying (different model / schema) | Wrong results | `meta` validation on open and import, schema migrations |
+| One machine's work overwritten by the other's database | Loss of indexing results | Default „Scal” mode at recording level, automatic backup before every import, summary before committing |
+| Different app versions on the two computers | Incompatible schema | `schema_version` and forward migrations; importing a database with a newer schema is blocked with a request to update |
+| A different `root-folder` on the client's machine | Results that cannot be played | Relative paths; validation at startup (checking that a sample of files exists) and a message asking to set the root folder |
+| Codec not supported by QMediaPlayer | No playback | Qt 6.5+ FFmpeg backend; "open externally" fallback |
+| AVI specifics (VBR MP3, missing index, sparse keyframes) | Timestamp drift, inaccurate seeking | Time from sample count, audio/video duration check, `seek_warning` flag, pre-roll; tests on the client's real files (§6.7) |
+| Updating the embedding model | Reindex required | Segments stay in the database, re-embedding without re-transcription (minutes instead of hours) |
+
+## 13. Delivery plan (milestones)
+
+| # | Scope | Outcome |
+|---|---|---|
+| **Phase 1: Linux** | | |
+| M0 | Technical spike on Linux: PyAV + faster-whisper GPU + ONNX embedding + sqlite-vec + QMediaPlayer; tests on a **sample of the client's real AVI files** (codecs, timestamp sync, seeking); recording the driver versions of both laptops and pinning the CUDA version. Plus a short smoke test of the PyInstaller package in the Windows VM (start, CUDA/CPU, AVI playback) to rule out blockers early | Confirmation that the stack works on the RTX 3060 and that there are no blockers for Windows |
+| M1 | `ard.core`: DB schema, configuration, paths, models, `platform` layer; CI `pytest` on Linux + Windows (CPU) | Library with tests on both systems |
+| M2 | Ingestion CLI (`ard ingest`): scan → audio → ASR → chunking → embedding → DB | Indexed test set |
+| M3 | Retrieval CLI (`ard search`) + evaluation (§10), choice of models and parameters | Quality report, frozen parameters |
+| M4 | PDF glossary and hotwords; measuring the effect (Term Error Rate) | Decision on the default settings |
+| M5 | Main window (shared bar, tabs) + „Wyszukiwanie” tab (results, filter, player, transcript) | Working search in the GUI |
+| M6 | „Indeksowanie” tab (tree, queue, progress, glossary editing), mode manager (retrieval ↔ ingestion switching, VRAM release verification) + database export/import (replace/merge) | Complete application, A↔B migration test |
+| M7 | Offline model pack, first-run wizard, AppImage + desktop integration, test on a clean Linux | **Version 1.0-linux** (complete, used on the dev machine) |
+| **Phase 2: Windows** | | |
+| M8 | PyInstaller build in the Windows VM, Windows-specific fixes (paths, file locks, CUDA DLLs, codecs), Inno Setup installer, tests on a clean Windows (VM snapshots) | `.exe` installer passing the tests in the VM (CPU mode) |
+| M9 | Tests on the client's laptop: GPU/driver, importing the database from Linux, comparing Linux vs Windows results (§8.2), performance, AVI playback | **Version 1.0** on both systems |
+
+## 14. Possible extensions (v2+)
+
+- Indexing PDF content as an additional result source (slide/page ↔ moment in the recording).
+- Automatic database synchronization through a shared network folder (periodic export/merge).
+- A local LLM (e.g. via llama.cpp) for query expansion or a short synthesized answer with citations.
+- Diarization (audience questions vs the lecturer).
+- Exporting results to CSV/Markdown.
+- Additional Linux package formats: `.deb`, Flatpak.
