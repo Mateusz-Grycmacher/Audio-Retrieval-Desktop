@@ -2,6 +2,8 @@
 
 **Local semantic search over the content of Polish-language video recordings.**
 
+![Status](https://img.shields.io/badge/status-design_phase_·_M0-orange) ![Python](https://img.shields.io/badge/Python_3.12-3776AB?logo=python&logoColor=white) ![Whisper](https://img.shields.io/badge/Whisper_large--v3-412991) ![ONNX Runtime](https://img.shields.io/badge/ONNX_Runtime-005CED?logo=onnx&logoColor=white) ![SQLite](https://img.shields.io/badge/SQLite_FTS5_+_sqlite--vec-003B57?logo=sqlite&logoColor=white) ![Qt](https://img.shields.io/badge/PySide6-41CD52?logo=qt&logoColor=white) ![CUDA](https://img.shields.io/badge/CUDA_12-76B900?logo=nvidia&logoColor=white) ![License](https://img.shields.io/badge/license-PolyForm_Noncommercial-lightgrey)
+
 Audio Retrieval Desktop (ARD) is a desktop application for **Linux** and **Windows**. It turns an archive of lecture and training recordings into a searchable knowledge base. Type a word, a phrase, a question or a short description of what you are looking for. The app returns the best-matching fragments of your recordings and plays each one from the exact moment the information is spoken.
 
 All models run **locally**. Recordings, transcripts and the database never leave the machine. The app makes no internet connections and uses no external APIs.
@@ -9,6 +11,15 @@ All models run **locally**. Recordings, transcripts and the database never leave
 > **Project status:** design phase. The architecture is described in [`docs/HLD.md`](docs/HLD.md), and implementation starts with milestone M0. The installation and usage instructions below describe the target behaviour of the application.
 >
 > The user interface is in **Polish**. UI labels are quoted below in Polish, with an English translation.
+
+## Engineering highlights
+
+- **Hybrid retrieval for Polish:** BM25 with Polish stemming plus dense embeddings (`mmlw-retrieval-roberta-large` / `bge-m3`), fused with Reciprocal Rank Fusion and reranked by a cross-encoder.
+- **Offline, GPU-aware pipeline:** Whisper large-v3 via faster-whisper (CTranslate2, fp16) and ONNX Runtime with a CUDA/CPU fallback. Indexing and search models are never in VRAM at the same time, so the full pipeline fits a 6 GB laptop GPU.
+- **Domain-aware transcription:** technical terms extracted from lecture PDFs are fed to the ASR as hints and measured with a dedicated *Term Error Rate*.
+- **Evaluation-driven model choice:** Recall@10, MRR@10 and nDCG@10 on a labelled test set, WER for ASR, significance tests with `ranx`, experiments tracked in MLflow, and an accepted baseline checked on every parameter change.
+- **Single-file, crash-safe storage:** SQLite (WAL) with FTS5 and `sqlite-vec`. Indexing can be interrupted and resumed at any moment.
+- **Production engineering:** TDD, CI on Ubuntu and Windows, architecture decision records, Conventional Commits with automated semantic releases, and AppImage / Inno Setup installers.
 
 ---
 
@@ -22,6 +33,7 @@ All models run **locally**. Recordings, transcripts and the database never leave
 - [Usage](#usage)
 - [Development](#development)
 - [Documentation](#documentation)
+- [Roadmap](#roadmap)
 - [License](#license)
 
 ## Features
@@ -41,19 +53,26 @@ All models run **locally**. Recordings, transcripts and the database never leave
 
 ## How it works
 
-```
- INDEXING                                           SEARCH
- ────────                                           ──────
- recording (AVI, MP4, MKV…)                         query
-   │                                                  │
-   ├─► audio extraction (16 kHz)                      ├─► BM25 (full text) ────┐
-   ├─► transcription (Whisper large-v3)               ├─► query embedding ─────┤
-   │     + term glossary from PDFs                    │                        ▼
-   ├─► split into ~45 s fragments                     │            result fusion (RRF)
-   ├─► fragment embeddings                            │                        ▼
-   ▼                                                  │            reranking (cross-encoder)
- SQLite database (FTS5 + vectors) ────────────────────┘                        ▼
-                                                                 top N fragments + player
+```mermaid
+flowchart LR
+    subgraph IDX["Indexing"]
+        A["Recording<br/>AVI · MP4 · MKV"] --> B["Audio extraction<br/>16 kHz"]
+        B --> C["Transcription<br/>Whisper large-v3"]
+        P["Session PDFs"] -. "term hints" .-> C
+        C --> D["~45 s fragments"]
+        D --> E["Fragment embeddings"]
+    end
+    E --> DB[("SQLite<br/>FTS5 + vectors")]
+    subgraph SRCH["Search"]
+        Q["Query"] --> F["BM25<br/>full text"]
+        Q --> G["Query embedding"]
+        F --> H["RRF fusion"]
+        G --> H
+        H --> I["Cross-encoder<br/>reranking"]
+        I --> J["Top N fragments<br/>+ player"]
+    end
+    DB --> F
+    DB --> G
 ```
 
 | Area | Technology |
@@ -221,6 +240,24 @@ docs/             design documentation
 | [`docs/GLOSSARY.md`](docs/GLOSSARY.md) | How to write `glossary.txt` for a session |
 | [`docs/WORKFLOW.md`](docs/WORKFLOW.md) | Branches, commits, pull requests and releases |
 
+
+## Roadmap
+
+**Phase 1: Linux**
+- [ ] **M0** Technical spike: Whisper on GPU, ONNX embeddings, sqlite-vec and Qt playback on real recordings
+- [ ] **M1** Core library: database schema, configuration, platform layer, CI on Linux and Windows
+- [ ] **M2** Ingestion CLI: scan → audio → ASR → chunking → embeddings
+- [ ] **M3** Retrieval CLI and evaluation: choice of models and parameters, quality report
+- [ ] **M4** PDF glossary and ASR hotwords, measured with Term Error Rate
+- [ ] **M5** GUI: search tab with results, filters, player and transcript
+- [ ] **M6** GUI: indexing tab, mode switching, database export and import
+- [ ] **M7** Offline model pack, AppImage: **v1.0-linux**
+
+**Phase 2: Windows**
+- [ ] **M8** Windows build in CI and Inno Setup installer
+- [ ] **M9** Tests on target hardware and Linux ↔ Windows consistency: **v1.0**
+
+Full plan in [`docs/HLD.md`](docs/HLD.md) §13.
 
 ## License
 
