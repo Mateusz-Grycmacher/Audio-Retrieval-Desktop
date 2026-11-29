@@ -9,12 +9,12 @@ description: Prepare a release of Audio Retrieval Desktop. Releases are cut auto
 - Development happens on `dev`. A release is a **merge commit** of a pull request `dev` → `main`.
 - On every push to `main`, the `release` workflow runs **python-semantic-release** (PSR). PSR:
   1. computes the version from the Conventional Commits since the last tag;
-  2. updates `version` in `pyproject.toml` and `CHANGELOG.md`;
+  2. updates `version` in `pyproject.toml` and `docs/CHANGELOG.md`;
   3. commits `chore: release vX.Y.Z` and tags `vX.Y.Z`;
   4. creates the GitHub Release.
 - The same workflow then builds the installers, attaches them to the release, and syncs `main` back into `dev`.
 
-So **never** bump the version, edit released `CHANGELOG.md` sections, create tags or commit to `main` by hand. This skill prepares everything on `dev` and opens the PR. Merging the PR is the user's decision.
+So **never** bump the version, edit released `docs/CHANGELOG.md` sections, create tags or commit to `main` by hand. This skill prepares everything on `dev` and opens the PR. Merging the PR is the user's decision.
 
 ## 1. Preconditions
 - The working tree is clean, and `dev` is up to date with `origin/dev`.
@@ -40,7 +40,7 @@ So **never** bump the version, edit released `CHANGELOG.md` sections, create tag
 - **„Co nowego” (ADR-0008):** write `src/ard/ui/whats_new/X.Y.Z.md` in **Polish** for the previewed version, for the user. Describe only what the user notices: new features, fixed problems, changed behaviour, and any action needed (a new model pack, re-embedding). No technical details. Show the draft to the user for approval.
 - If the release requires a newer model pack, update `SUPPORTED_PACK` in `src/ard/compat.py`.
 - Commit, e.g. `docs: Co nowego for X.Y.Z added`, and push `dev`.
-- Do **not** touch `version` in `pyproject.toml` or `CHANGELOG.md`: PSR updates them on `main`.
+- Do **not** touch `version` in `pyproject.toml` or `docs/CHANGELOG.md`: PSR updates them on `main`.
 
 ## 5. Pull request `dev` → `main`
 - Open it with `gh pr create --base main --head dev --title "release: X.Y.Z" --body-file -`, filling in the checklist from `.github/pull_request_template.md` with the results of §3 (each item ticked, or waived with the reason).

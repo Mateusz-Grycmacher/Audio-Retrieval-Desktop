@@ -37,7 +37,7 @@ fix/…          ──PR──────────────────�
   | `!` (breaking) | major (before 1.0.0: minor) |
   | other types | none |
 - Code, its tests and the `docs/LLD.md` update go into **one** commit. Unrelated changes go into separate commits.
-- **Never by hand:** version bumps, `chore: release …` commits, tags, edits of released `CHANGELOG.md` sections, or commits on `main`.
+- **Never by hand:** version bumps, `chore: release …` commits, tags, edits of released `docs/CHANGELOG.md` sections, or commits on `main`.
 
 Full rules: `.claude/skills/conventional-commit/SKILL.md`.
 
@@ -87,7 +87,7 @@ A release is prepared on `dev` with the `release` skill. Merging the release PR 
 
 ### 4.3 What CI does after the merge (`release` workflow)
 
-1. python-semantic-release computes the version, updates `version` in `pyproject.toml` and `CHANGELOG.md`, commits `chore: release vX.Y.Z`, tags `vX.Y.Z` and creates the GitHub Release.
+1. python-semantic-release computes the version, updates `version` in `pyproject.toml` and `docs/CHANGELOG.md`, commits `chore: release vX.Y.Z`, tags `vX.Y.Z` and creates the GitHub Release.
 2. It builds the final installers from the tag and attaches them to the release.
 3. It syncs `main` back into `dev` (fast-forward or a merge commit). Pull `dev` afterwards. A sync conflict fails the job; resolve it by hand.
 

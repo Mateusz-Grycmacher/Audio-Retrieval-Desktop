@@ -968,7 +968,7 @@ Generated media are created in `tmp_path` (or a session-scoped cache directory) 
 | Workflow / job | Trigger | Steps |
 |---|---|---|
 | `release-preview` | PR with base `main` | 1. `semantic-release --noop version --print` gives the next version (empty = no release).<br>2. If a release is due, fail when `src/ard/ui/whats_new/<version>.md` is missing.<br>3. Build test installers with the version `<next>.dev0+pr<N>.<sha7>` (PEP 440 local version): AppImage in an `ubuntu:20.04` container, Inno Setup installer on `windows-latest`.<br>4. Upload them as workflow artifacts (retention 14 days) |
-| `release` | push to `main` | 1. `semantic-release version`: bump, `CHANGELOG.md`, commit `chore: release vX.Y.Z`, tag, push (with `RELEASE_TOKEN`).<br>2. `semantic-release publish`: GitHub Release with the changelog section.<br>3. Build the final installers from the tag and attach them to the release.<br>4. Sync `dev`: `git merge --ff-only main`, falling back to a merge commit `chore: release vX.Y.Z merged into dev`; on a conflict the job fails |
+| `release` | push to `main` | 1. `semantic-release version`: bump, `docs/CHANGELOG.md`, commit `chore: release vX.Y.Z`, tag, push (with `RELEASE_TOKEN`).<br>2. `semantic-release publish`: GitHub Release with the changelog section.<br>3. Build the final installers from the tag and attach them to the release.<br>4. Sync `dev`: `git merge --ff-only main`, falling back to a merge commit `chore: release vX.Y.Z merged into dev`; on a conflict the job fails |
 
 - If no release is due (only non-releasing commit types), `release` stops after step 1 and nothing is built.
 - **Repository settings:**
@@ -996,6 +996,9 @@ match = "main"
 mode = "update"
 insertion_flag = "<!-- version list -->"
 exclude_commit_patterns = ['''^(docs|test|refactor|build|ci|chore|style)(\(.*\))?: ''']
+
+[tool.semantic_release.changelog.default_templates]
+changelog_file = "docs/CHANGELOG.md"
 
 [tool.semantic_release.commit_parser_options]
 parse_squash_commits = false
@@ -1129,3 +1132,4 @@ queries:
 | 2026-11-28 | §2.2 `ui.last_seen_version`; §4.6 backups and restore; §11.1 versions, pack compatibility, „Co nowego”, installer upgrade settings (ADR-0008) |
 | 2026-11-28 | §10.7 release workflows and python-semantic-release configuration; §11.1 version source (ADR-0009) |
 | 2026-11-28 | §10.7: default branch is `dev` |
+| 2026-11-29 | §10.7: changelog moved to `docs/CHANGELOG.md` (`changelog_file` in the PSR configuration) |
