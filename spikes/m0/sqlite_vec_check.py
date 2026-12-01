@@ -13,7 +13,6 @@ from pathlib import Path
 
 import numpy as np
 import sqlite_vec
-
 from _common import save
 
 DIM = 1024
@@ -69,22 +68,24 @@ def main() -> None:
             for _ in range(RUNS):
                 ms, rows = timed(conn, sql, params)
                 times.append(ms)
-            return {"median_ms": round(statistics.median(times), 1), "rows": len(rows),
-                    "top1": rows[0][0] if rows else None}
+            return {
+                "median_ms": round(statistics.median(times), 1),
+                "rows": len(rows),
+                "top1": rows[0][0] if rows else None,
+            }
 
         report["knn_all"] = bench(base, (q, K))
 
         # Session filter with IN (LLD §4.3 open question); 123 % 40 == 3.
         sel = (3, 7, 11)
+        marks = ",".join("?" * len(sel))  # placeholders only; every value is bound
         try:
-            r = bench(base + f" AND session_id IN ({','.join('?' * len(sel))})", (q, K, *sel))
-            sessions = {
-                row[0]
-                for row in conn.execute(
-                    f"SELECT session_id FROM chunks_vec WHERE embedding MATCH ? AND k = ? "
-                    f"AND session_id IN ({','.join('?' * len(sel))})", (q, K, *sel)
-                )
-            }
+            r = bench(base + f" AND session_id IN ({marks})", (q, K, *sel))
+            sql = (
+                "SELECT session_id FROM chunks_vec WHERE embedding MATCH ? AND k = ? "  # noqa: S608 (placeholders only)
+                f"AND session_id IN ({marks})"
+            )
+            sessions = {row[0] for row in conn.execute(sql, (q, K, *sel))}
             r["sessions_ok"] = sessions <= set(sel)
             report["knn_in_filter"] = r
         except sqlite3.Error as exc:
