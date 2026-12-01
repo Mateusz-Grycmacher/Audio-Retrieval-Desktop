@@ -19,7 +19,7 @@ Before writing any design (an LLD/HLD section, an interface, a data format), use
 
 ## Development style: TDD
 
-The project is developed strictly **test-first**: write failing tests, then the minimal implementation, then refactor, then update the docs. Use the `tdd` skill (`.claude/skills/tdd/SKILL.md`) for every code change. It defines the cycle, the hard rules (never edit a test just to get green; tests are deterministic and offline), the pytest markers (`slow`, `models`, `gpu`) and the fakes for models.
+Tests cover the **meaningful parts** of the project (ADR-0012): pure logic, the DB layer, the cross-cutting invariants, GUI state mapping, security-relevant input handling and every bug fix. Those parts are developed strictly **test-first**: write failing tests, then the minimal implementation, then refactor, then update the docs. Scaffolding, configuration, thin library wrappers, widget layout, spikes, packaging and `tools/` need no tests. Use the `tdd` skill (`.claude/skills/tdd/SKILL.md`) for every code change. It defines what to test, the cycle, the hard rules (never edit a test just to get green; tests are deterministic and offline), the pytest markers (`slow`, `models`, `gpu`) and the fakes for models.
 
 Project subagents in `.claude/agents/` are used inside that cycle:
 - `test-writer` writes the failing tests (RED) from LLD/HLD, without implementing;
