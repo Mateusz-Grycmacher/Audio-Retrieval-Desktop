@@ -19,7 +19,9 @@ Conventions:
 
 ---
 
-## 1. Package structure `[design]`
+## 1. Package structure `[in progress]`
+
+The skeleton exists (M0): every module below is present with a docstring only, and `__main__.py` parses the commands and reports them as not implemented. The import directions are enforced by `lint-imports` (contracts in `pyproject.toml`).
 
 ```
 src/ard/
@@ -891,7 +893,7 @@ These are development-only dependencies, never bundled in the installer:
 
 ```toml
 [tool.pytest.ini_options]
-addopts = "--disable-socket --allow-unix-socket -m 'not slow and not models and not gpu' --strict-markers"
+addopts = "--disable-socket --allow-unix-socket -m 'not slow and not models and not gpu and not media' --strict-markers"
 timeout = 60
 markers = [
   "slow: long-running (chaos interruption, multi-recording pipeline)",
@@ -1019,6 +1021,15 @@ parse_squash_commits = false
   - A first install (no `last_seen_version`) shows nothing.
 - **Inno Setup:** a fixed `AppId` (a GUID, never changed), `UsePreviousAppDir=yes`, and `CloseApplications=yes` so a running instance is closed before files are replaced. User data directories are never touched by the installer or the uninstaller.
 
+### 11.0 Project and dependencies
+
+- `pyproject.toml` (hatchling, `src/` layout), Python `>=3.12,<3.13` (`.python-version`), lock file `uv.lock`. Entry point `ard = "ard.__main__:main"`.
+- `ard.__main__.main()` calls `multiprocessing.freeze_support()`, forces the `spawn` start method and sets `HF_HUB_OFFLINE=1` before dispatching the command (`gui` by default; `ingest`, `search`, `export`, `import`).
+- Runtime dependencies follow HLD §3. The CUDA 12 runtime comes from the `nvidia-*-cu12` wheels (cuDNN 9).
+- `faster-whisper` depends on the CPU-only `onnxruntime`, which installs the same import package as `onnxruntime-gpu` and would overwrite it. It is removed with a uv override (`override-dependencies = ["onnxruntime; sys_platform == 'never'"]`); `onnxruntime-gpu` provides both the CUDA and the CPU execution providers.
+- Dependency groups (never bundled): `dev` (tests, `ruff`, `mypy`, `import-linter`; installed by default), `eval` (§12), `spike` (CPU `torch` from the PyTorch CPU index, `transformers`, `optimum[exporters]`, `onnx`, `pyinstaller`; used by `spikes/` and the model pack builder).
+- Tool configuration in `pyproject.toml`: pytest (§10.1), `ruff` (Markdown excluded), `mypy --strict` on `ard`, `import-linter` (§1, §12), python-semantic-release (§10.7).
+
 ### 11.2 Packaging
 
 - TODO: `ard.spec` (hidden imports, bundled CUDA libraries, `sqlite-vec`), AppImage, Inno Setup, model pack build.
@@ -1139,3 +1150,4 @@ queries:
 | 2026-11-29 | §10.7: changelog moved to `docs/CHANGELOG.md` (`changelog_file` in the PSR configuration) |
 | 2026-12-01 | §10.5: media manifest with neutral IDs only, ID-to-file mapping in `ARD_TEST_MEDIA`; §12.1, §12.2, §12.5: evaluation test set moved to the git-ignored `tools/eval/data/` (ADR-0011) |
 | 2026-12-01 | §10, §10.6: tests only for meaningful logic and invariants; coverage threshold limited to the logic modules (ADR-0012) |
+| 2026-12-01 | §1 `[in progress]`: package skeleton; §10.1 fast suite also excludes `media`; §11.0 project, dependencies and tool configuration |
