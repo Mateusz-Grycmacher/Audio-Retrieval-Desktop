@@ -847,7 +847,7 @@ The „Pełna weryfikacja modeli” (*Full model verification*) button runs `reg
 
 ## 10. Tests `[design]`
 
-The project follows **TDD**: test first, then implementation. The process is described by the skill `.claude/skills/tdd/SKILL.md`.
+Tests cover the meaningful parts of the project (ADR-0012): pure logic, the DB layer, the cross-cutting invariants, GUI state mapping, security-relevant input handling and bug fixes. Those parts follow **TDD**: test first, then implementation. Scaffolding, thin library wrappers, widget layout, spikes, packaging and `tools/` have no tests. The process is described by the skill `.claude/skills/tdd/SKILL.md`.
 
 - **Layout:**
   - `tests/unit/` (pure logic);
@@ -960,7 +960,7 @@ Generated media are created in `tmp_path` (or a session-scoped cache directory) 
 | Job | Runner | Steps |
 |---|---|---|
 | `test` | matrix `ubuntu-latest`, `windows-latest`; Python 3.12 | `uv sync --frozen`, `ruff check`, `ruff format --check`, `mypy`, `lint-imports` (import directions, §1), `pytest --cov` (fast suite) |
-| `coverage` | `ubuntu-latest`, after `test` | Merges the coverage of both runners; **fails below 85 %** for `ard.core` (without `ard.core.platform`), `ard.ingest` and `ard.retrieval`. `ard.ui` and `ard.core.platform` are reported but excluded from the threshold |
+| `coverage` | `ubuntu-latest`, after `test` | Merges the coverage of both runners; **fails below 85 %** for the logic modules only (ADR-0012): `ard.core.config`, `ard.core.paths`, `ard.core.db`, `ard.core.text`, `ard.core.models.mode_manager`, `ard.ingest.chunking`, `ard.ingest.glossary`, `ard.ingest.pipeline` and `ard.retrieval`. Everything else is reported but excluded from the threshold |
 
 - CI never downloads models and never needs a GPU. It only uses fakes and generated media.
 - The uv cache is enabled. Each job has a timeout of 30 min.
@@ -1138,3 +1138,4 @@ queries:
 | 2026-11-28 | §10.7: default branch is `dev` |
 | 2026-11-29 | §10.7: changelog moved to `docs/CHANGELOG.md` (`changelog_file` in the PSR configuration) |
 | 2026-12-01 | §10.5: media manifest with neutral IDs only, ID-to-file mapping in `ARD_TEST_MEDIA`; §12.1, §12.2, §12.5: evaluation test set moved to the git-ignored `tools/eval/data/` (ADR-0011) |
+| 2026-12-01 | §10, §10.6: tests only for meaningful logic and invariants; coverage threshold limited to the logic modules (ADR-0012) |

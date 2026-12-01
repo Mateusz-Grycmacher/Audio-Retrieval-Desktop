@@ -23,6 +23,7 @@ Rules:
 | [ADR-0009](#adr-0009-releases-cut-by-python-semantic-release-on-merge-of-dev-into-main) | Releases cut by python-semantic-release on merge of dev into main | Accepted | 2026-11-28 |
 | [ADR-0010](#adr-0010-dev-is-always-releasable-hotfixes-go-through-dev) | `dev` is always releasable; hotfixes go through `dev` | Accepted | 2026-11-28 |
 | [ADR-0011](#adr-0011-client-data-confidentiality-and-secure-development) | Client data confidentiality and secure development | Accepted | 2026-12-01 |
+| [ADR-0012](#adr-0012-tests-cover-meaningful-logic-and-invariants-not-every-change) | Tests cover meaningful logic and invariants, not every change | Accepted | 2026-12-01 |
 
 ---
 
@@ -294,4 +295,24 @@ The detailed rules are in the `security` skill (`.claude/skills/security/SKILL.m
 - The media manifest in the repository holds only neutral IDs, checksums and what each file covers; the mapping to real file names lives next to the media.
 - Every commit and PR is checked against the `security` skill checklist.
 - Data already in the git history is not rewritten by this decision; a history rewrite needs a separate approval.
+
+## ADR-0012: Tests cover meaningful logic and invariants, not every change
+
+Status: Accepted · Date: 2026-12-01 · Supersedes: —
+Affects: LLD §10, §10.6; `CLAUDE.md`; the `tdd` skill; the `test-writer` agent; `docs/WORKFLOW.md`
+
+### Context
+The project was set up as strictly test-first for every code change. In practice a large part of the code is scaffolding, configuration, thin wrappers over libraries (PyAV, faster-whisper, ONNX Runtime), widget layout, exploratory spike scripts and build tooling. Tests for these mostly restate the implementation or mock the library, cost time and give little protection, while the real risks of the project sit in its logic and its cross-cutting invariants.
+
+### Decision
+Tests are written for the meaningful parts of the project: pure logic, the database layer, the cross-cutting invariants (exclusive modes, interruptibility, DB atomicity, path portability, AVI handling, offline), GUI state mapping, security-relevant input handling (SQL, FTS5, paths, imports) and every bug fix. For those parts the cycle stays test-first (red → green → refactor → docs). Scaffolding, configuration, thin library wrappers, widget layout, spike scripts, packaging and `tools/` code do not need tests.
+
+### Alternatives considered
+- Strict test-first for every change: too costly for glue and scaffolding, with little benefit.
+- Tests written after the code where convenient: loses the design pressure of test-first on exactly the parts where it matters.
+
+### Consequences
+- The `tdd` skill gains a "what to test" section; `CLAUDE.md`, the `test-writer` agent and `docs/WORKFLOW.md` follow it.
+- The CI coverage threshold applies only to the logic modules, not to whole packages (LLD §10.6).
+- The invariant tests listed in LLD §10 remain mandatory; `invariant-reviewer` still reports missing ones.
 
