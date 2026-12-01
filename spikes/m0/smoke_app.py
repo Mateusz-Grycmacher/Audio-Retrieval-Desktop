@@ -133,6 +133,27 @@ def selftest(video: Path | None) -> int:
         rep["pyav"] = av.__version__
     except Exception as exc:
         rep["libs_error"] = repr(exc)
+    # Load the native inference libraries on the CPU even without a GPU, so a missing
+    # Visual C++ runtime or DLL shows up on a clean Windows.
+    try:
+        import numpy as np
+        import onnxruntime as ort
+
+        sess = ort.InferenceSession(
+            str(base_dir() / "tiny.onnx"), providers=["CPUExecutionProvider"]
+        )
+        a = np.ones((8, 8), dtype=np.float32)
+        rep["ort_cpu_ok"] = bool(sess.run(None, {"a": a, "b": a})[0][0, 0] == 8.0)
+        rep["ort_version"] = ort.__version__
+    except Exception as exc:
+        rep["ort_cpu_error"] = repr(exc)
+    try:
+        import ctranslate2
+
+        rep["ct2_version"] = ctranslate2.__version__
+        rep["ct2_cpu_compute_types"] = sorted(ctranslate2.get_supported_compute_types("cpu"))
+    except Exception as exc:
+        rep["ct2_error"] = repr(exc)
     if video:
         player, sink, frames = QMediaPlayer(), QVideoSink(), []
         player.setVideoSink(sink)
