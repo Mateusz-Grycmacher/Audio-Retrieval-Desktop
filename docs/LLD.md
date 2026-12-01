@@ -348,7 +348,7 @@ def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]: ...  
 - Every connection:
   - `isolation_level=None` (transactions only through `transaction()`);
   - `PRAGMA journal_mode=WAL`, `synchronous=NORMAL`, `foreign_keys=ON`, `busy_timeout=5000`;
-  - `sqlite_vec.load(conn)` (requires `enable_load_extension`; that the bundled Python supports it on both systems is checked in M0).
+  - `sqlite_vec.load(conn)` between `enable_load_extension(True)` and `enable_load_extension(False)` (checked on Linux in M0; Windows is checked by the M0 smoke package).
 - One connection per thread and per process. Connections are never shared across processes: the worker opens its own.
 - `read_only=True` opens with the URI `file:…?mode=ro`. It is used to validate and plan imports from `.ardb` files, which are never modified.
 - On open, `open_db` checks `meta` (§4.7):
@@ -375,7 +375,7 @@ The DDL is in HLD §5. It moves into this section, with the migration list, when
     embedding  float[1024] distance_metric=cosine
   );
   ```
-  Filtered KNN: `WHERE embedding MATCH ? AND k = ? AND session_id IN (…)`. If M0 shows that `IN` is not supported on metadata columns, the fallback is one KNN query per selected session, with the results merged by distance.
+  Filtered KNN: `WHERE embedding MATCH ? AND k = ? AND session_id IN (…)`, with every session id bound as a parameter. M0 confirmed that `IN` works on `vec0` metadata columns (sqlite-vec 0.1.9); a 50k-vector brute-force KNN takes ~0.1 s on the dev machine.
 - FTS rows (`chunks_fts`, external content) are written explicitly in the same transaction as `chunks`, without triggers.
 
 ### 4.4 Repositories and stage transactions (`repo.py`)
@@ -1151,3 +1151,4 @@ queries:
 | 2026-12-01 | §10.5: media manifest with neutral IDs only, ID-to-file mapping in `ARD_TEST_MEDIA`; §12.1, §12.2, §12.5: evaluation test set moved to the git-ignored `tools/eval/data/` (ADR-0011) |
 | 2026-12-01 | §10, §10.6: tests only for meaningful logic and invariants; coverage threshold limited to the logic modules (ADR-0012) |
 | 2026-12-01 | §1 `[in progress]`: package skeleton; §10.1 fast suite also excludes `media`; §11.0 project, dependencies and tool configuration |
+| 2026-12-01 | §4.1, §4.3: sqlite-vec loading and `IN` filter on the metadata column confirmed in M0; onnxruntime-gpu CUDA 12 pin in §11.0 |
