@@ -51,20 +51,56 @@ def passage(i: int) -> str:
 
 
 def export(role: str) -> Path:
+    """Export with torch.onnx (legacy TorchScript exporter) and convert a copy to fp16."""
     repo, rev, task = MODELS[role]
     out = ONNX / role
     fp16 = out / "model_fp16.onnx"
     if fp16.exists():
         return out
-    from optimum.exporters.onnx import main_export
+    out.mkdir(parents=True, exist_ok=True)
+    import shutil
 
-    main_export(repo, output=out, task=task, revision=rev, opset=17, device="cpu")
+    import torch
+    from huggingface_hub import hf_hub_download
+    from transformers import AutoModel, AutoModelForSequenceClassification
+
+    cls = AutoModel if task == "feature-extraction" else AutoModelForSequenceClassification
+    hf = cls.from_pretrained(repo, revision=rev).float().eval()  # some repos store fp16 weights
+
+    class Wrapper(torch.nn.Module):
+        """Keyword arguments and a plain tensor output (transformers 5 forward signature)."""
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.m = hf
+
+        def forward(self, input_ids, attention_mask):
+            out = self.m(input_ids=input_ids, attention_mask=attention_mask, return_dict=True)
+            return out.last_hidden_state if task == "feature-extraction" else out.logits
+
+    model = Wrapper().eval()
+    shutil.copyfile(hf_hub_download(repo, "tokenizer.json", revision=rev), out / "tokenizer.json")
+    ids = torch.ones((2, 16), dtype=torch.long)
+    with torch.no_grad():
+        torch.onnx.export(
+            model,
+            (ids, torch.ones_like(ids)),
+            str(out / "model.onnx"),
+            input_names=["input_ids", "attention_mask"],
+            output_names=["output"],
+            dynamic_axes={
+                "input_ids": {0: "b", 1: "s"},
+                "attention_mask": {0: "b", 1: "s"},
+                "output": {0: "b"},
+            },
+            opset_version=17,
+            dynamo=False,
+        )
     import onnx
     from onnxruntime.transformers.float16 import convert_float_to_float16
 
-    m = onnx.load(str(out / "model.onnx"), load_external_data=True)
-    m16 = convert_float_to_float16(m, keep_io_types=True)
-    onnx.save(m16, str(fp16), save_as_external_data=m16.ByteSize() > 2**31 - 1)
+    m16 = convert_float_to_float16(onnx.load(str(out / "model.onnx")), keep_io_types=True)
+    onnx.save(m16, str(fp16))
     return out
 
 

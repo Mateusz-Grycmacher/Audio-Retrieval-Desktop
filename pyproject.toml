@@ -60,7 +60,6 @@ eval = [
 spike = [
   "torch>=2.5",
   "transformers>=4.46",
-  "optimum[exporters]>=1.23",
   "onnx>=1.17",
   "pyinstaller>=6.11",
 ]
@@ -139,7 +138,7 @@ layers = ["ard.ui", "ard.ingest | ard.retrieval", "ard.core"]
 name = "ard never imports evaluation tooling or heavy dev-only libraries"
 type = "forbidden"
 source_modules = ["ard"]
-forbidden_modules = ["tools", "mlflow", "ranx", "jiwer", "torch", "transformers", "optimum"]
+forbidden_modules = ["tools", "mlflow", "ranx", "jiwer", "torch", "transformers"]
 
 # --- Releases (LLD §10.7, ADR-0009) ------------------------------------------
 
