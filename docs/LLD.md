@@ -1025,7 +1025,7 @@ parse_squash_commits = false
 
 - `pyproject.toml` (hatchling, `src/` layout), Python `>=3.12,<3.13` (`.python-version`), lock file `uv.lock`. Entry point `ard = "ard.__main__:main"`.
 - `ard.__main__.main()` calls `multiprocessing.freeze_support()`, forces the `spawn` start method and sets `HF_HUB_OFFLINE=1` before dispatching the command (`gui` by default; `ingest`, `search`, `export`, `import`).
-- Runtime dependencies follow HLD §3. The CUDA 12 runtime comes from the `nvidia-*-cu12` wheels (cuDNN 9).
+- Runtime dependencies follow HLD §3. The CUDA 12 runtime comes from the `nvidia-*-cu12` wheels (cuDNN 9). `onnxruntime-gpu` is pinned to `>=1.26,<1.27`, the last PyPI build for CUDA 12 (1.27+ require CUDA 13). The libraries from the wheels must be loaded before a CUDA session is created (on Linux with `ctypes.CDLL(..., RTLD_GLOBAL)`; to be moved into `ard.core.platform`).
 - `faster-whisper` depends on the CPU-only `onnxruntime`, which installs the same import package as `onnxruntime-gpu` and would overwrite it. It is removed with a uv override (`override-dependencies = ["onnxruntime; sys_platform == 'never'"]`); `onnxruntime-gpu` provides both the CUDA and the CPU execution providers.
 - Dependency groups (never bundled): `dev` (tests, `ruff`, `mypy`, `import-linter`; installed by default), `eval` (§12), `spike` (CPU `torch` from the PyTorch CPU index, `transformers`, `optimum[exporters]`, `onnx`, `pyinstaller`; used by `spikes/` and the model pack builder).
 - Tool configuration in `pyproject.toml`: pytest (§10.1), `ruff` (Markdown excluded), `mypy --strict` on `ard`, `import-linter` (§1, §12), python-semantic-release (§10.7).

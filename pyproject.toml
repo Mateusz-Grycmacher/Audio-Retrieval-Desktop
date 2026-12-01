@@ -13,7 +13,8 @@ dependencies = [
   # ASR (CTranslate2, no PyTorch)
   "faster-whisper>=1.1",
   # Embedding / reranker inference
-  "onnxruntime-gpu>=1.20",
+  # 1.26 is the last PyPI build for CUDA 12; 1.27+ need CUDA 13 (driver >= 580), see M0 notes
+  "onnxruntime-gpu>=1.26,<1.27",
   "tokenizers>=0.21",
   "numpy>=2",
   # CUDA 12 runtime from pip wheels, shared by CTranslate2 and ONNX Runtime (HLD §8.1)
