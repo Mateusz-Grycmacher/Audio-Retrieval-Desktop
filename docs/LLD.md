@@ -946,7 +946,9 @@ Generated media are created in `tmp_path` (or a session-scoped cache directory) 
 ### 10.5 Real media and models
 
 - **`ARD_TEST_MEDIA`** points to a directory **outside the repository** with real recordings (client samples, Polish speech). Client files never enter git.
-  - The repository contains only `tests/media_manifest.toml`: expected file names, SHA-256 and a short description of what each file covers (codec, VBR, missing index, duration).
+  - The repository contains only `tests/media_manifest.toml`: a neutral ID per file (`sample_01`, …), its SHA-256 and what it covers (codec, VBR, missing index, duration). It contains **no real file names** (HLD §8.6, ADR-0011).
+  - The mapping from IDs to real file names is `media_map.toml` inside `ARD_TEST_MEDIA`, never in the repository.
+  - `media` tests assert structural properties only (duration, timestamps, seeking, statuses), never transcript text, and their messages print IDs, not file names.
   - Tests marked `media` are skipped with a clear reason when the variable is not set, and fail when a listed file is missing or has a different checksum.
 - **`ARD_MODELS_DIR`** points to an installed model pack for the `models` and `gpu` tests, which are skipped with a reason when it is not set.
 - These tests run on the dev machine: before a milestone is closed (`milestone` skill) and before a release. They never run in CI.
@@ -1032,10 +1034,10 @@ Dev machine only (ADR-0005). The code lives outside `src/ard/`. It may import `a
 tools/eval/
 ├── docker-compose.yml     # mlflow (port 5000) + postgres + ollama; named volumes
 ├── README.md              # how to start the stack and run evaluations
-├── dataset/
-│   ├── queries.yaml       # the labelled test set (committed; contains query texts and time ranges, no media)
-│   └── asr_refs/          # manually corrected reference transcripts (committed only with the client's consent, otherwise in ARD_TEST_MEDIA)
-├── baseline.json          # last accepted metrics (committed)
+├── data/                  # git-ignored: client data (HLD §8.6, ADR-0011), backed up separately
+│   ├── queries.yaml       # the labelled test set (query texts and time ranges)
+│   └── asr_refs/          # manually corrected reference transcripts
+├── baseline.json          # last accepted aggregate metrics (committed; no query texts)
 ├── run.py                 # `python -m tools.eval.run <suite> [--param k=v ...]`
 ├── annotate.py            # CLI for building queries.yaml with local LLM suggestions
 └── suites/                # retrieval.py, asr.py, perf.py, crossplatform.py
@@ -1044,6 +1046,8 @@ tools/eval/
 The evaluation dependencies are the `eval` group in `pyproject.toml`: `mlflow`, `ranx`, `jiwer`, `pyyaml`, `ollama` (client). Runs use `uv run --group eval python -m tools.eval.run …`.
 
 ### 12.2 Test set format (`queries.yaml`)
+
+The file lives in the git-ignored `tools/eval/data/`, because its queries and ranges are derived from client recordings (HLD §8.6). The example below is invented.
 
 ```yaml
 version: 1
@@ -1106,7 +1110,7 @@ queries:
   1. The tool picks fragments, either at random with a seed or from a list.
   2. It shows the transcript text with timestamps.
   3. It asks the local LLM (Ollama, a Polish-capable model such as Bielik, quantized to fit in the 6 GB of VRAM on its own) for 1–3 candidate queries of different types.
-  4. The developer accepts, edits or rejects each one, and can adjust the time range. Accepted entries are appended to `queries.yaml` with their `source`.
+  4. The developer accepts, edits or rejects each one, and can adjust the time range. Accepted entries are appended to `tools/eval/data/queries.yaml` with their `source`.
 - **Mix of queries:** at least 30 % of the queries must be written from scratch by the developer (`source: manual`), so the set is not biased towards what an LLM finds easy. `annotate.py stats` reports the mix.
 - **Network:** the Ollama client connects only to `localhost`; the tool refuses any other host.
 - **GPU:** Ollama and the app's models share the GPU. `run.py` checks that the Ollama container holds no model in VRAM (Ollama API `/api/ps`) before a GPU run, and asks to unload it otherwise.
@@ -1133,3 +1137,4 @@ queries:
 | 2026-11-28 | §10.7 release workflows and python-semantic-release configuration; §11.1 version source (ADR-0009) |
 | 2026-11-28 | §10.7: default branch is `dev` |
 | 2026-11-29 | §10.7: changelog moved to `docs/CHANGELOG.md` (`changelog_file` in the PSR configuration) |
+| 2026-12-01 | §10.5: media manifest with neutral IDs only, ID-to-file mapping in `ARD_TEST_MEDIA`; §12.1, §12.2, §12.5: evaluation test set moved to the git-ignored `tools/eval/data/` (ADR-0011) |

@@ -22,6 +22,7 @@ Rules:
 | [ADR-0008](#adr-0008-offline-update-delivery-backup-restore-and-a-polish-whats-new-window) | Offline update delivery, backup restore and a Polish "What's new" window | Accepted | 2026-11-28 |
 | [ADR-0009](#adr-0009-releases-cut-by-python-semantic-release-on-merge-of-dev-into-main) | Releases cut by python-semantic-release on merge of dev into main | Accepted | 2026-11-28 |
 | [ADR-0010](#adr-0010-dev-is-always-releasable-hotfixes-go-through-dev) | `dev` is always releasable; hotfixes go through `dev` | Accepted | 2026-11-28 |
+| [ADR-0011](#adr-0011-client-data-confidentiality-and-secure-development) | Client data confidentiality and secure development | Accepted | 2026-12-01 |
 
 ---
 
@@ -266,3 +267,31 @@ A **hotfix** is an ordinary change on `dev` (directly or through a short `fix/�
 ### Consequences
 - Each milestone has one branch, and it is merged into `dev` with one PR when the milestone is closed (the `milestone` skill). The milestone branch takes in `dev` regularly to avoid drift.
 - A hotfix release still goes through the full release checklist. Its scope is small, so the checks are quick.
+
+## ADR-0011: Client data confidentiality and secure development
+
+Status: Accepted · Date: 2026-12-01 · Supersedes: —
+Affects: HLD §1.1 (R15, R16), §8.6, §9, §10, §12; ADR-0005; LLD §10.5, §12; the `security` skill
+
+### Context
+The project works on the client's recordings and session materials, and the evaluation set is built from them. Until now the design allowed some data derived from client sources into the repository: the evaluation queries with their time ranges, corrected reference transcripts (with the client's consent) and a media manifest listing real file names. The repository, its CI and its documents are shared with tools and services outside the dev machine, so anything committed there can no longer be controlled. The app also parses untrusted files (media, PDFs, imported databases, model packs) and builds SQL from user queries.
+
+### Decision
+- **Client data never leaves the dev machine.** Recordings, transcripts, session materials, databases built from them, and anything derived from them (evaluation queries and time ranges, reference transcripts, real file and session names) are kept outside git: in `ARD_TEST_MEDIA`, in git-ignored directories or in local service volumes. They never reach git, CI, issues, PRs, release assets or external services.
+- **Tests use synthetic or open-licensed data.** Real recordings are used only by `media` tests on the dev machine, which assert structural properties and refer to files by neutral IDs.
+- **No identifying information in the repository.** No names of people or organizations, personal data, proper nouns or subject matter taken from client sources, in any file or commit, including ADR, CHANGELOG, HLD, LLD and WORKFLOW. Decisions are described in generic terms.
+- **No secrets in the repository.** Secrets come from environment variables, a git-ignored `.env` or GitHub secrets.
+- **Secure code and communication.** SQL values are always bound as parameters and FTS5 queries are built and escaped in code; imported databases, archives, PDFs and media are treated as untrusted input; tooling downloads only over verified HTTPS with pinned revisions and checksums, and local tooling binds to localhost only.
+
+The detailed rules are in the `security` skill (`.claude/skills/security/SKILL.md`).
+
+### Alternatives considered
+- Committing the evaluation set with the client's consent: consent does not limit who can read the repository later, and the queries reveal the content of the recordings.
+- Committing only anonymized or paraphrased client data: anonymization of free text is unreliable, and paraphrases still reveal the content.
+
+### Consequences
+- The evaluation set (`queries.yaml`, reference transcripts) moves to the git-ignored `tools/eval/data/`. The repository keeps only aggregate metrics (`baseline.json`); results are reproducible only on the dev machine, so the evaluation set needs its own backup.
+- The media manifest in the repository holds only neutral IDs, checksums and what each file covers; the mapping to real file names lives next to the media.
+- Every commit and PR is checked against the `security` skill checklist.
+- Data already in the git history is not rewritten by this decision; a history rewrite needs a separate approval.
+

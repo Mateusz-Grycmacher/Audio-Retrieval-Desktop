@@ -3,8 +3,8 @@
 
 | | |
 |---|---|
-| Version | 0.10 (draft) |
-| Date | 2026-11-28 |
+| Version | 0.11 (draft) |
+| Date | 2026-12-01 |
 | Platform | One application, **Audio Retrieval Desktop (ARD)**, **installed on Linux x64 and Windows 10/11 x64** (equal target platforms). Development happens on Linux first, then the Windows version is verified and polished (§13). Machines: Linux (dev: indexing + tests) and Windows (client: mainly search). Both machines: Lenovo Legion, RTX 3060 Laptop 6 GB, different NVIDIA driver versions; CPU fallback |
 
 > Language: all documentation is in English. Only the GUI is in Polish (R10). Polish GUI labels are quoted as they appear in the app, with an English gloss where useful.
@@ -35,6 +35,8 @@ A desktop application for searching information spoken in Polish-language video 
 | R12 | **Ingestion can be interrupted at any moment** (also while loading models, extracting audio, running ASR, embedding or writing), with a guaranteed consistent database and released VRAM; the app returns to search mode within seconds (§2.2) |
 | R13 | **Single instance:** only one instance of the application runs per user; starting it again brings the running window to the front and passes it any `ard://` link. The open database is protected by a lock file (ADR-0003) |
 | R14 | **Updates:** stable releases are delivered manually as a delivery folder (installer, Polish update note, model pack only when needed). Upgrading keeps configuration, database and models; the database is backed up before migration and can be restored from the app. A Polish „Co nowego” window shows the changes (§8.5, ADR-0008) |
+| R15 | **Client data confidentiality:** the client's recordings, transcripts, session materials and everything derived from them (databases, evaluation sets, real file and session names) stay on the machines they were given to and never enter the repository, tests, CI or external services. Tests use synthetic or open-licensed data. Project documents and commits contain no names, personal data, proper nouns or subject matter from client sources (§8.6, ADR-0011) |
+| R16 | **Secure development:** no secrets in the repository; SQL is always parameterized and full-text queries are escaped; imported databases, archives, PDFs and media are treated as untrusted input; tooling downloads only verified, pinned artifacts and talks to localhost only (§8.6, ADR-0011) |
 | R10 | GUI **in Polish only** (texts in a single resources module, so a translation remains possible later) |
 
 ### 1.2 Out of scope (v1)
@@ -621,6 +623,21 @@ Document embeddings are computed on Linux and query embeddings on Windows, so bo
 - **Rollback:** install the previous installer, then „Plik → Przywróć kopię bazy…” (*File → Restore database backup…*) and choose the backup taken before the migration. Work done after the upgrade is lost.
 - **What's new:** on the first start of a new version, a „Co nowego” window lists the user-facing changes in Polish. It is also available under „Pomoc”.
 
+### 8.6 Security and confidentiality (R15, R16, ADR-0011)
+
+The detailed rules and the pre-commit checklist are in the `security` skill (`.claude/skills/security/SKILL.md`).
+
+- **Client data stays local.** Recordings, transcripts, session materials, databases built from them and anything derived from them live only on the dev machine and the client's machine: in `ARD_TEST_MEDIA` (outside the repository), git-ignored directories or local service volumes. They never reach git, CI, issues, PRs, release assets or external services. An exported `.ardb` contains transcripts and is moved only over channels the client agreed to.
+- **Tests and examples are synthetic or open.** Unit and integration tests use generated media, text written from scratch on invented topics, and fake models; real Polish speech, where needed, comes from open-licensed sources with the licence recorded. `media` tests on real recordings assert structural properties only and refer to files by neutral IDs.
+- **Nothing identifying in the repository.** No names of people or organizations, personal data, proper nouns or subject matter from client sources in code, tests, documents (ADR, CHANGELOG, HLD, LLD, WORKFLOW, README) or commit and PR text. Examples in documents are invented.
+- **No secrets in the repository.** Secrets come from environment variables, a git-ignored `.env` or GitHub secrets; a leaked secret is revoked first.
+- **Secure code:**
+  - SQL values are always bound as parameters; identifiers come from allow-lists in code; FTS5 query expressions are built and escaped in code;
+  - imported databases are untrusted: validated, integrity-checked, opened with `trusted_schema` off and merged from a temporary copy (§6.6);
+  - stored relative paths must resolve inside the source folder; archives are checked for path traversal and against checksums;
+  - no deserialization of untrusted data with `pickle`/`eval`/unsafe YAML; media are decoded in the worker process.
+- **Secure communication:** the app makes no network connections (R3); `tools/build_model_pack.py` uses HTTPS with pinned revisions and SHA-256 checks; evaluation services bind to `127.0.0.1`; CI workflows use minimal permissions and actions pinned to a commit SHA.
+
 ## 9. Repository structure
 
 ```
@@ -652,7 +669,7 @@ Audio-Retrieval-Desktop/
 │       └── player.py              # QMediaPlayer
 ├── tools/
 │   ├── export_onnx.py             # model export + quantization
-│   └── eval/                      # evaluation runner, test-set tools, baseline.json, docker-compose.yml (§10)
+│   └── eval/                      # evaluation runner, test-set tools, baseline.json, docker-compose.yml (§10); the test set itself is git-ignored (ADR-0011)
 ├── build/
 │   ├── ard.spec                   # PyInstaller (shared, per-OS sections)
 │   ├── linux/                     # AppImage: AppRun, ard.desktop, icon, build_appimage.sh
@@ -664,7 +681,7 @@ Audio-Retrieval-Desktop/
 
 Decisions about models and parameters (embedding, reranker, chunk size, overlap, hybrid weighting) are validated on **our own test set**:
 
-- **Data set:** 3–5 transcribed lectures and ~50–100 queries of different types (single terms, proper names, phrases, descriptive questions), each with the correct time ranges labelled.
+- **Data set:** 3–5 transcribed lectures and ~50–100 queries of different types (single terms, proper names, phrases, descriptive questions), each with the correct time ranges labelled. The set is built from client recordings, so it is client data: it is kept on the dev machine outside git and backed up separately (R15, ADR-0011).
 - **Retrieval metrics:** Recall@10, MRR@10, nDCG@10. A result counts as a hit when its range overlaps the labelled fragment.
 - **ASR metrics:** WER on 2–3 manually corrected 10-minute fragments, plus a separate *Term Error Rate* for glossary terms (measures the effect of the PDFs, §11).
 - **Baseline comparisons:** BM25 vs dense vs hybrid vs hybrid + reranker; mmlw vs bge-m3; with and without PDFs.
@@ -675,7 +692,7 @@ Decisions about models and parameters (embedding, reranker, chunk size, overlap,
 **Tooling (dev machine only, ADR-0005):**
 - **MLflow** runs in `docker compose` (MLflow server + Postgres + artifact volume, `http://localhost:5000`). Every evaluation run logs its parameters, metrics, model versions, the test-set hash and the per-query rankings as artifacts.
 - **Metrics:** `ranx` (retrieval metrics, significance tests between variants) and `jiwer` (WER/CER).
-- **Accepted baseline:** `tools/eval/baseline.json` in the repository. MLflow keeps the full history; the repository keeps the last accepted result, which milestones and releases are checked against.
+- **Accepted baseline:** `tools/eval/baseline.json` in the repository, with aggregate metrics only (no query texts or per-query results, ADR-0011). MLflow keeps the full history; the repository keeps the last accepted result, which milestones and releases are checked against.
 - **Building the test set:** queries and labelled time ranges are written by the developer. A **local** LLM (Ollama in the same compose stack) suggests candidate queries for selected fragments, which are accepted, edited or rejected in a CLI tool. Client recordings and transcripts never leave the machine.
 - All evaluation tooling is a separate `eval` dependency group. The application never imports it, and it is not part of the installer. `tools/eval` may only talk to services on localhost; the application itself makes no network connections (R3).
 
@@ -722,6 +739,8 @@ Decisions about models and parameters (embedding, reranker, chunk size, overlap,
 | A different `root-folder` on the client's machine | Results that cannot be played | Relative paths; validation at startup (checking that a sample of files exists) and a message asking to set the root folder |
 | Codec not supported by QMediaPlayer | No playback | Qt 6.5+ FFmpeg backend; "open externally" fallback |
 | AVI specifics (VBR MP3, missing index, sparse keyframes) | Timestamp drift, inaccurate seeking | Time from sample count, audio/video duration check, `seek_warning` flag, pre-roll; tests on the client's real files (§6.7) |
+| Client data or identifying information committed to the repository or exposed in CI | Breach of the client's confidentiality; cannot be fully undone once pushed | Client data kept outside git (R15, §8.6); synthetic/open test data; `.gitignore` for media, databases and eval data; pre-commit checklist of the `security` skill; history rewrite and secret rotation if it happens |
+| A crafted imported database, PDF, archive or query | Code execution, path traversal, SQL/FTS5 injection or a crash | Parameterized SQL and escaped FTS5 queries, `trusted_schema` off and validation on import, path containment checks, no unsafe deserialization, parsing in the worker process (R16, §8.6) |
 | Updating the embedding model | Reindex required | Segments stay in the database, re-embedding without re-transcription (minutes instead of hours) |
 
 ## 13. Delivery plan (milestones)

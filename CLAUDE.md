@@ -26,6 +26,14 @@ Project subagents in `.claude/agents/` are used inside that cycle:
 - `invariant-reviewer` is a read-only review of a change against the cross-cutting invariants: exclusive modes, interruptibility, DB atomicity, offline, Windows portability;
 - `docs-sync` is a read-only check that `docs/LLD.md` matches the code and that the change does not contradict `docs/HLD.md`.
 
+## Security and confidentiality
+
+Follow the `security` skill (`.claude/skills/security/SKILL.md`) for all work (HLD §8.6, R15, R16, ADR-0011). In short:
+- Client recordings, transcripts, materials and anything derived from them never enter git, tests, docs, CI or external services. Tests use synthetic or open-licensed data.
+- No names, proper nouns, personal data or lecture topics from client sources anywhere in the repository, including ADR, CHANGELOG, HLD, LLD, WORKFLOW and commit messages.
+- No keys or tokens in the repository.
+- SQL values are always bound as parameters, and FTS5 queries are escaped.
+
 ## Commits
 
 Use the project skill `conventional-commit` (not the generic `commit`). Work on `dev` (the repository's default branch). Each milestone has **one branch** `milestone/m<n>-<name>` from `dev`; its slices are commits on it, and it is merged into `dev` with one PR when the milestone is closed. Fixes outside milestones use short `fix/<name>` branches. `dev` is always releasable: only finished work is merged into it, and a hotfix is an ordinary `fix:` change on `dev` followed by a release (ADR-0010); never commit to `main`, bump `version`, edit released `docs/CHANGELOG.md` sections or create tags by hand: releases are cut by python-semantic-release when `dev` is merged into `main` (ADR-0009, the `release` skill). The full branch, PR and release procedure is in `docs/WORKFLOW.md`. A commit message is a single line, `type(scope): subject`, in Conventional Commits format for SemVer, with no body and no author or Co-Authored-By trailers. Code, its tests and its `docs/LLD.md` update go in one commit.
