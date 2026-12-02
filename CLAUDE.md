@@ -44,7 +44,7 @@ Use the project skill `conventional-commit` (not the generic `commit`). Work on 
 
 Audio Retrieval Desktop (ARD) is one desktop app with one installer per OS, for semantic (hybrid) search over Polish-language lecture recordings (mostly `.avi`, 1–1.5 h each, up to ~500 h). It is not RAG: it returns source fragments, with no LLM generation. Everything runs locally, and the app makes zero network calls at runtime. Models ship as an offline pack (`ARD-models-<ver>.zip`), and `HF_HUB_OFFLINE=1` is set at runtime.
 
-Platforms: Linux x64 (AppImage) and Windows 10/11 x64 (Inno Setup). **Development is Linux-first.** Windows is verified and polished afterwards (§8.3), using a Windows VM (no GPU) and the client's laptop for the GPU test. Both target machines have an RTX 3060 Laptop (6 GB VRAM) with different NVIDIA drivers, and the app must fall back to CPU gracefully (§8.1).
+Platforms: Linux x64 (AppImage) and Windows 10/11 x64 (Inno Setup). **Development is Linux-first.** Windows is verified and polished afterwards (§8.3), using a Windows VM and the client's laptop. The Windows GPU path is tested from M0 in a VM with the GPU passed through (ADR-0018); the client's laptop is the final check. Both target machines have an RTX 3060 Laptop (6 GB VRAM) with different NVIDIA drivers, and the app must fall back to CPU gracefully (§8.1).
 
 ## Planned tooling (§3, §9)
 

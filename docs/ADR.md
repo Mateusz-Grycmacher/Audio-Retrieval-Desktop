@@ -29,6 +29,7 @@ Rules:
 | [ADR-0015](#adr-0015-polish-reranker-roberta-v3-is-shipped-under-the-gemma-terms) | polish-reranker-roberta-v3 is shipped under the Gemma terms | Accepted | 2026-12-02 |
 | [ADR-0016](#adr-0016-cuda-12-runtime-for-the-widest-driver-range-without-a-per-machine-pin) | CUDA 12 runtime for the widest driver range, without a per-machine pin | Accepted | 2026-12-02 |
 | [ADR-0017](#adr-0017-checks-on-the-clients-real-recordings-deferred-from-m0) | Checks on the client's real recordings deferred from M0 | Accepted | 2026-12-02 |
+| [ADR-0018](#adr-0018-windows-gpu-tests-run-from-m0) | Windows GPU tests run from M0 | Accepted | 2026-12-02 |
 
 ---
 
@@ -419,3 +420,22 @@ M0 is closed on synthetic and open-licensed data. The checks on real recordings 
 - Codec or timing problems specific to the client's files may show up late; the generated files cover the known AVI variants.
 - M9 gains the real-recording checks.
 
+## ADR-0018: Windows GPU tests run from M0
+
+Status: Accepted · Date: 2026-12-02 · Supersedes: —
+Affects: HLD §8.3, §12, §13 (M0, M8, M9)
+
+### Context
+The Windows CUDA path was to be tested only on the client's laptop (M9; also named as the only check in the consequences of ADR-0016). M0 tested the Windows package in a VM without a GPU, so loading the CUDA libraries on Windows has never been run. Finding a problem there at the end of the project would be late and on someone else's machine.
+
+### Decision
+The Windows CUDA path is tested from M0 onwards, on a Windows VM on the dev machine with the RTX 3060 passed through. M0 is not closed until this test has been run. The checklist on the client's laptop (M9) stays as the final confirmation.
+
+### Alternatives considered
+- Client's laptop only (the previous plan): too late.
+- Windows installed on an external SSD and booted natively: not chosen; possible if the passthrough fails.
+
+### Consequences
+- The feasibility is not proven: on 2026-12-02 the RTX 3060 was the only GPU visible to the host and drove its display. Its IOMMU group holds only the GPU and its audio function.
+- Passthrough needs the integrated GPU enabled in the firmware; the host cannot use the NVIDIA GPU while the VM holds it.
+- M0 is reopened. If passthrough proves impossible, a new decision is needed.

@@ -2,13 +2,13 @@
 
 **Local semantic search over the content of Polish-language video recordings.**
 
-![Status](https://img.shields.io/badge/status-M0_done-orange) ![Python](https://img.shields.io/badge/Python_3.12-3776AB?logo=python&logoColor=white) ![Whisper](https://img.shields.io/badge/Whisper_large--v3-412991) ![ONNX Runtime](https://img.shields.io/badge/ONNX_Runtime-005CED?logo=onnx&logoColor=white) ![SQLite](https://img.shields.io/badge/SQLite_FTS5_+_sqlite--vec-003B57?logo=sqlite&logoColor=white) ![Qt](https://img.shields.io/badge/PySide6-41CD52?logo=qt&logoColor=white) ![CUDA](https://img.shields.io/badge/CUDA_12-76B900?logo=nvidia&logoColor=white) ![License](https://img.shields.io/badge/license-PolyForm_Noncommercial-lightgrey)
+![Status](https://img.shields.io/badge/status-M0_in_progress-orange) ![Python](https://img.shields.io/badge/Python_3.12-3776AB?logo=python&logoColor=white) ![Whisper](https://img.shields.io/badge/Whisper_large--v3-412991) ![ONNX Runtime](https://img.shields.io/badge/ONNX_Runtime-005CED?logo=onnx&logoColor=white) ![SQLite](https://img.shields.io/badge/SQLite_FTS5_+_sqlite--vec-003B57?logo=sqlite&logoColor=white) ![Qt](https://img.shields.io/badge/PySide6-41CD52?logo=qt&logoColor=white) ![CUDA](https://img.shields.io/badge/CUDA_12-76B900?logo=nvidia&logoColor=white) ![License](https://img.shields.io/badge/license-PolyForm_Noncommercial-lightgrey)
 
 Audio Retrieval Desktop (ARD) is a desktop application for **Linux** and **Windows**. It turns an archive of lecture and training recordings into a searchable knowledge base. Type a word, a phrase, a question or a short description of what you are looking for. The app returns the best-matching fragments of your recordings and plays each one from the exact moment the information is spoken.
 
 All models run **locally**. Recordings, transcripts and the database never leave the machine. The app makes no internet connections and uses no external APIs.
 
-> **Project status:** M0 (technical spike) is done; the application itself is not implemented yet. The architecture is described in [`docs/HLD.md`](docs/HLD.md). The installation and usage instructions below describe the target behaviour of the application.
+> **Project status:** M0 (technical spike) is in progress; the application itself is not implemented yet. The architecture is described in [`docs/HLD.md`](docs/HLD.md). The installation and usage instructions below describe the target behaviour of the application.
 >
 > The user interface is in **Polish**. UI labels are quoted below in Polish, with an English translation.
 
@@ -246,7 +246,7 @@ docs/             design documentation
 ## Roadmap
 
 **Phase 1: Linux**
-- [x] **M0** Technical spike: Whisper on GPU, ONNX embeddings, sqlite-vec and Qt playback on generated recordings
+- [ ] **M0** Technical spike: Whisper on GPU, ONNX embeddings, sqlite-vec and Qt playback on generated recordings
 - [ ] **M1** Core library: database schema, configuration, platform layer, CI on Linux and Windows
 - [ ] **M2** Ingestion CLI: scan → audio → ASR → chunking → embeddings
 - [ ] **M3** Retrieval CLI and evaluation: choice of models and parameters, quality report
