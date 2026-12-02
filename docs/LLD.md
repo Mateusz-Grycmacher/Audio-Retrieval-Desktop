@@ -87,7 +87,7 @@ AsrModel = Literal["large-v3", "large-v3-turbo"]
 @dataclass(frozen=True)
 class AsrConfig:
     model: AsrModel = "large-v3"
-    batch_size: int = 8                 # 1..32
+    batch_size: int = 2                 # 1..32; largest fp16 batch on 6 GB (ADR-0013)
     beam_size: int = 5                  # 1..10
 
 @dataclass(frozen=True)
@@ -567,7 +567,7 @@ The model pack is described by `manifest.json` at the root of the models directo
   - `asr_light`: large-v3-turbo. It is used both on the GPU (fp16, ADR-0004) and on the CPU (int8);
   - `embedding`;
   - `reranker`.
-- **`vram_mb`** is the measured peak VRAM of the model at the default batch size. It is measured when the pack is built (M0) and used for the pre-check in §5.3.
+- **`vram_mb`** is the measured peak VRAM of the model at the default batch size, used for the pre-check in §5.3. M0 values on the RTX 3060: `asr` large-v3 fp16 batch 2 ~4600, `embedding` fp16 ~1200, `reranker` fp16 ~1200.
 
 ```python
 class ModelRegistry:
@@ -663,7 +663,7 @@ class ModeManager:
     In both cases „Przerwij teraz” stays available.
 - **VRAM release check between modes:**
   - The baseline `free_vram_mb()` is recorded at startup, before any model is loaded.
-  - After the retrieval models are released, or after the worker exits, `wait_for_vram(baseline − 200 MB)` must succeed within 5 s.
+  - After the retrieval models are released, or after the worker exits, `wait_for_vram(baseline − 200 MB)` must succeed within 5 s. The margin covers the CUDA context that stays in the GUI process after its ONNX sessions are dropped (~130 MB in M0, constant over repeated cycles).
   - When it does not, the transition continues with a warning in the log and the Diagnostics report. This is only possible for the retrieval models: the worker process exit always frees its memory.
 
 ### 5.4 Retrieval models (`onnx.py`)
@@ -1153,3 +1153,4 @@ queries:
 | 2026-12-01 | §10, §10.6: tests only for meaningful logic and invariants; coverage threshold limited to the logic modules (ADR-0012) |
 | 2026-12-01 | §1 `[in progress]`: package skeleton; §10.1 fast suite also excludes `media`; §11.0 project, dependencies and tool configuration |
 | 2026-12-01 | §4.1, §4.3: sqlite-vec loading and `IN` filter on the metadata column confirmed in M0; onnxruntime-gpu CUDA 12 pin in §11.0 |
+| 2026-12-02 | §2.2 default `batch_size` 2 (ADR-0013); §5.2 measured `vram_mb`; §5.3 VRAM margin explained by the resident CUDA context (M0) |

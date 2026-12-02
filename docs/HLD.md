@@ -3,8 +3,8 @@
 
 | | |
 |---|---|
-| Version | 0.11 (draft) |
-| Date | 2026-12-01 |
+| Version | 0.12 (draft) |
+| Date | 2026-12-02 |
 | Platform | One application, **Audio Retrieval Desktop (ARD)**, **installed on Linux x64 and Windows 10/11 x64** (equal target platforms). Development happens on Linux first, then the Windows version is verified and polished (§13). Machines: Linux (dev: indexing + tests) and Windows (client: mainly search). Both machines: Lenovo Legion, RTX 3060 Laptop 6 GB, different NVIDIA driver versions; CPU fallback |
 
 > Language: all documentation is in English. Only the GUI is in Polish (R10). Polish GUI labels are quoted as they appear in the app, with an English gloss where useful.
@@ -91,8 +91,8 @@ So that every stage has the full 6 GB of VRAM available (largest possible `batch
 
 | Mode | Loaded models | Available in the GUI |
 |---|---|---|
-| **Search** (default) | embedding (ONNX) + reranker (ONNX), ~1.5 GB VRAM | Search, player, transcript, browsing and scanning the recording list, glossary editing, database export/import |
-| **Indexing** | stage A: Whisper (~4.5 GB); stage B: embedding (~0.8 GB). Never both at once | Progress, logs, **„Przerwij”** (*Stop*); search disabled |
+| **Search** (default) | embedding (ONNX) + reranker (ONNX), ~2.5 GB VRAM (fp16, measured in M0) | Search, player, transcript, browsing and scanning the recording list, glossary editing, database export/import |
+| **Indexing** | stage A: Whisper (~4.6 GB at batch size 2, ADR-0013); stage B: embedding (~1.2 GB). Never both at once | Progress, logs, **„Przerwij”** (*Stop*); search disabled |
 
 ```
             application start
@@ -160,12 +160,12 @@ Indexing runs in a **separate worker process** (`multiprocessing`, `spawn` start
 | Language | Python 3.12 | Best ecosystem for ML models; packaged into an executable |
 | GUI | PySide6 (Qt 6.x, LGPL) | Cross-platform; built-in `QMediaPlayer` with the FFmpeg backend (default in Qt 6.5+ on Linux and Windows, same codec set on both: avi/mp4/mkv, Xvid/H.264/H.265, MP3/AAC) |
 | Audio extraction | PyAV (wheel bundles the FFmpeg libraries) | No external `ffmpeg.exe`, no subprocess calls |
-| ASR | `faster-whisper` (CTranslate2) + `large-v3` model (float16) | Best Polish quality among local models; ~4.5 GB VRAM, fits an RTX 3060 Laptop (6 GB); no PyTorch |
+| ASR | `faster-whisper` (CTranslate2) + `large-v3` model (float16, batch size 2; ADR-0013) | Best Polish quality among local models; ~4.6 GB VRAM, fits an RTX 3060 Laptop (6 GB); no PyTorch. `int8_float16` (batch 8, ~50 % faster) is evaluated in M4 |
 | VAD | Silero VAD (built into faster-whisper) | Skips silence, reduces hallucinations |
 | Embeddings | `sdadas/mmlw-retrieval-roberta-large` (1024 dim) as the main candidate; `BAAI/bge-m3` as the alternative | Top of the Polish retrieval benchmark PIRB; final choice based on evaluation (§10) |
-| Reranker | `sdadas/polish-reranker-roberta-v3` (or the latest version) as the main candidate; `BAAI/bge-reranker-v2-m3` as the alternative | A cross-encoder significantly improves top-10 precision |
-| Embedding/reranker inference | ONNX Runtime GPU (CUDA EP), CPU EP fallback; models exported to ONNX (fp16) at build time | No PyTorch in the package (~2.5 GB less), fast startup |
-| Database | SQLite (WAL) + FTS5 + the `sqlite-vec` extension | One file, no server, easy copying; ~50k chunks for 500 h → brute-force KNN in a few ms |
+| Reranker | `sdadas/polish-reranker-roberta-v3` (Gemma Terms of Use, ADR-0015) as the main model; `BAAI/bge-reranker-v2-m3` (Apache 2.0) as the alternative | A cross-encoder significantly improves top-10 precision |
+| Embedding/reranker inference | ONNX Runtime GPU 1.26 (last CUDA 12 build, ADR-0016) (CUDA EP), CPU EP fallback; models exported to ONNX (fp16) at build time | No PyTorch in the package (~2.5 GB less), fast startup |
+| Database | SQLite (WAL) + FTS5 + the `sqlite-vec` extension | One file, no server, easy copying; ~50k chunks for 500 h → brute-force KNN in ~0.1 s (measured in M0) |
 | Polish stemming | `pystempel` (pure Python) | Lightweight; improves BM25 for Polish inflection |
 | PDF | `pypdfium2` (PDFium, Apache-2.0 / BSD) | Fast and accurate text extraction; license compatible with distribution (ADR-0006) |
 | Polish word frequency | `wordfreq` | Telling technical terms apart from common words |
@@ -174,7 +174,7 @@ Indexing runs in a **separate worker process** (`multiprocessing`, `spawn` start
 | Linux installer | AppImage (`appimagetool`) from the PyInstaller output | One file, works on most distributions without root; desktop integration on first start (§8) |
 | Windows installer | Inno Setup | Standard installer, Start menu shortcut, uninstaller |
 | Developer mode | `uv sync` + `uv run ard` (from source) | Day-to-day work on the dev machine |
-| CUDA | CUDA 12 runtime from the pip wheels `nvidia-cublas-cu12`, `nvidia-cudnn-cu12` (cuDNN 9), bundled in the package / venv | Independent of any CUDA Toolkit installed on the system; only a driver ≥ the minimum is required (§8.1); shared by CTranslate2 and ONNX Runtime |
+| CUDA | CUDA 12 runtime from the pip wheels `nvidia-cublas-cu12`, `nvidia-cudnn-cu12` (cuDNN 9), bundled in the package / venv | Independent of any CUDA Toolkit installed on the system; only a driver ≥ the minimum is required (§8.1); CUDA 12 keeps the widest driver range (ADR-0016); shared by CTranslate2 and ONNX Runtime |
 | Project management | `uv`, `pyproject.toml`, single package `ard` | |
 | Evaluation (dev machine only, ADR-0005) | MLflow in `docker compose` (+ Postgres), `ranx`, `jiwer`, local LLM via Ollama for test-set suggestions | Repeatable experiments with history; standard IR/ASR metrics; client data never leaves the machine. Separate `eval` dependency group, never bundled |
 
@@ -356,7 +356,7 @@ segments, info = pipeline.transcribe(
     wav_path,
     language="pl",
     task="transcribe",
-    batch_size=8,                       # tune for 6 GB VRAM
+    batch_size=2,                       # largest fp16 batch that fits 6 GB (ADR-0013)
     vad_filter=True,
     vad_parameters={"min_silence_duration_ms": 500},
     word_timestamps=True,
@@ -374,7 +374,7 @@ segments, info = pipeline.transcribe(
   - Any other GPU error, or out-of-memory at batch size 1, stops the stage and asks whether to continue on the CPU.
   - The model and device used are stored per recording.
 - **Hallucination filter:** drops segments with `no_speech_prob > 0.6` and a low `avg_logprob`, repeated n-grams, and known Whisper hallucination phrases for Polish (e.g. „Napisy wykonane przez…", „Dziękuję za uwagę." in silence).
-- **Model order in VRAM:** per §2.1, first ASR of all selected recordings (Whisper only), then embedding of all of them (embedding model only). Each model is loaded once per indexing run, and the whole GPU memory is available to the current stage, which allows a larger ASR `batch_size` (e.g. 12–16 instead of 8; the value is tuned in M0).
+- **Model order in VRAM:** per §2.1, first ASR of all selected recordings (Whisper only), then embedding of all of them (embedding model only). Each model is loaded once per indexing run, and the whole GPU memory is available to the current stage, which makes `batch_size=2` possible in float16 with beam 5; batch 4 and above run out of memory on 6 GB (measured in M0, ADR-0013).
 
 ### 6.4 Chunking
 
@@ -446,7 +446,7 @@ AVI is an old container with a few known problems that affect timestamp and seek
 
 | Problem | Effect | Solution |
 |---|---|---|
-| Typical AVI codecs: MPEG-4 ASP (Xvid/DivX), MJPEG, H.264; audio MP3 (often VBR), PCM, AC-3 | No support in the player | PyAV and the FFmpeg backend of Qt Multimedia support all of them; M0 tests a sample of the client's real files |
+| Typical AVI codecs: MPEG-4 ASP (Xvid/DivX), MJPEG, H.264; audio MP3 (often VBR), PCM, AC-3 | No support in the player | PyAV and the FFmpeg backend of Qt Multimedia support all of them; M0 tested generated files of each kind, and the client's real files are checked once a sample is available, at the latest in M9 (ADR-0017) |
 | **VBR MP3 in AVI**: inaccurate audio timestamps | Transcript timestamps drift relative to the video (growing over the recording) | Time computed from the **number of decoded samples** (not from packet headers); resampling with `av.AudioResampler` to 16 kHz while preserving continuity; control check: audio duration vs video duration (tolerance ±1 s), with a warning in the log and the recording status when exceeded |
 | **Missing / damaged index** (`idx1`, e.g. interrupted recording) | Slow or inaccurate seeking in the player, wrong file duration | Ingestion detects the missing index and flags the recording "seeking may be inaccurate"; duration is computed from decoding, not from the header. The client's files are **never modified** (no remux) |
 | Files > 2 GB (OpenDML / AVI 2.0) | Older parsers truncate the file | FFmpeg supports OpenDML; covered by tests |
@@ -477,7 +477,7 @@ query (word / phrase / sentence / description)
 - **Why hybrid:** single-word queries, proper names, abbreviations and symbols (e.g. „RODO", „Kubernetes", „art. 15") are handled poorly by embeddings alone; BM25 catches them. Descriptive queries („jak prowadzący tłumaczył różnicę między…", *how the lecturer explained the difference between…*) are better served by vectors. RRF combines both rankings without weight tuning.
 - **Inflection:** BM25 works on `text_stem`, so „umowy", „umową" and „umowie" (inflected forms of *agreement*) match each other. The query goes through the same normalization. A phrase in quotes forces an exact match (`NEAR`/phrase query in FTS5).
 - **Deduplication:** adjacent chunks of the same recording that overlap in time (overlap) are merged; the one with the higher score stays. This keeps a single passage from filling the top 10.
-- **Latency (GPU):** embedding ~20 ms, KNN ~10 ms, FTS ~5 ms, reranking 50 pairs ~150 ms, so **< 0.5 s**. On CPU ~1–2 s.
+- **Latency (GPU):** embedding ~10 ms, KNN ~0.1 s, FTS ~5 ms, reranking 50 pairs ~0.6 s, so **~1 s**. **On CPU** the same 50 candidates are reranked, which takes **~15–25 s** per query; the GUI shows the progress of the query (ADR-0014).
 
 ### 7.2 Result format
 
@@ -547,8 +547,8 @@ The mockup shows the GUI as the user sees it (in Polish):
 | | Audio Retrieval Desktop |
 |---|---|
 | Contents | Python runtime, PySide6, PyAV, CTranslate2, ONNX Runtime GPU, CUDA 12 / cuDNN 9 libraries |
-| Models (offline pack) | Whisper large-v3 (CT2 fp16, ~3.1 GB), Whisper large-v3-turbo (CPU fallback, ~1.6 GB), embedding ONNX (~0.9 GB), reranker ONNX (~0.9 GB) |
-| Installer size (without models) | ~1.5 GB (Windows `.exe`), ~1.5 GB (Linux `.AppImage`) |
+| Models (offline pack) | Whisper large-v3 (CT2 fp16, ~3.1 GB), Whisper large-v3-turbo (CPU fallback, ~1.6 GB), embedding ONNX (~0.85 GB), reranker ONNX (~0.85 GB; Gemma terms and NOTICE included, ADR-0015) |
+| Installer size (without models) | ~1.5 GB (Windows `.exe`), ~1.5 GB (Linux `.AppImage`); ~3.4 GB once installed (M0) |
 
 Both platforms are built from the same code and the same `ard.spec`. Only the last packaging step differs:
 
@@ -571,22 +571,22 @@ Both platforms are built from the same code and the same `ard.spec`. Only the la
   - Packs are built on the dev machine by `tools/build_model_pack.py`, which downloads the models (the only place in the project with network access), exports them to ONNX/CT2, quantizes and packs them. The pack is **identical for Linux and Windows** (ONNX/CT2 models are platform-independent).
   - At runtime the app sets `HF_HUB_OFFLINE=1` and loads models only from local paths, so **no network connection is ever made**.
   - Updating a model means a new pack with a new version. Changing the embedding model requires re-embedding the database (§12), which the app announces when the pack is imported.
-- **Requirements:** Linux x64 (glibc ≥ 2.31) or Windows 10/11 x64; an NVIDIA driver meeting the minimum from §8.1. Without a GPU the app runs on CPU (slower). Free space: ~9 GB (app + models) plus the database.
+- **Requirements:** Linux x64 (glibc ≥ 2.31) or Windows 10/11 x64; an NVIDIA driver meeting the minimum from §8.1. Without a GPU the app runs on CPU (slower). Free space: ~12 GB (app ~3.4 GB + models ~6.5 GB + temporary space) plus the database. Nothing else has to be installed: the M0 smoke package ran on a clean Windows 11 without any extra runtime.
 
 ### 8.1 NVIDIA driver compatibility
 
-The drivers on the two laptops differ, and we have no control over the client's machine. Therefore:
+The drivers on the two laptops differ, the client's driver version is not known, and we have no control over the client's machine. Therefore (ADR-0016):
 - **The CUDA runtime ships with the app** (CUDA 12.x, cuDNN 9 from pip wheels) instead of being taken from the system. Only the driver is required from the system. Thanks to *CUDA minor version compatibility*, any driver of the 12 line supports a 12.x runtime.
-- **Minimum driver:** ≥ 525.60 (Linux) / ≥ 528.33 (Windows). The CUDA runtime version is pinned so that it fits both laptops. First we record the actual driver versions (`nvidia-smi`) on both machines and pick CUDA ≤ the oldest of them.
+- **Minimum driver:** ≥ 525.60 (Linux) / ≥ 528.33 (Windows). The app ships CUDA 12, which supports every driver from that minimum upwards, without a pin to a particular machine. ONNX Runtime stays on its last CUDA 12 build (1.26); moving to CUDA 13 would raise the minimum driver to ≥ 580 and needs a new decision.
 - **Diagnostics at startup** (`pynvml`): driver version, GPU model, free VRAM. If the driver is too old, there is no GPU, or CUDA initialization fails, the app **switches to CPU automatically** with a visible message („Tryb CPU: zaktualizuj sterownik NVIDIA do ≥ …”, *CPU mode: update the NVIDIA driver to ≥ …*) instead of crashing.
-- Search on the client also works on CPU (~1–2 s per query), so a driver problem on the client's side does not block use.
+- Search on the client also works on CPU, with the same results but ~15–25 s per query because of the reranker (ADR-0014), so a driver problem on the client's side does not block use; the CPU-mode message recommends updating the driver.
 - In the „Pomoc → Diagnostyka” (*Help → Diagnostics*) menu, an environment report (OS, driver, CUDA, ONNX Runtime providers, model versions) can be copied and sent to the developer.
 
 ### 8.2 Model consistency across systems
 
 Document embeddings are computed on Linux and query embeddings on Windows, so both sides must use **the same model file**:
 - An identical ONNX file (same revision and SHA-256, stored in `meta.embedding_model_revision`) and the same ONNX Runtime version on both platforms (`uv.lock` lockfile).
-- Small numerical differences between fp16 GPU and fp32 CPU (~1e-3 in cosine) do not change the ranking in practice. A regression test in `tools/eval` compares the top-10 results between Linux and Windows on the same query set.
+- Small numerical differences between fp16 GPU and fp32 CPU do not change the ranking in practice (M0: embedding cosine ≥ 0.99999, reranker scores within 0.003 with the same order). A regression test in `tools/eval` compares the top-10 results between Linux and Windows on the same query set.
 
 ### 8.3 Build and tests
 
@@ -597,7 +597,7 @@ Document embeddings are computed on Linux and query embeddings on Windows, so bo
   - testing the **CPU fallback path**. The VM usually has no GPU, which is exactly the "client without a working driver" scenario;
   - the recordings folder shared from the host (virtiofs / Samba share) as `root-folder`, which additionally tests path portability (§4.2).
 - **GPU test on Windows:** passing the RTX 3060 through to a VM on a laptop is not practical (the card is shared with the display / Optimus), so the Windows CUDA path is tested before release on the client's physical laptop. It is a short checklist: diagnostics, query time, playback.
-- All dependencies (including model licenses: Whisper MIT, mmlw/polish-reranker Apache 2.0, bge MIT, Qt LGPL, FFmpeg in PyAV LGPL) allow redistribution.
+- All dependencies allow redistribution: Whisper MIT, mmlw Apache 2.0, bge MIT / Apache 2.0, Qt LGPL, FFmpeg in PyAV LGPL. `polish-reranker-roberta-v3` is under the **Gemma Terms of Use** (a model distilled from Gemma): the model pack ships the terms, a NOTICE file and a note that the files were converted, and the client licence includes the Gemma use restrictions (ADR-0015).
 
 ### 8.4 Code portability rules (so that the Windows port is a verification, not a rewrite)
 
@@ -725,20 +725,20 @@ Decisions about models and parameters (embedding, reranker, chunk size, overlap,
 | Whisper hallucinations in silence / loops in long recordings | Junk chunks, false hits | VAD, `condition_on_previous_text=False`, no_speech/logprob/repetition filter, list of known hallucinations |
 | Polish inflection in BM25 | Lower recall for lexical queries | `pystempel` stemming; hybrid with dense; evaluation; if needed, switch to a lemmatizer (Morfeusz 2) |
 | Packaging CUDA/cuDNN with PyInstaller | GPU startup failure | Bundled libraries from the pip `nvidia-*` wheels (`.so` in the AppImage, `.dll` on Windows), test on a clean system (VM + physical laptop), automatic CPU fallback with a message |
-| The Windows port pushes problems to the end of the project | Delayed delivery to the client | Portability rules from the start (§8.4), Windows CI from M1, an early smoke test of the Windows package in M0 (only "do CUDA and the AVI player work") |
+| The Windows port pushes problems to the end of the project | Delayed delivery to the client | Portability rules from the start (§8.4), Windows CI from M1, an early smoke test of the Windows package in M0 (done: starts on a clean Windows 11, CPU fallback, AVI playback, no extra runtime needed) |
 | AppImage: missing `libfuse2` on newer distributions / glibc differences | The app does not start on Linux | Build on the oldest supported distribution, `--appimage-extract-and-run` fallback, note in the documentation |
-| Different / older NVIDIA drivers (on the client side, outside our control) | No GPU acceleration or a startup error | Bundled CUDA runtime, pinned to the oldest driver, `pynvml` diagnostics, CPU fallback (§8.1) |
+| Different / older NVIDIA drivers (on the client side, outside our control) | No GPU acceleration or a startup error | Bundled CUDA 12 runtime for the widest driver range (ADR-0016), `pynvml` diagnostics, CPU fallback with the same results (§8.1, ADR-0014) |
 | Linux ↔ Windows path differences (case, Unicode, forbidden characters) | Results that cannot be played on the client | NFC normalization, name validation during the scan, case-insensitive matching (§4.2) |
 | No GPU in the Windows VM used for testing | The Windows CUDA path is tested only on the client's machine | The VM covers the build, installation and CPU mode; diagnostics and CPU fallback limit the impact; a mandatory GPU checklist on the client's laptop before release (§8.3) |
-| 6 GB VRAM, partly used by other programs | OOM during batched ASR | Exclusive modes (§2.1): VRAM always holds the models of one stage only; VRAM pre-check with a user prompt; batch size halved on OOM (§6.3, ADR-0004) |
-| A library does not release VRAM after a model is deleted | Less memory for the next stage, OOM | Ingestion models in a separate process whose termination guarantees VRAM release (§2.2); for retrieval models, verification via `pynvml` and a repeated-switching test in M0/M6 |
+| 6 GB VRAM, partly used by other programs | OOM during batched ASR | Exclusive modes (§2.1): VRAM always holds the models of one stage only; fp16 batch size 2 measured to fit (ADR-0013); VRAM pre-check with a user prompt; batch size halved on OOM (§6.3, ADR-0004) |
+| A library does not release VRAM after a model is deleted | Less memory for the next stage, OOM | Ingestion models in a separate process whose termination guarantees VRAM release (§2.2); for retrieval models, verification via `pynvml` and a repeated-switching test in M6. M0 showed that after unloading the ONNX sessions ~130 MB stay allocated (the CUDA context of the process) without growing over repeated cycles, so the check allows that margin |
 | Interruption during a non-interruptible native call (model loading, a long batch) | Delayed or impossible interruption | Two-step interruption: flag + `terminate()`/`kill()` after 5 s; atomic SQLite transactions; temporary file cleanup (§2.2). Test in M6: interruption at every stage and at random moments ("chaos" test) with a database consistency check |
 | Database mismatch after copying (different model / schema) | Wrong results | `meta` validation on open and import, schema migrations |
 | One machine's work overwritten by the other's database | Loss of indexing results | Default „Scal” mode at recording level, automatic backup before every import, summary before committing |
 | Different app versions on the two computers | Incompatible schema | `schema_version` and forward migrations; importing a database with a newer schema is blocked with a request to update |
 | A different `root-folder` on the client's machine | Results that cannot be played | Relative paths; validation at startup (checking that a sample of files exists) and a message asking to set the root folder |
 | Codec not supported by QMediaPlayer | No playback | Qt 6.5+ FFmpeg backend; "open externally" fallback |
-| AVI specifics (VBR MP3, missing index, sparse keyframes) | Timestamp drift, inaccurate seeking | Time from sample count, audio/video duration check, `seek_warning` flag, pre-roll; tests on the client's real files (§6.7) |
+| AVI specifics (VBR MP3, missing index, sparse keyframes) | Timestamp drift, inaccurate seeking | Time from sample count, audio/video duration check, `seek_warning` flag, pre-roll; tested on generated AVI files of each kind in M0, the client's real files once a sample is available (§6.7, ADR-0017) |
 | Client data or identifying information committed to the repository or exposed in CI | Breach of the client's confidentiality; cannot be fully undone once pushed | Client data kept outside git (R15, §8.6); synthetic/open test data; `.gitignore` for media, databases and eval data; pre-commit checklist of the `security` skill; history rewrite and secret rotation if it happens |
 | A crafted imported database, PDF, archive or query | Code execution, path traversal, SQL/FTS5 injection or a crash | Parameterized SQL and escaped FTS5 queries, `trusted_schema` off and validation on import, path containment checks, no unsafe deserialization, parsing in the worker process (R16, §8.6) |
 | Updating the embedding model | Reindex required | Segments stay in the database, re-embedding without re-transcription (minutes instead of hours) |
@@ -748,17 +748,17 @@ Decisions about models and parameters (embedding, reranker, chunk size, overlap,
 | # | Scope | Outcome |
 |---|---|---|
 | **Phase 1: Linux** | | |
-| M0 | Technical spike on Linux: PyAV + faster-whisper GPU + ONNX embedding + sqlite-vec + QMediaPlayer; tests on a **sample of the client's real AVI files** (codecs, timestamp sync, seeking); recording the driver versions of both laptops and pinning the CUDA version. Plus a short smoke test of the PyInstaller package in the Windows VM (start, CUDA/CPU, AVI playback) to rule out blockers early | Confirmation that the stack works on the RTX 3060 and that there are no blockers for Windows |
+| M0 | Technical spike on Linux: PyAV + faster-whisper GPU + ONNX embedding + sqlite-vec + QMediaPlayer; tests on **generated AVI files** of the typical kinds (codecs, timestamp sync, seeking; the client's real files are deferred, ADR-0017); measuring VRAM and speed to fix the default parameters (ADR-0013); choosing the CUDA runtime (ADR-0016). Plus a short smoke test of the PyInstaller package in the Windows VM (start, CUDA/CPU, AVI playback) to rule out blockers early | Confirmation that the stack works on the RTX 3060 and that there are no blockers for Windows |
 | M1 | `ard.core`: DB schema, configuration, paths, models, `platform` layer; CI `pytest` on Linux + Windows (CPU) | Library with tests on both systems |
 | M2 | Ingestion CLI (`ard ingest`): scan → audio → ASR → chunking → embedding → DB | Indexed test set |
 | M3 | Retrieval CLI (`ard search`) + evaluation (§10), choice of models and parameters | Quality report, frozen parameters |
-| M4 | PDF glossary and hotwords; measuring the effect (Term Error Rate) | Decision on the default settings |
+| M4 | PDF glossary and hotwords; measuring the effect (Term Error Rate); comparing Whisper `int8_float16` (batch 8) with float16 (ADR-0013) | Decision on the default settings |
 | M5 | Main window (shared bar, tabs) + „Wyszukiwanie” tab (results, filter, player, transcript) | Working search in the GUI |
 | M6 | „Indeksowanie” tab (tree, queue, progress, glossary editing), mode manager (retrieval ↔ ingestion switching, VRAM release verification) + database export/import (replace/merge) | Complete application, A↔B migration test |
 | M7 | Offline model pack, first-run wizard, AppImage + desktop integration, test on a clean Linux | **Version 1.0-linux** (complete, used on the dev machine) |
 | **Phase 2: Windows** | | |
 | M8 | Windows build in GitHub Actions (PyInstaller + Inno Setup, ADR-0009), Windows-specific fixes (paths, file locks, CUDA DLLs, codecs), Inno Setup installer, tests on a clean Windows (VM snapshots) | `.exe` installer passing the tests in the VM (CPU mode) |
-| M9 | Tests on the client's laptop: GPU/driver, importing the database from Linux, comparing Linux vs Windows results (§8.2), performance, AVI playback | **Version 1.0** on both systems |
+| M9 | Tests on the client's laptop: GPU/driver, importing the database from Linux, comparing Linux vs Windows results (§8.2), performance, AVI playback; checks on the client's real recordings if not done earlier (ADR-0017) | **Version 1.0** on both systems |
 
 ## 14. Possible extensions (v2+)
 

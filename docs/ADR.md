@@ -24,6 +24,11 @@ Rules:
 | [ADR-0010](#adr-0010-dev-is-always-releasable-hotfixes-go-through-dev) | `dev` is always releasable; hotfixes go through `dev` | Accepted | 2026-11-28 |
 | [ADR-0011](#adr-0011-client-data-confidentiality-and-secure-development) | Client data confidentiality and secure development | Accepted | 2026-12-01 |
 | [ADR-0012](#adr-0012-tests-cover-meaningful-logic-and-invariants-not-every-change) | Tests cover meaningful logic and invariants, not every change | Accepted | 2026-12-01 |
+| [ADR-0013](#adr-0013-whisper-large-v3-default-fp16-with-batch-size-2-on-6-gb) | Whisper large-v3 default: fp16 with batch size 2 on 6 GB | Accepted | 2026-12-02 |
+| [ADR-0014](#adr-0014-cpu-mode-reranks-the-same-50-candidates-as-the-gpu) | CPU mode reranks the same 50 candidates as the GPU | Accepted | 2026-12-02 |
+| [ADR-0015](#adr-0015-polish-reranker-roberta-v3-is-shipped-under-the-gemma-terms) | polish-reranker-roberta-v3 is shipped under the Gemma terms | Accepted | 2026-12-02 |
+| [ADR-0016](#adr-0016-cuda-12-runtime-for-the-widest-driver-range-without-a-per-machine-pin) | CUDA 12 runtime for the widest driver range, without a per-machine pin | Accepted | 2026-12-02 |
+| [ADR-0017](#adr-0017-checks-on-the-clients-real-recordings-deferred-from-m0) | Checks on the client's real recordings deferred from M0 | Accepted | 2026-12-02 |
 
 ---
 
@@ -315,4 +320,102 @@ Tests are written for the meaningful parts of the project: pure logic, the datab
 - The `tdd` skill gains a "what to test" section; `CLAUDE.md`, the `test-writer` agent and `docs/WORKFLOW.md` follow it.
 - The CI coverage threshold applies only to the logic modules, not to whole packages (LLD §10.6).
 - The invariant tests listed in LLD §10 remain mandatory; `invariant-reviewer` still reports missing ones.
+
+## ADR-0013: Whisper large-v3 default: fp16 with batch size 2 on 6 GB
+
+Status: Accepted · Date: 2026-12-02 · Supersedes: —
+Affects: HLD §2.1, §3, §6.3, §12; LLD §5.2; milestone M4
+
+### Context
+HLD §6.3 planned `large-v3` in float16 with `batch_size=8` and expected 12–16 to fit once the GPU holds only Whisper. M0 measured on the RTX 3060 Laptop (6 GB, ~0.8 GB already used by the desktop) with the HLD parameters (beam 5, word timestamps, VAD): float16 runs out of memory at batch 4 and above; batch 2 fits (peak ~4.6 GB) at 16× real time. `int8_float16` (8-bit weights, fp16 compute) fits batch 8 (~5.0 GB) at 24.5× real time, but its effect on Polish lecture transcripts is not measured.
+
+### Decision
+The default ASR configuration is `large-v3` in float16 with `batch_size=2`. `int8_float16` with `batch_size=8` is evaluated in M4 (WER and Term Error Rate against float16) and becomes the default only if the quality holds. The OOM handling of ADR-0004 (halving the batch size) is unchanged.
+
+### Alternatives considered
+- `int8_float16` with batch 8 now: about 50 % faster, but adopting it before the quality is measured would trade transcript quality for speed blindly.
+- float16 with batch 2 and no int8 evaluation: leaves a likely speed-up unexplored.
+
+### Consequences
+- Indexing 500 h takes about 31 h of GPU time instead of the ~20 h possible with int8.
+- `vram_mb` of the ASR model in the pack manifest is ~4600 (LLD §5.2).
+- M4 gains the int8 comparison.
+
+## ADR-0014: CPU mode reranks the same 50 candidates as the GPU
+
+Status: Accepted · Date: 2026-12-02 · Supersedes: —
+Affects: HLD §7.1, §8.1, §12
+
+### Context
+HLD §8.1 expected search on the CPU (no working NVIDIA driver) to take ~1–2 s per query. M0 measured the reranker (`polish-reranker-roberta-v3`) on the CPU at ~15–25 s for 50 candidates (fp32) and ~7 s for 20 candidates with int8 weights; on the GPU 50 candidates take ~0.6 s. Embedding a query on the CPU takes ~40 ms, so the reranker dominates.
+
+### Decision
+In CPU mode search reranks the same 50 fused candidates as on the GPU, so results are identical on both devices. The GUI shows a visible progress state while reranking runs on the CPU, so a query of 15–25 s does not look like a hang.
+
+### Alternatives considered
+- No reranking on the CPU by default (opt-in): sub-second answers, but different and less precise results than on the GPU.
+- Reranking fewer candidates (10–20) with an int8 model on the CPU: a few seconds per query, but results that differ from the GPU path.
+
+### Consequences
+- A client without a working driver gets the same result quality, at ~15–25 s per query.
+- Search on the CPU must stay responsive and interruptible in the GUI (a new query cancels the running one).
+- The CPU path is the main reason to keep the client's NVIDIA driver working; the diagnostics message (§8.1) says so.
+
+## ADR-0015: polish-reranker-roberta-v3 is shipped under the Gemma terms
+
+Status: Accepted · Date: 2026-12-02 · Supersedes: —
+Affects: HLD §3, §8, §8.3
+
+### Context
+HLD §8.3 listed `polish-reranker-roberta-v3` as Apache 2.0. Its model card states the Gemma licence: the model was distilled from a Gemma-2-based reranker, and the Gemma Terms of Use count distilled models as "Model Derivatives". The terms allow use, modification and redistribution, but require the redistributor to pass on the use restrictions (Prohibited Use Policy) as an enforceable provision, provide a copy of the terms, ship a NOTICE file and mark modified files. The alternative `BAAI/bge-reranker-v2-m3` is Apache 2.0 but larger and slower, which matters for CPU reranking (ADR-0014).
+
+### Decision
+`sdadas/polish-reranker-roberta-v3` stays the main reranker and is distributed under the Gemma Terms of Use. The model pack contains a copy of the Gemma terms, a NOTICE file with the required sentence ("Gemma is provided under and subject to the Gemma Terms of Use found at gemma.ai/resources/terms") and a note that the files were modified (converted to ONNX and fp16). The licence under which the client receives the application includes the Gemma use restrictions.
+
+### Alternatives considered
+- `BAAI/bge-reranker-v2-m3` (Apache 2.0): no extra obligations, but larger, slower on the CPU and likely weaker on Polish.
+- Deciding in M3 by evaluation: postpones a licence question that does not depend on the evaluation.
+
+### Consequences
+- `tools/build_model_pack.py` adds the Gemma terms, NOTICE and modification note to the pack (M7).
+- The client licence text gains the Gemma use restrictions (M7, before the first delivery).
+- Google may update the Prohibited Use Policy; the copy shipped with each pack version is the one in force for it.
+
+## ADR-0016: CUDA 12 runtime for the widest driver range, without a per-machine pin
+
+Status: Accepted · Date: 2026-12-02 · Supersedes: —
+Affects: HLD §3, §8.1, §12, §13 (M0)
+
+### Context
+HLD §8.1 planned to record the NVIDIA driver versions of both laptops and pin the CUDA runtime to the oldest. The client's driver version cannot be obtained, and the app should work on as many drivers as possible. M0 found that CTranslate2 4.x uses CUDA 12, and that `onnxruntime-gpu` on PyPI is built for CUDA 12 up to 1.26 and for CUDA 13 from 1.27 (CUDA 13 needs driver ≥ 580).
+
+### Decision
+The app ships the CUDA 12 runtime and cuDNN 9 from the `nvidia-*-cu12` wheels, which work with any driver from 525.60 (Linux) / 528.33 (Windows) upwards, including current ones. ONNX Runtime GPU stays on the last CUDA 12 build (1.26.x) until CTranslate2 and ONNX Runtime both support a newer runtime and the minimum driver is reconsidered. No machine-specific pin is made; older drivers get the automatic CPU fallback.
+
+### Alternatives considered
+- CUDA 13 with the newest ONNX Runtime: excludes every driver below 580.
+- Pinning to the client's driver: the version is not available.
+
+### Consequences
+- ONNX Runtime upgrades are blocked at 1.26 until a decision moves to CUDA 13.
+- The "record the driver versions" step is removed from M0.
+- The CUDA path on the client's machine is verified only by the GPU checklist on the client's laptop (M9); the CPU fallback covers failures.
+
+## ADR-0017: Checks on the client's real recordings deferred from M0
+
+Status: Accepted · Date: 2026-12-02 · Supersedes: —
+Affects: HLD §6.7, §12, §13 (M0, M9)
+
+### Context
+M0 planned to test AVI decoding, timing and seeking on a sample of the client's real files. No real data is used at this stage. M0 covered the same checks on generated AVI files (MPEG-4 + MP3 VBR/CBR, MJPEG + PCM, H.264 + AC-3, a file without `idx1`) and open Polish speech.
+
+### Decision
+M0 is closed on synthetic and open-licensed data. The checks on real recordings (codecs, duration from decoded samples vs the header, seeking in the player, especially files without an index) move to the time a client sample is available on the dev machine, at the latest M9. They run as `media` tests (`ARD_TEST_MEDIA`) and report neutral IDs only (ADR-0011).
+
+### Alternatives considered
+- Keeping M0 open until a sample is available: blocks M1 without a technical reason.
+
+### Consequences
+- Codec or timing problems specific to the client's files may show up late; the generated files cover the known AVI variants.
+- M9 gains the real-recording checks.
 
