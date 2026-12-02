@@ -144,7 +144,7 @@ layers = ["ard.ui", "ard.ingest | ard.retrieval", "ard.core"]
 name = "ard never imports evaluation tooling or heavy dev-only libraries"
 type = "forbidden"
 source_modules = ["ard"]
-forbidden_modules = ["tools", "mlflow", "ranx", "jiwer", "torch", "transformers"]
+forbidden_modules = ["tools", "mlflow", "ranx", "jiwer", "ollama", "torch", "transformers"]
 
 # --- Releases (LLD §10.7, ADR-0009) ------------------------------------------
 

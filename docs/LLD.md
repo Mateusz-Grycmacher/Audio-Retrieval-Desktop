@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Version | 0.1 (skeleton) |
-| Date | 2026-11-28 |
+| Date | 2026-12-02 |
 | Related | [`HLD.md`](HLD.md): requirements and architecture decisions (referenced as "HLD §x") |
 
 This document describes the **implementation**: modules, classes, interfaces, data flows, formats and contracts between components. It must reflect the **current state of the code**. Every code change that changes anything described here requires an update of this file in the same commit.
@@ -87,7 +87,7 @@ AsrModel = Literal["large-v3", "large-v3-turbo"]
 @dataclass(frozen=True)
 class AsrConfig:
     model: AsrModel = "large-v3"
-    batch_size: int = 2                 # 1..32; largest fp16 batch on 6 GB (ADR-0013)
+    batch_size: int = 2                 # 1..32; fits 6 GB in fp16; 4 does not (ADR-0013)
     beam_size: int = 5                  # 1..10
 
 @dataclass(frozen=True)
@@ -141,14 +141,14 @@ device = "auto"
 top_n = 10
 
 [asr]
-batch_size = 12
+batch_size = 1
 
 [ui]
 selected_sessions = ["Session_2026-01-15"]
 ```
 
 - Paths are written with `/` (`Path.as_posix()`) and read back with `Path(...)`, so a file edited on Windows stays readable. Relative paths in the file are resolved against `config_dir()`.
-- Reading uses `tomllib` (standard library); writing uses `tomli-w`.
+- Reading uses `tomllib` (standard library); writing uses `tomli-w` (to be added to the dependencies in M1).
 
 ### 2.4 Loading, validation and saving
 
@@ -188,7 +188,7 @@ class ConfigStore:
 | `root_folder` points to a missing directory | Loaded as is. Checking existence is the job of the UI and `paths` (HLD §7.4), not of the configuration |
 
 - The GUI maps issues to Polish messages through `ard.ui.strings` (by `kind`) and shows them once after startup. The log always gets the English `detail`.
-- `ConfigStore.update(**changes)` takes top-level fields. Nested sections are passed as whole objects: `store.update(asr=replace(store.config.asr, batch_size=12))`. An invalid value raises `ValueError` and nothing is saved.
+- `ConfigStore.update(**changes)` takes top-level fields. Nested sections are passed as whole objects: `store.update(asr=replace(store.config.asr, batch_size=1))`. An invalid value raises `ValueError` and nothing is saved.
 - **Atomic save:** write to `config.toml.tmp` in the same directory, `flush` + `os.fsync`, then `platform.atomic_replace` (§3.4). Never leaves a half-written file, also on Windows.
 - Validation lives in one function `validate(raw: dict) -> tuple[Config, list[ConfigIssue]]`, used by both loading and `update`, so the rules cannot drift apart.
 - Format migrations: `version` exists from the start. When the format changes, `load_config` upgrades older files in memory, and the next save writes the new version.
@@ -318,7 +318,7 @@ class CudaLibsReport:
 
 | Method | Linux (`linux.py`) | Windows (`windows.py`) |
 |---|---|---|
-| `prepare_cuda_libs` | Preloads `libcublas`, `libcublasLt` and `libcudnn*` from the bundled `nvidia-*` wheel directories with `ctypes.CDLL(..., RTLD_GLOBAL)`, in dependency order | `os.add_dll_directory()` for each bundled `nvidia/*/bin` directory |
+| `prepare_cuda_libs` | Preloads the libraries of the bundled `nvidia-*-cu12` wheels with `ctypes.CDLL(..., RTLD_GLOBAL)`, in the order used in M0: `cuda_runtime`, `cublas`, `cufft`, `curand`, `cuda_nvrtc`, `cudnn` | `os.add_dll_directory()` for each bundled `nvidia/*/bin` directory |
 | `atomic_replace` | `os.replace` | `os.replace`, retried up to 10× every 100 ms on `PermissionError` (antivirus or the search indexer holding the file) |
 | `lock_file` | Exclusive `fcntl.flock(LOCK_EX \| LOCK_NB)` on the lock file; released on close or process exit | `msvcrt.locking(LK_NBLCK)` on the first byte of the lock file; released on close or process exit |
 | `install_desktop_entry` | Writes `~/.local/share/applications/ard.desktop` (with `MimeType=x-scheme-handler/ard;`) and the icon into `~/.local/share/icons/hicolor/256x256/apps/ard.png`. `executable` = the AppImage path from the `APPIMAGE` environment variable | No-op: the Inno Setup installer creates the shortcuts |
@@ -348,7 +348,7 @@ def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]: ...  
 - Every connection:
   - `isolation_level=None` (transactions only through `transaction()`);
   - `PRAGMA journal_mode=WAL`, `synchronous=NORMAL`, `foreign_keys=ON`, `busy_timeout=5000`;
-  - `sqlite_vec.load(conn)` between `enable_load_extension(True)` and `enable_load_extension(False)` (checked on Linux in M0; Windows is checked by the M0 smoke package).
+  - `sqlite_vec.load(conn)` between `enable_load_extension(True)` and `enable_load_extension(False)` (checked in M0 on Linux and in the Windows VM).
 - One connection per thread and per process. Connections are never shared across processes: the worker opens its own.
 - `read_only=True` opens with the URI `file:…?mode=ro`. It is used to validate and plan imports from `.ardb` files, which are never modified.
 - On open, `open_db` checks `meta` (§4.7):
@@ -744,7 +744,7 @@ def search(query: str, top_n: int, sessions: set[int] | None) -> list[SearchResu
 
 Steps, in order: `normalize` → `bm25_candidates` and `dense_candidates` in parallel (50 each) → `rrf(k=60)` → `rerank` → `dedupe_overlapping` → `locate_segment` (3 s pre-roll).
 
-- TODO: the `SearchResult` structure, quoted phrase handling (FTS5 syntax), highlighting, time budgets.
+- TODO: the `SearchResult` structure, quoted phrase handling (FTS5 syntax), highlighting, time budgets; progress reporting and cancellation of a running query (CPU reranking takes ~15–25 s; a new query cancels the running one, ADR-0014).
 
 ## 8. GUI (`ard.ui`) `[design]`
 
@@ -847,7 +847,9 @@ The report, shown in „Pomoc → Diagnostyka” and attached to crash files, co
 
 The „Pełna weryfikacja modeli” (*Full model verification*) button runs `registry.check(full=True)` in the background and appends the result.
 
-## 10. Tests `[design]`
+## 10. Tests `[in progress]`
+
+Exists (M0): the directory layout, the pytest configuration (§10.1) and the `ard_home` fixture. Missing: all tests, the other fixtures (§10.2), the fakes (§10.3), the media manifest (§10.5) and the CI and release workflows (§10.6, §10.7).
 
 Tests cover the meaningful parts of the project (ADR-0012): pure logic, the DB layer, the cross-cutting invariants, GUI state mapping, security-relevant input handling and bug fixes. Those parts follow **TDD**: test first, then implementation. Scaffolding, thin library wrappers, widget layout, spikes, packaging and `tools/` have no tests. The process is described by the skill `.claude/skills/tdd/SKILL.md`.
 
@@ -861,9 +863,10 @@ Tests cover the meaningful parts of the project (ADR-0012): pure logic, the DB l
   - `slow`: e.g. the interruption "chaos" test;
   - `models`: requires the model pack;
   - `gpu`: requires CUDA;
+  - `media`: requires real recordings (`ARD_TEST_MEDIA`);
   - `windows_only` / `linux_only`.
 
-  The default run excludes `slow`, `models` and `gpu`.
+  The default run excludes `slow`, `models`, `gpu` and `media`.
 - **Fakes** (`tests/fakes.py`):
   - `FakeASR`;
   - `FakeEmbedder`: deterministic vectors from tokens;
@@ -893,6 +896,7 @@ These are development-only dependencies, never bundled in the installer:
 
 ```toml
 [tool.pytest.ini_options]
+testpaths = ["tests"]
 addopts = "--disable-socket --allow-unix-socket -m 'not slow and not models and not gpu and not media' --strict-markers"
 timeout = 60
 markers = [
@@ -1008,7 +1012,19 @@ changelog_file = "docs/CHANGELOG.md"
 parse_squash_commits = false
 ```
 
-## 11. Build and packaging `[design]`
+## 11. Build and packaging `[in progress]`
+
+Exists: the project, dependencies and tool configuration (§11.0). Missing: `ard/compat.py` and „Co nowego” (§11.1), packaging (§11.2).
+
+### 11.0 Project and dependencies
+
+- `pyproject.toml` (hatchling, `src/` layout), Python `>=3.12,<3.13` (`.python-version`), lock file `uv.lock`. Entry point `ard = "ard.__main__:main"`.
+- `ard.__main__.main()` calls `multiprocessing.freeze_support()`, forces the `spawn` start method and sets `HF_HUB_OFFLINE=1` before dispatching the command (`gui` by default; `ingest`, `search`, `export`, `import`).
+- The CUDA 12 runtime comes from the `nvidia-*-cu12` wheels (`cuda-runtime`, `cublas`, `cudnn` 9, `cufft`, `curand`). `onnxruntime-gpu` is pinned to `>=1.26,<1.27`, the last PyPI build for CUDA 12 (1.27+ require CUDA 13; ADR-0016). The libraries must be loaded before a CUDA session is created (§3.4; in M0 only `spikes/m0/_common.py` does this).
+- `faster-whisper` depends on the CPU-only `onnxruntime`, which installs the same import package as `onnxruntime-gpu` and would overwrite it. It is removed with a uv override (`override-dependencies = ["onnxruntime; sys_platform == 'never'"]`); `onnxruntime-gpu` provides both the CUDA and the CPU execution providers.
+- `[tool.uv] required-environments` lists Linux x86_64 and Windows AMD64, so the lock file only contains versions with wheels for both platforms. `nvidia-cublas-cu12` is held below 12.9.3 (12.9.3.x has no Windows wheel), so both platforms use the same CUDA libraries (HLD §8.2).
+- Dependency groups (never bundled): `dev` (tests, `ruff`, `mypy`, `import-linter`; installed by default), `eval` (§12), `spike` (CPU `torch` from the PyTorch CPU index, `transformers`, `onnx`, `pyinstaller`; ONNX export uses `torch.onnx.export` directly; used by `spikes/` and the model pack builder).
+- Tool configuration in `pyproject.toml`: pytest (§10.1), `ruff` (Markdown excluded), `mypy --strict` on `ard`, `import-linter` (§1, §12), python-semantic-release (§10.7).
 
 ### 11.1 Versions and compatibility (ADR-0008)
 
@@ -1021,24 +1037,15 @@ parse_squash_commits = false
   - A first install (no `last_seen_version`) shows nothing.
 - **Inno Setup:** a fixed `AppId` (a GUID, never changed), `UsePreviousAppDir=yes`, and `CloseApplications=yes` so a running instance is closed before files are replaced. User data directories are never touched by the installer or the uninstaller.
 
-### 11.0 Project and dependencies
-
-- `pyproject.toml` (hatchling, `src/` layout), Python `>=3.12,<3.13` (`.python-version`), lock file `uv.lock`. Entry point `ard = "ard.__main__:main"`.
-- `ard.__main__.main()` calls `multiprocessing.freeze_support()`, forces the `spawn` start method and sets `HF_HUB_OFFLINE=1` before dispatching the command (`gui` by default; `ingest`, `search`, `export`, `import`).
-- Runtime dependencies follow HLD §3. The CUDA 12 runtime comes from the `nvidia-*-cu12` wheels (cuDNN 9). `onnxruntime-gpu` is pinned to `>=1.26,<1.27`, the last PyPI build for CUDA 12 (1.27+ require CUDA 13). The libraries from the wheels must be loaded before a CUDA session is created (on Linux with `ctypes.CDLL(..., RTLD_GLOBAL)`; to be moved into `ard.core.platform`).
-- `faster-whisper` depends on the CPU-only `onnxruntime`, which installs the same import package as `onnxruntime-gpu` and would overwrite it. It is removed with a uv override (`override-dependencies = ["onnxruntime; sys_platform == 'never'"]`); `onnxruntime-gpu` provides both the CUDA and the CPU execution providers.
-- `[tool.uv] required-environments` lists Linux x86_64 and Windows AMD64, so the lock file only contains versions with wheels for both platforms. `nvidia-cublas-cu12` is held below 12.9.3 (12.9.3.x has no Windows wheel), so both platforms use the same CUDA libraries (HLD §8.2).
-- Dependency groups (never bundled): `dev` (tests, `ruff`, `mypy`, `import-linter`; installed by default), `eval` (§12), `spike` (CPU `torch` from the PyTorch CPU index, `transformers`, `onnx`, `pyinstaller`; ONNX export uses `torch.onnx.export` directly; used by `spikes/` and the model pack builder).
-- Tool configuration in `pyproject.toml`: pytest (§10.1), `ruff` (Markdown excluded), `mypy --strict` on `ard`, `import-linter` (§1, §12), python-semantic-release (§10.7).
-
 ### 11.2 Packaging
 
-- TODO: `ard.spec` (hidden imports, bundled CUDA libraries, `sqlite-vec`), AppImage, Inno Setup, model pack build.
+- TODO: `ard.spec`, AppImage, Inno Setup, model pack build (Gemma terms, NOTICE and modification note for the reranker, ADR-0015).
+- M0 findings for `ard.spec`: `collect_dynamic_libs` does not find the `nvidia-*-cu12` namespace packages, and `sqlite_vec/vec0.*` is not collected automatically; both are added explicitly (`spikes/m0/smoke.spec`).
 
 
 ## 12. Evaluation tooling (`tools/eval`) `[design]`
 
-Dev machine only (ADR-0005). The code lives outside `src/ard/`. It may import `ard.*`, but `ard.*` never imports `tools.eval`, MLflow, `ranx` or `jiwer`. `lint-imports` enforces this with a forbidden-import contract.
+Dev machine only (ADR-0005). The code lives outside `src/ard/`. It may import `ard.*`, but `ard.*` never imports `tools`, MLflow, `ranx`, `jiwer`, `ollama`, `torch` or `transformers`. `lint-imports` enforces this with a forbidden-import contract.
 
 ### 12.1 Layout
 
@@ -1154,3 +1161,4 @@ queries:
 | 2026-12-01 | §1 `[in progress]`: package skeleton; §10.1 fast suite also excludes `media`; §11.0 project, dependencies and tool configuration |
 | 2026-12-01 | §4.1, §4.3: sqlite-vec loading and `IN` filter on the metadata column confirmed in M0; onnxruntime-gpu CUDA 12 pin in §11.0 |
 | 2026-12-02 | §2.2 default `batch_size` 2 (ADR-0013); §5.2 measured `vram_mb`; §5.3 VRAM margin explained by the resident CUDA context (M0) |
+| 2026-12-02 | M0 closing audit: §2.2–§2.4 batch size wording and examples; §3.4 CUDA preload order; §4.1 Windows check; §7 progress and cancellation TODO (ADR-0014); §10, §11 `[in progress]`; `media` marker; §11.0 moved before §11.1; §11.2 packaging findings; §12 import contract |

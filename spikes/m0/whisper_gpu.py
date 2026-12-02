@@ -32,6 +32,13 @@ CONFIGS = [
 ]
 
 
+# Hugging Face revisions the M0 numbers were measured on.
+REVISIONS = {
+    "large-v3": "edaa852ec7e145841d8ffdb056a99866b5f0a478",
+    "large-v3-turbo": "0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf",
+}
+
+
 def load_audio(path: Path, seconds: int):
     import av
     import numpy as np
@@ -84,7 +91,12 @@ def run_one(cfg: dict) -> dict:
     audio = load_audio(AUDIO, seconds)
     vram = VramPeak()
     t0 = time.perf_counter()
-    model = WhisperModel(cfg["model"], device=cfg["device"], compute_type=cfg["compute"])
+    model = WhisperModel(
+        cfg["model"],
+        device=cfg["device"],
+        compute_type=cfg["compute"],
+        revision=REVISIONS[cfg["model"]],
+    )
     load_s = time.perf_counter() - t0
     pipe = BatchedInferencePipeline(model=model)
     t0 = time.perf_counter()

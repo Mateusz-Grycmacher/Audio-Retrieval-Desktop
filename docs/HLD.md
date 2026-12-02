@@ -3,7 +3,7 @@
 
 | | |
 |---|---|
-| Version | 0.12 (draft) |
+| Version | 0.13 (draft) |
 | Date | 2026-12-02 |
 | Platform | One application, **Audio Retrieval Desktop (ARD)**, **installed on Linux x64 and Windows 10/11 x64** (equal target platforms). Development happens on Linux first, then the Windows version is verified and polished (§13). Machines: Linux (dev: indexing + tests) and Windows (client: mainly search). Both machines: Lenovo Legion, RTX 3060 Laptop 6 GB, different NVIDIA driver versions; CPU fallback |
 
@@ -174,7 +174,7 @@ Indexing runs in a **separate worker process** (`multiprocessing`, `spawn` start
 | Linux installer | AppImage (`appimagetool`) from the PyInstaller output | One file, works on most distributions without root; desktop integration on first start (§8) |
 | Windows installer | Inno Setup | Standard installer, Start menu shortcut, uninstaller |
 | Developer mode | `uv sync` + `uv run ard` (from source) | Day-to-day work on the dev machine |
-| CUDA | CUDA 12 runtime from the pip wheels `nvidia-cublas-cu12`, `nvidia-cudnn-cu12` (cuDNN 9), bundled in the package / venv | Independent of any CUDA Toolkit installed on the system; only a driver ≥ the minimum is required (§8.1); CUDA 12 keeps the widest driver range (ADR-0016); shared by CTranslate2 and ONNX Runtime |
+| CUDA | CUDA 12 runtime from the pip wheels `nvidia-cuda-runtime-cu12`, `nvidia-cublas-cu12`, `nvidia-cudnn-cu12` (cuDNN 9), `nvidia-cufft-cu12`, `nvidia-curand-cu12`, bundled in the package / venv | Independent of any CUDA Toolkit installed on the system; only a driver ≥ the minimum is required (§8.1); CUDA 12 keeps the widest driver range (ADR-0016); shared by CTranslate2 and ONNX Runtime |
 | Project management | `uv`, `pyproject.toml`, single package `ard` | |
 | Evaluation (dev machine only, ADR-0005) | MLflow in `docker compose` (+ Postgres), `ranx`, `jiwer`, local LLM via Ollama for test-set suggestions | Repeatable experiments with history; standard IR/ASR metrics; client data never leaves the machine. Separate `eval` dependency group, never bundled |
 
@@ -356,7 +356,7 @@ segments, info = pipeline.transcribe(
     wav_path,
     language="pl",
     task="transcribe",
-    batch_size=2,                       # largest fp16 batch that fits 6 GB (ADR-0013)
+    batch_size=2,                       # fits 6 GB in fp16; 4 does not (ADR-0013)
     vad_filter=True,
     vad_parameters={"min_silence_duration_ms": 500},
     word_timestamps=True,
@@ -571,7 +571,7 @@ Both platforms are built from the same code and the same `ard.spec`. Only the la
   - Packs are built on the dev machine by `tools/build_model_pack.py`, which downloads the models (the only place in the project with network access), exports them to ONNX/CT2, quantizes and packs them. The pack is **identical for Linux and Windows** (ONNX/CT2 models are platform-independent).
   - At runtime the app sets `HF_HUB_OFFLINE=1` and loads models only from local paths, so **no network connection is ever made**.
   - Updating a model means a new pack with a new version. Changing the embedding model requires re-embedding the database (§12), which the app announces when the pack is imported.
-- **Requirements:** Linux x64 (glibc ≥ 2.31) or Windows 10/11 x64; an NVIDIA driver meeting the minimum from §8.1. Without a GPU the app runs on CPU (slower). Free space: ~12 GB (app ~3.4 GB + models ~6.5 GB + temporary space) plus the database. Nothing else has to be installed: the M0 smoke package ran on a clean Windows 11 without any extra runtime.
+- **Requirements:** Linux x64 (glibc ≥ 2.31) or Windows 10/11 x64; an NVIDIA driver meeting the minimum from §8.1. Without a GPU the app runs on CPU (slower). Free space: ~12 GB (app ~3.4 GB + models ~6.5 GB + temporary space) plus the database. Nothing else should have to be installed; on Windows this is confirmed on a clean system in M8 (the M0 smoke package ran in a VM that already had Git, uv and Python).
 
 ### 8.1 NVIDIA driver compatibility
 
@@ -667,8 +667,9 @@ Audio-Retrieval-Desktop/
 │       ├── search_tab.py
 │       ├── ingest_tab.py
 │       └── player.py              # QMediaPlayer
+├── spikes/                        # technical spikes (dev machine only)
 ├── tools/
-│   ├── export_onnx.py             # model export + quantization
+│   ├── build_model_pack.py        # model download, export, quantization, packing
 │   └── eval/                      # evaluation runner, test-set tools, baseline.json, docker-compose.yml (§10); the test set itself is git-ignored (ADR-0011)
 ├── build/
 │   ├── ard.spec                   # PyInstaller (shared, per-OS sections)
@@ -725,7 +726,7 @@ Decisions about models and parameters (embedding, reranker, chunk size, overlap,
 | Whisper hallucinations in silence / loops in long recordings | Junk chunks, false hits | VAD, `condition_on_previous_text=False`, no_speech/logprob/repetition filter, list of known hallucinations |
 | Polish inflection in BM25 | Lower recall for lexical queries | `pystempel` stemming; hybrid with dense; evaluation; if needed, switch to a lemmatizer (Morfeusz 2) |
 | Packaging CUDA/cuDNN with PyInstaller | GPU startup failure | Bundled libraries from the pip `nvidia-*` wheels (`.so` in the AppImage, `.dll` on Windows), test on a clean system (VM + physical laptop), automatic CPU fallback with a message |
-| The Windows port pushes problems to the end of the project | Delayed delivery to the client | Portability rules from the start (§8.4), Windows CI from M1, an early smoke test of the Windows package in M0 (done: starts on a clean Windows 11, CPU fallback, AVI playback, no extra runtime needed) |
+| The Windows port pushes problems to the end of the project | Delayed delivery to the client | Portability rules from the start (§8.4), Windows CI from M1, an early smoke test of the Windows package in M0 (done in a VM with developer tools: starts, CPU fallback, AVI playback; the Windows CUDA path and a system without developer tools are still untested) |
 | AppImage: missing `libfuse2` on newer distributions / glibc differences | The app does not start on Linux | Build on the oldest supported distribution, `--appimage-extract-and-run` fallback, note in the documentation |
 | Different / older NVIDIA drivers (on the client side, outside our control) | No GPU acceleration or a startup error | Bundled CUDA 12 runtime for the widest driver range (ADR-0016), `pynvml` diagnostics, CPU fallback with the same results (§8.1, ADR-0014) |
 | Linux ↔ Windows path differences (case, Unicode, forbidden characters) | Results that cannot be played on the client | NFC normalization, name validation during the scan, case-insensitive matching (§4.2) |

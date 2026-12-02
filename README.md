@@ -2,13 +2,13 @@
 
 **Local semantic search over the content of Polish-language video recordings.**
 
-![Status](https://img.shields.io/badge/status-design_phase_·_M0-orange) ![Python](https://img.shields.io/badge/Python_3.12-3776AB?logo=python&logoColor=white) ![Whisper](https://img.shields.io/badge/Whisper_large--v3-412991) ![ONNX Runtime](https://img.shields.io/badge/ONNX_Runtime-005CED?logo=onnx&logoColor=white) ![SQLite](https://img.shields.io/badge/SQLite_FTS5_+_sqlite--vec-003B57?logo=sqlite&logoColor=white) ![Qt](https://img.shields.io/badge/PySide6-41CD52?logo=qt&logoColor=white) ![CUDA](https://img.shields.io/badge/CUDA_12-76B900?logo=nvidia&logoColor=white) ![License](https://img.shields.io/badge/license-PolyForm_Noncommercial-lightgrey)
+![Status](https://img.shields.io/badge/status-M0_done-orange) ![Python](https://img.shields.io/badge/Python_3.12-3776AB?logo=python&logoColor=white) ![Whisper](https://img.shields.io/badge/Whisper_large--v3-412991) ![ONNX Runtime](https://img.shields.io/badge/ONNX_Runtime-005CED?logo=onnx&logoColor=white) ![SQLite](https://img.shields.io/badge/SQLite_FTS5_+_sqlite--vec-003B57?logo=sqlite&logoColor=white) ![Qt](https://img.shields.io/badge/PySide6-41CD52?logo=qt&logoColor=white) ![CUDA](https://img.shields.io/badge/CUDA_12-76B900?logo=nvidia&logoColor=white) ![License](https://img.shields.io/badge/license-PolyForm_Noncommercial-lightgrey)
 
 Audio Retrieval Desktop (ARD) is a desktop application for **Linux** and **Windows**. It turns an archive of lecture and training recordings into a searchable knowledge base. Type a word, a phrase, a question or a short description of what you are looking for. The app returns the best-matching fragments of your recordings and plays each one from the exact moment the information is spoken.
 
 All models run **locally**. Recordings, transcripts and the database never leave the machine. The app makes no internet connections and uses no external APIs.
 
-> **Project status:** design phase. The architecture is described in [`docs/HLD.md`](docs/HLD.md), and implementation starts with milestone M0. The installation and usage instructions below describe the target behaviour of the application.
+> **Project status:** M0 (technical spike) is done; the application itself is not implemented yet. The architecture is described in [`docs/HLD.md`](docs/HLD.md). The installation and usage instructions below describe the target behaviour of the application.
 >
 > The user interface is in **Polish**. UI labels are quoted below in Polish, with an English translation.
 
@@ -92,13 +92,13 @@ Details and the rationale behind each choice are in [`docs/HLD.md`](docs/HLD.md)
 | OS | Linux x64 (glibc ≥ 2.31, e.g. Ubuntu 20.04+) or Windows 10 22H2 / 11 x64 | |
 | GPU | none (CPU mode, slower) | NVIDIA with ≥ 6 GB VRAM, e.g. RTX 3060 |
 | NVIDIA driver | ≥ 525.60 (Linux) / ≥ 528.33 (Windows) | latest stable |
-| Disk space | ~9 GB (app + models) plus the database (< 0.5 GB per 500 h of recordings) | SSD |
+| Disk space | ~12 GB (app, models and temporary space) plus the database (< 0.5 GB per 500 h of recordings) | SSD |
 
 You do not need to install Python, CUDA, Docker or anything else. Everything ships with the installer.
 
-Indicative timings on an RTX 3060 Laptop GPU (estimates from [`docs/HLD.md`](docs/HLD.md)):
+Indicative timings on an RTX 3060 Laptop GPU (estimates and M0 measurements, see [`docs/HLD.md`](docs/HLD.md)):
 - indexing a 1.5 h recording: about 6–12 min;
-- search: under 0.5 s on GPU, 1–2 s on CPU.
+- search: about 1 s on GPU, 15–25 s on CPU.
 
 ## Installation
 
@@ -225,8 +225,9 @@ Tests run without network access and are deterministic. CI runs the fast suite o
 ```
 src/ard/          application code: core (database, models, platform), ingest, retrieval, ui
 tests/            tests: unit, integration, gpu, platform
-tools/            model pack builder, quality evaluation
-build/            PyInstaller, AppImage, Inno Setup
+spikes/           technical spikes (dev machine only)
+tools/            model pack builder, quality evaluation (planned)
+build/            PyInstaller, AppImage, Inno Setup (planned)
 docs/             design documentation
 ```
 
@@ -245,7 +246,7 @@ docs/             design documentation
 ## Roadmap
 
 **Phase 1: Linux**
-- [ ] **M0** Technical spike: Whisper on GPU, ONNX embeddings, sqlite-vec and Qt playback on real recordings
+- [x] **M0** Technical spike: Whisper on GPU, ONNX embeddings, sqlite-vec and Qt playback on generated recordings
 - [ ] **M1** Core library: database schema, configuration, platform layer, CI on Linux and Windows
 - [ ] **M2** Ingestion CLI: scan → audio → ASR → chunking → embeddings
 - [ ] **M3** Retrieval CLI and evaluation: choice of models and parameters, quality report

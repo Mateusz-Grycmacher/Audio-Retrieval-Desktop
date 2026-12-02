@@ -1,8 +1,9 @@
 """S6: QMediaPlayer (FFmpeg backend) on AVI files: duration, playback and seek accuracy.
 
 After setPosition(t) the first video frame delivered to a QVideoSink is compared with t.
-Runs on the generated files from S3 and on the client's sample when ARD_TEST_MEDIA is set
-(reported by neutral IDs only). Headless: QT_QPA_PLATFORM=offscreen.
+Generated files from S3 only: Qt's FFmpeg backend prints the full path and metadata of every
+file it opens, so real recordings must not be opened here (security skill).
+Headless: QT_QPA_PLATFORM=offscreen.
 """
 
 from __future__ import annotations
@@ -90,20 +91,12 @@ def main() -> None:
     report: dict = {
         "qt": QCoreApplication.applicationVersion() or "",
         "generated": {},
-        "client": {},
     }
     import PySide6
 
     report["pyside6"] = PySide6.__version__
     for p in sorted((OUT / "gen").glob("*.avi")):
         report["generated"][p.stem] = probe(p)
-    media = os.environ.get("ARD_TEST_MEDIA")
-    if media:
-        files = sorted(Path(media).rglob("*.avi")) + sorted(Path(media).rglob("*.AVI"))
-        for i, f in enumerate(files, 1):
-            report["client"][f"sample_{i:02d}"] = probe(f)
-    else:
-        report["client"] = "ARD_TEST_MEDIA not set"
     save("player_seek", report)
     app.quit()
 

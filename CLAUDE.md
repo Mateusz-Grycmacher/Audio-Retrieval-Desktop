@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-Design phase: there is no code yet. **`docs/HLD.md` is the source of truth** for requirements and architecture. Read the relevant section before implementing anything, and update `docs/HLD.md` when a design decision changes. Section numbers below (§) refer to it. Milestones M0–M9 are defined in HLD §13.
+Early implementation: M0 (technical spike) produced the package skeleton in `src/ard/` (modules with docstrings only) and `spikes/m0/`; feature code starts in M1. **`docs/HLD.md` is the source of truth** for requirements and architecture. Read the relevant section before implementing anything, and update `docs/HLD.md` when a design decision changes. Section numbers below (§) refer to it. Milestones M0–M9 are defined in HLD §13.
 
 ## Design documents
 
