@@ -3,7 +3,7 @@
 
 | | |
 |---|---|
-| Version | 0.18 (draft) |
+| Version | 0.19 (draft) |
 | Date | 2026-12-03 |
 | Platform | One application, **Audio Retrieval Desktop (ARD)**, **installed on Linux x64 and Windows 10/11 x64** (equal target platforms). Development happens on Linux first, then the Windows version is verified and polished (§13). Machines: Linux (dev: indexing + tests) and Windows (client: mainly search). Both machines: Lenovo Legion, RTX 3060 Laptop 6 GB, different NVIDIA driver versions; CPU fallback |
 
@@ -215,7 +215,7 @@ Paths are determined by the `platformdirs` library:
 The database is produced on Linux and used on Windows, so `rel_path` must be identical on both systems:
 - The separator is always `/`. Conversion to an OS path happens only in `paths.py`.
 - Names are normalized to **Unicode NFC** (Polish characters can come in different forms, e.g. from macOS or through Samba).
-- Windows is case-insensitive, Linux is not. The scan **warns about collisions** between names that differ only in case, and search on Windows falls back to a case-insensitive match when a file is missing.
+- Windows is case-insensitive, Linux is not. The scan reports names of files or folders that differ only in case as **collisions** (they block indexing, see below), and on either system a missing file is looked up again with a case-insensitive match.
 - Names that are not allowed on Windows (the characters `<>:"\|?*`, reserved names `CON`, `NUL`…, a trailing dot or space) and case collisions **block indexing** when they occur among the recordings selected for processing. The „Indeksowanie” tab lists them with the reason, and the user renames the files; the app never renames them. Problems in recordings that are not selected are listed but do not block the run (ADR-0002).
 - `file_mtime` changes when files are copied between file systems, so file identity is decided by the `fingerprint` (§6.2).
 
