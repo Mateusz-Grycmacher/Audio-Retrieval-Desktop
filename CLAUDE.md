@@ -96,7 +96,7 @@ Invariants that span multiple modules:
 - **Ingestion details.**
   - Chunks are about 45 s / 180 words with about 10 s overlap, and boundaries snap to segments and sentences (§6.4). Segments are stored separately, so re-chunking or re-embedding never requires re-transcription.
   - AVI timing is computed from decoded sample count, not container headers. User video files are never modified (§6.7).
-  - PDFs and `glossary.txt` inside the session folder provide Whisper `hotwords` and `initial_prompt` (§11). Every folder of the root is a session; there are no global materials (ADR-0001).
+  - The session script (a PDF/DOCX/TXT with `skrypt` in its name) and `glossary.txt` inside the session folder provide Whisper `hotwords` and `initial_prompt` (§11). A session is a first-level folder with at least one recording; recordings are found by extension, subfolders included; the source folder structure is enforced and other files are ignored (ADR-0022).
   - Windows-incompatible names among the selected recordings block indexing (ADR-0002).
 - **Portability rules (§8.4).**
   - Use only `pathlib`/`platformdirs`.

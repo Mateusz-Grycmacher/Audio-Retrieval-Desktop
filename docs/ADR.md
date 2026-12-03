@@ -12,7 +12,7 @@ Rules:
 
 | ADR | Title | Status | Date |
 |---|---|---|---|
-| [ADR-0001](#adr-0001-every-folder-in-the-source-folder-is-a-session-no-global-materials) | Every folder in the source folder is a session; no global materials | Accepted | 2026-11-28 |
+| [ADR-0001](#adr-0001-every-folder-in-the-source-folder-is-a-session-no-global-materials) | Every folder in the source folder is a session; no global materials | Superseded by ADR-0022 | 2026-11-28 |
 | [ADR-0002](#adr-0002-windows-incompatible-names-block-indexing-of-the-selected-recordings) | Windows-incompatible names block indexing of the selected recordings | Accepted | 2026-11-28 |
 | [ADR-0003](#adr-0003-single-application-instance-per-user) | Single application instance per user | Accepted | 2026-11-28 |
 | [ADR-0004](#adr-0004-gpu-memory-shortage-and-gpu-errors-ask-the-user) | GPU memory shortage and GPU errors: ask the user | Accepted | 2026-11-28 |
@@ -33,12 +33,13 @@ Rules:
 | [ADR-0019](#adr-0019-synthetic-polish-lecture-set-for-ci-client-data-tested-only-locally) | Synthetic Polish lecture set for CI; client data tested only locally | Accepted | 2026-12-03 |
 | [ADR-0020](#adr-0020-release-pipeline-built-between-m1-and-m2) | Release pipeline built between M1 and M2 | Accepted | 2026-12-03 |
 | [ADR-0021](#adr-0021-installers-are-not-code-signed) | Installers are not code-signed | Accepted | 2026-12-03 |
+| [ADR-0022](#adr-0022-enforced-source-folder-structure-recordings-by-extension-one-session-script) | Enforced source folder structure; recordings by extension, one session script | Accepted | 2026-12-03 |
 
 ---
 
 ## ADR-0001: Every folder in the source folder is a session; no global materials
 
-Status: Accepted · Date: 2026-11-28 · Supersedes: —
+Status: Superseded by ADR-0022 · Date: 2026-11-28 · Supersedes: —
 Affects: HLD §4, §11; requirements R5, R8
 
 ### Context
@@ -504,3 +505,32 @@ The installers and binaries are not code-signed. The Windows installer shows the
 - No signing step and no signing secrets in CI.
 - The SmartScreen warning appears on every new version.
 - Revisited only if signing becomes free or the client requires it.
+
+## ADR-0022: Enforced source folder structure; recordings by extension, one session script
+
+Status: Accepted · Date: 2026-12-03 · Supersedes: ADR-0001
+Affects: HLD §4, §4.2, §6.5, §7.4, §11, §12; requirements R5, R5a, R8
+
+### Context
+ADR-0001 made every first-level folder a session and took materials from any PDF in the session folder. Implementing the root folder (M1 S5) showed that a whole drive chosen as the source folder turns system folders (`lost+found`, `found.000`, a recycle bin) into sessions, and that stray PDFs feed unrelated terms to Whisper. The source folder has a known shape: one folder per session, named after the session, holding the video files and one file describing the session.
+
+### Decision
+The source folder has a rough structure that the app enforces.
+- **Rejected with an error** (the folder is not accepted, or an existing one blocks the scan and indexing until fixed): the root of a drive or mount point, the user's home folder or an operating-system folder; no session folder with at least one recording; recordings lying directly in the source folder.
+- **Session** = a first-level folder (named after the session) that contains at least one recording. Hidden and system folders (names starting with `.` or `$`, `System Volume Information`, `lost+found`, `found.NNN`) are never sessions and are skipped at every level.
+- **Recordings** = files with a supported video or audio extension (configurable list, §4) anywhere inside the session folder, subfolders included. The file name does not matter.
+- **Materials** = one session script: a PDF, DOCX or TXT file whose name contains `skrypt` (case-insensitive), anywhere in the session folder; if there are several, the first by relative path is used and the others are reported as a warning. The optional `glossary.txt` at the top of the session folder stays. Other PDFs are not used.
+- Every other file is ignored silently.
+
+### Alternatives considered
+- Keep ADR-0001 and only add `lost+found`/`found.NNN` to the skipped folders: rejected, it still accepts a whole drive and every stray PDF.
+- Strict mode that fails on any unknown file or subfolder in a session: rejected, the user would have to clean up folders before every scan.
+- Recognize recordings by keywords in the file name: rejected, the extension is enough and naming varies.
+- Recordings only directly in the session folder: rejected, existing sessions may use subfolders.
+- Script only, without `glossary.txt`: rejected, the manual glossary is the user's way to fix terms.
+
+### Consequences
+- A drive root can no longer be the source folder; the user must point at the folder that holds the session folders.
+- Terms come from one script per session plus `glossary.txt`; a session without a script relies on `glossary.txt` or gets no hotwords.
+- DOCX text extraction needs a library; it is chosen with M4 (glossary), with the same untrusted-input rules as PDFs (R16).
+- Follow-ups: LLD §3.2 (`RootFolder` validation, skipped folders, session = folder with a recording), §3.3 (`outside_session` becomes a folder error), §6 (scan), §11 (script selection); a new M1 slice for the folder rules; the synthetic set (ADR-0019) names its PDFs as session scripts.

@@ -726,8 +726,8 @@ class RetrievalModels:
 - `audio.py`: `extract_wav(src, dst, cancel) -> AudioInfo` (time from sample count, AVI checks, HLD §6.7).
 - `asr.py`: parameters from HLD §6.3, hallucination filter.
 - `chunking.py`: `make_chunks(segments, params) -> list[Chunk]` (HLD §6.4).
-- `glossary.py`: `build_glossary(session_dir) -> Glossary`: PDFs anywhere in the session folder plus its `glossary.txt` (HLD §11, ADR-0001).
-  - PDF text via `pypdfium2` (ADR-0006).
+- `glossary.py`: `build_glossary(session_dir) -> Glossary`: the session script (the first PDF/DOCX/TXT with `skrypt` in its name, by relative path) plus `glossary.txt` at the top of the session folder (HLD §11, ADR-0022).
+  - PDF text via `pypdfium2` (ADR-0006); DOCX library chosen in M4; TXT read as UTF-8.
   - `Glossary` holds `terms: list[Term]` ordered by priority. Each `Term` has:
     - `display: str`, the form used in prompts;
     - `stem_key: str`;
@@ -1199,3 +1199,4 @@ queries:
 | 2026-12-03 | M1 S3: §3.1 implemented (drive-relative paths, order of checks in `to_rel`); §3 in progress; §1 implemented modules; §2 in progress (S2 follow-up); §9.1 re-export and `ValueError` wording; §10 unit tests; review fixes: `to_abs` segment check, control characters, POSIX backslash, NFC root match |
 | 2026-12-03 | M1 S4: §3.3 implemented (stem rule with `COM0`/superscripts/`CONIN$`, UTF-16 segment and path length, `path_too_long` skip, canonical caseless key, folder-level collisions, function contracts); §3 status; §1 implemented modules; §10 unit tests |
 | 2026-12-03 | M1 S5: §3.2 implemented (`RootFolder`: session order, symlinks, caseless key, dirs-only/files-only matching, `locate` never raises, re-listing on a miss, `scandir` listings, not thread-safe, `check_sample` index formula); §3.1 `to_abs` rejects empty and dot segments (untrusted imported paths); §3 status; §1 implemented modules; §10 unit tests |
+| 2026-12-03 | §6 `glossary.py` design: session script instead of all PDFs (ADR-0022) |
