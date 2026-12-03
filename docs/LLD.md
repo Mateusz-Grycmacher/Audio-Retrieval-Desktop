@@ -984,7 +984,7 @@ Generated media are created in `tmp_path` (or a session-scoped cache directory) 
 
 | Job | Runner | Steps |
 |---|---|---|
-| `test` | matrix `ubuntu-latest`, `windows-latest`; Python 3.12 (from `.python-version`) | `uv sync --frozen`, `ruff check`, `ruff format --check`, `mypy`, `lint-imports` (import directions, §1), `pytest --cov=ard` (fast suite; `COVERAGE_FILE=.coverage.<os>`), upload of the coverage file as an artifact (7 days) |
+| `test` | matrix `ubuntu-latest`, `windows-latest`; Python 3.12 (from `.python-version`) | Linux only: Qt system libraries (`libegl1`, `libgl1`, `libxkbcommon0`, `libxkbcommon-x11-0`, `libfontconfig1`, `libdbus-1-3`), needed by `pytest-qt` at startup; `uv sync --frozen`, `ruff check`, `ruff format --check`, `mypy`, `lint-imports` (import directions, §1), `pytest --cov=ard` (fast suite; `COVERAGE_FILE=.coverage.<os>`), `QT_QPA_PLATFORM=offscreen`, upload of the coverage file as an artifact (7 days) |
 | `coverage` | `ubuntu-latest`, after `test` | `coverage combine` of both runners, full report, then `coverage report --fail-under=85 --include=<logic modules>`; **fails below 85 %** for the logic modules only (ADR-0012): `ard.core.config`, `ard.core.paths`, `ard.core.db`, `ard.core.text`, `ard.core.models.mode_manager`, `ard.ingest.chunking`, `ard.ingest.glossary`, `ard.ingest.pipeline` and `ard.retrieval`. Everything else is reported but excluded from the threshold |
 
 - CI never downloads models and never needs a GPU. It only uses fakes and generated media.
