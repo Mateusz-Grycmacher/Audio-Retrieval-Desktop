@@ -21,7 +21,7 @@ Conventions:
 
 ## 1. Package structure `[in progress]`
 
-The skeleton exists (M0): every module below is present, with a docstring only unless its section is marked `[implemented]` or `[in progress]` (M1 so far: `core/errors.py`, §9.1; `core/appdirs.py`, §2.1; the relative paths, root folder and name validation in `core/paths.py`, §3.1–§3.3; the error messages in `ui/strings.py`, §9.2). `__main__.py` parses the commands and reports them as not implemented. The import directions are enforced by `lint-imports` (contracts in `pyproject.toml`).
+The skeleton exists (M0): every module below is present, with a docstring only unless its section is marked `[implemented]` or `[in progress]` (M1 so far: `core/errors.py`, §9.1; `core/appdirs.py`, §2.1; the relative paths, root folder and name validation in `core/paths.py`, §3.1–§3.3; the platform layer in `core/platform/`, §3.4; the error messages in `ui/strings.py`, §9.2). `__main__.py` parses the commands and reports them as not implemented. The import directions are enforced by `lint-imports` (contracts in `pyproject.toml`).
 
 ```
 src/ard/
@@ -198,7 +198,7 @@ class ConfigStore:
 
 ## 3. Paths and platform (`ard.core.paths`, `ard.core.platform`) `[in progress]`
 
-Implemented: §3.1–§3.3. Still `[design]`: §3.4.
+Implemented: §3.1–§3.3. In progress: §3.4 (desktop integration still `[design]`).
 
 ### 3.1 Relative paths (`ard.core.paths`) `[implemented]`
 
@@ -300,9 +300,9 @@ Severity: `path_too_long` is a `warning`, `outside_session` is `info`, and all o
 
 **Blocking rule (ADR-0002).** `start_ingestion` (§5) refuses to start when any recording **selected for indexing** has a `blocking` issue. This includes a case collision between a selected recording and any other file. The „Indeksowanie” tab always lists all issues in the root with their reason, and the confirmation dialog names the blocking ones. Issues in recordings that are not selected do not block the run. Files on disk are never renamed by the app. Enforcement in `start_ingestion` and the `outside_session` issues from the root scan are not implemented yet (§5 `[design]`, the scan in §6).
 
-### 3.4 Platform layer (`ard.core.platform`)
+### 3.4 Platform layer (`ard.core.platform`) `[in progress]`
 
-All OS-specific code lives here (HLD §8.4). Other modules call only the interface below.
+All OS-specific code lives here (HLD §8.4). Other modules call only the interface below. Implemented (M1): `current`, `prepare_cuda_libs`, `atomic_replace`, `lock_file`, `system_dirs`. Still `[design]` (M5/M7): `install_desktop_entry`, `remove_desktop_entry`, `register_uri_scheme`, `open_in_vlc`, `show_in_folder`.
 
 ```python
 class Platform(Protocol):
@@ -311,33 +311,60 @@ class Platform(Protocol):
     def prepare_cuda_libs(self) -> CudaLibsReport: ...
     def atomic_replace(self, src: Path, dst: Path) -> None: ...
     def lock_file(self, path: Path) -> FileLock: ...        # raises DbLocked if held elsewhere
+    def system_dirs(self) -> tuple[Path, ...]: ...           # OS folders, never a source folder (ADR-0022)
+    # [design], M5/M7:
     def install_desktop_entry(self, executable: Path, icon: Path) -> None: ...
     def remove_desktop_entry(self) -> None: ...
     def register_uri_scheme(self, executable: Path) -> None: ...
     def open_in_vlc(self, path: Path, start_s: float | None) -> bool: ...
     def show_in_folder(self, path: Path) -> bool: ...
 
-def current() -> Platform: ...       # chosen once by sys.platform; tests inject a fake
+def current() -> Platform: ...       # WindowsPlatform if sys.platform == "win32", else LinuxPlatform;
+                                     # cached in the module attribute _instance, which tests may set to a fake
 
 @dataclass(frozen=True)
 class CudaLibsReport:
-    loaded: tuple[str, ...]          # library names
-    missing: tuple[str, ...]
-    error: str | None
+    loaded: tuple[str, ...]          # file names loaded, in load order
+    missing: tuple[str, ...]         # package names with no library folder in any root
+    error: str | None                # the first failure ("<file name or folder path>: <message>"), None if all loaded
+
+class FileLock:                      # context manager; close() is idempotent and keeps the file
+    def __init__(self, path: Path, fd: int, release: Callable[[int], None] | None = None) -> None: ...
+                                     # release(fd) runs before os.close(fd)
+    path: Path
+    def close(self) -> None: ...     # an error from release(fd) is ignored: closing the handle releases the lock
+
+class LinuxPlatform:                 # linux.py
+    def __init__(self, cuda_roots: Sequence[Path] | None = None,
+                 load: Callable[[str], object] | None = None) -> None: ...
+
+class WindowsPlatform:               # windows.py
+    def __init__(self, cuda_roots: Sequence[Path] | None = None,
+                 load: Callable[[str], object] | None = None,
+                 add_dll_directory: Callable[[str], object] | None = None,
+                 sleep: Callable[[float], None] | None = None) -> None: ...
+
+def default_cuda_roots() -> list[Path]: ...    # <sys._MEIPASS>/nvidia when frozen, then nvidia.__path__
+def resolve_cuda_roots(roots: Sequence[Path] | None) -> tuple[Sequence[Path], str | None]: ...
+                                               # None -> the defaults; a failing discovery -> ([], error)
+def load_cuda_packages(roots, packages, subdir, libraries, load, add_dir=None) -> CudaLibsReport: ...
 ```
+
+The constructor parameters exist for tests: `None` means the real roots, `ctypes` loader, `os.add_dll_directory` and `time.sleep`. Both modules import on every OS (`fcntl` and `msvcrt` are imported inside the methods), so the Windows logic is tested on Linux with injected callables. Off its own OS, an implementation's `lock_file` opens the file but takes no OS lock, and the real Windows loader and `add_dll_directory` raise `OSError`, which ends up in the report; only `current()` picks the implementation used at runtime.
 
 | Method | Linux (`linux.py`) | Windows (`windows.py`) |
 |---|---|---|
-| `prepare_cuda_libs` | Preloads the libraries of the bundled `nvidia-*-cu12` wheels with `ctypes.CDLL(..., RTLD_GLOBAL)`, in the order used in M0: `cuda_runtime`, `cublas`, `cufft`, `curand`, `cuda_nvrtc`, `cudnn` | `os.add_dll_directory()` for each bundled `nvidia/*/bin` directory, and every DLL there loaded with `ctypes.WinDLL` by full path (`cublasLt` before `cublas`). The directory alone is not enough: ONNX Runtime then fails with error 126 on `cublasLt64_12.dll` (M0 S8). Includes `nvjitlink` |
-| `atomic_replace` | `os.replace` | `os.replace`, retried up to 10× every 100 ms on `PermissionError` (antivirus or the search indexer holding the file) |
-| `lock_file` | Exclusive `fcntl.flock(LOCK_EX \| LOCK_NB)` on the lock file; released on close or process exit | `msvcrt.locking(LK_NBLCK)` on the first byte of the lock file; released on close or process exit |
+| `prepare_cuda_libs` | Preloads the libraries of the bundled `nvidia-*-cu12` wheels with `ctypes.CDLL(..., RTLD_GLOBAL)`, in the order used in M0: `cuda_runtime`, `cublas`, `cufft`, `curand`, `cuda_nvrtc`, `cudnn`; in each `<root>/<package>/lib/` every `lib*.so*`, sorted by name | `os.add_dll_directory()` for `<root>/<package>/bin/` of each package in the order `cuda_runtime`, `nvjitlink`, `cublas`, `cufft`, `curand`, `cuda_nvrtc`, `cudnn`, and every `*.dll` there loaded with `ctypes.WinDLL` by full path (`cublasLt*` first, the rest sorted by name); the directory handles are kept on the instance. The directory alone is not enough: ONNX Runtime then fails with error 126 on `cublasLt64_12.dll` (M0 S8). |
+| `atomic_replace` | `Path.replace` (`os.replace`) | `Path.replace`, 10 attempts in total, 100 ms apart, on `PermissionError` only (antivirus or the search indexer holding the file); then the last `PermissionError` is raised |
+| `lock_file` | Creates the lock file (mode `0o600`) if needed, then exclusive `fcntl.flock(LOCK_EX \| LOCK_NB)`; only `EWOULDBLOCK`/`EAGAIN` become `DbLocked`, other errors (e.g. `ENOLCK` on a file system without locks) propagate; released on close or process exit | Creates the lock file if needed, then `msvcrt.locking(LK_NBLCK)` on the first byte; only `EACCES`/`EDEADLOCK` become `DbLocked`, other errors propagate; `LK_UNLCK` on close; released on process exit, possibly with a short delay after a hard kill, so callers that just killed the holder retry briefly |
+| `system_dirs` | `/bin /boot /dev /etc /lib /lib32 /lib64 /proc /run /sbin /sys /usr /var` (not `/`, `/home`, `/tmp`, `/media`, `/mnt`) | `%SystemRoot%`, `%ProgramFiles%`, `%ProgramFiles(x86)%`, `%ProgramData%`, those that are set, without duplicates |
 | `install_desktop_entry` | Writes `~/.local/share/applications/ard.desktop` (with `MimeType=x-scheme-handler/ard;`) and the icon into `~/.local/share/icons/hicolor/256x256/apps/ard.png`. `executable` = the AppImage path from the `APPIMAGE` environment variable | No-op: the Inno Setup installer creates the shortcuts |
 | `remove_desktop_entry` | Deletes the files above and the `mimeapps.list` entry | No-op: the uninstaller handles it |
 | `register_uri_scheme` | Sets `x-scheme-handler/ard=ard.desktop` in `~/.config/mimeapps.list`, editing the file directly, preserving other entries and saving atomically (no `xdg-mime` subprocess) | Checks or repairs `HKCU\Software\Classes\ard` via `winreg`, which the installer normally creates |
 | `open_in_vlc` | VLC from `shutil.which("vlc")`, started with `--start-time=<s>` (`subprocess.Popen`, detached, argument list, no shell) | VLC path from the registry (`HKLM\SOFTWARE\VideoLAN\VLC`) or `%ProgramFiles%\VideoLAN\VLC\vlc.exe` |
 | `show_in_folder` | Returns `False`; the UI opens the parent folder with `QDesktopServices` | `explorer.exe /select,<path>` |
 
-- **`prepare_cuda_libs` never raises.** It must run **before** the first import of `ctranslate2` or `onnxruntime`: in the GUI process at startup, and as the first statement of the worker entry point. Its report feeds the device detection (§5) and the „Pomoc → Diagnostyka” report.
+- **`prepare_cuda_libs` never raises.** A failing load or `add_dll_directory` goes into `error` and loading continues with the next library; when `add_dll_directory` fails, that folder's DLLs are skipped. A failing folder check or listing (e.g. `PermissionError`) and a failing root discovery (`report.missing` = every package) are recorded the same way. An existing but empty library folder is not `missing`. `WindowsPlatform` caches its report, so the DLL directories are registered once per instance. It must run **before** the first import of `ctranslate2` or `onnxruntime`: in the GUI process at startup, and as the first statement of the worker entry point. Its report feeds the device detection (§5) and the „Pomoc → Diagnostyka” report.
 - Methods that start external programs return `False` when the program is not available. The UI then falls back to its default behaviour (HLD §7.2). They never pass user data through a shell.
 - `atomic_replace` is the single implementation of atomic file replacement. It is used for `config.toml` (§2.4), the database import in „Zastąp” mode (§4) and `mimeapps.list`.
 - `ard.core.platform` does not import Qt. Qt-based fallbacks live in `ard.ui`.
@@ -877,7 +904,7 @@ The „Pełna weryfikacja modeli” (*Full model verification*) button runs `reg
 
 ## 10. Tests `[in progress]`
 
-Exists: the directory layout, the pytest configuration (§10.1), the `ard_home` fixture, the platform-marker hook, unit tests from M1 (`tests/unit/test_errors.py`, `test_appdirs.py`, `test_paths_rel.py` and `test_paths_names.py` (both with Hypothesis property tests), `test_paths_root.py`) and the CI workflow (§10.6). Missing: the other fixtures (§10.2), the fakes (§10.3), the media manifest (§10.5) and the release workflows (§10.7).
+Exists: the directory layout, the pytest configuration (§10.1), the `ard_home` fixture, the platform-marker hook, unit tests from M1 (`tests/unit/test_errors.py`, `test_appdirs.py`, `test_paths_rel.py` and `test_paths_names.py` (both with Hypothesis property tests), `test_paths_root.py`, `test_platform.py`) and the CI workflow (§10.6). Missing: the other fixtures (§10.2), the fakes (§10.3), the media manifest (§10.5) and the release workflows (§10.7).
 
 Tests cover the meaningful parts of the project (ADR-0012): pure logic, the DB layer, the cross-cutting invariants, GUI state mapping, security-relevant input handling and bug fixes. Those parts follow **TDD**: test first, then implementation. Scaffolding, thin library wrappers, widget layout, spikes, packaging and `tools/` have no tests. The process is described by the skill `.claude/skills/tdd/SKILL.md`.
 
@@ -885,7 +912,7 @@ Tests cover the meaningful parts of the project (ADR-0012): pure logic, the DB l
   - `tests/unit/` (pure logic);
   - `tests/integration/` (database, pipeline stages with fakes, worker process + IPC, export/import, CLI);
   - `tests/gpu/` (real models);
-  - `tests/platform/` (Linux and Windows implementations);
+  - `tests/platform/` (platform tests that need the real OS; the pure logic and the native lock tests of `ard.core.platform` are in `tests/unit/test_platform.py`);
   - `tests/fixtures/` (small assets; larger media generated with PyAV).
 - **pytest markers:**
   - `slow`: e.g. the interruption "chaos" test;
@@ -1051,7 +1078,7 @@ Exists: the project, dependencies and tool configuration (§11.0). Missing: `ard
 
 - `pyproject.toml` (hatchling, `src/` layout), Python `>=3.12,<3.13` (`.python-version`), lock file `uv.lock`. Entry point `ard = "ard.__main__:main"`.
 - `ard.__main__.main()` calls `multiprocessing.freeze_support()`, forces the `spawn` start method and sets `HF_HUB_OFFLINE=1` before dispatching the command (`gui` by default; `ingest`, `search`, `export`, `import`).
-- The CUDA 12 runtime comes from the `nvidia-*-cu12` wheels (`cuda-runtime`, `cublas`, `cudnn` 9, `cufft`, `curand`). `onnxruntime-gpu` is pinned to `>=1.26,<1.27`, the last PyPI build for CUDA 12 (1.27+ require CUDA 13; ADR-0016). The libraries must be loaded before a CUDA session is created (§3.4; in M0 only `spikes/m0/_common.py` does this).
+- The CUDA 12 runtime comes from the `nvidia-*-cu12` wheels (`cuda-runtime`, `cublas`, `cudnn` 9, `cufft`, `curand`). `onnxruntime-gpu` is pinned to `>=1.26,<1.27`, the last PyPI build for CUDA 12 (1.27+ require CUDA 13; ADR-0016). The libraries must be loaded before a CUDA session is created: `platform.current().prepare_cuda_libs()` (§3.4, implemented in M1; not yet called at GUI or worker startup).
 - `faster-whisper` depends on the CPU-only `onnxruntime`, which installs the same import package as `onnxruntime-gpu` and would overwrite it. It is removed with a uv override (`override-dependencies = ["onnxruntime; sys_platform == 'never'"]`); `onnxruntime-gpu` provides both the CUDA and the CPU execution providers.
 - `[tool.uv] required-environments` lists Linux x86_64 and Windows AMD64, so the lock file only contains versions with wheels for both platforms. `nvidia-cublas-cu12` is held below 12.9.3 (12.9.3.x has no Windows wheel), so both platforms use the same CUDA libraries (HLD §8.2).
 - Dependency groups (never bundled): `dev` (tests, `ruff`, `mypy`, `import-linter`; installed by default), `eval` (§12), `spike` (CPU `torch` from the PyTorch CPU index, `transformers`, `onnx`, `pyinstaller`; ONNX export uses `torch.onnx.export` directly; used by `spikes/` and the model pack builder).
@@ -1200,3 +1227,4 @@ queries:
 | 2026-12-03 | M1 S4: §3.3 implemented (stem rule with `COM0`/superscripts/`CONIN$`, UTF-16 segment and path length, `path_too_long` skip, canonical caseless key, folder-level collisions, function contracts); §3 status; §1 implemented modules; §10 unit tests |
 | 2026-12-03 | M1 S5: §3.2 implemented (`RootFolder`: session order, symlinks, caseless key, dirs-only/files-only matching, `locate` never raises, re-listing on a miss, `scandir` listings, not thread-safe, `check_sample` index formula); §3.1 `to_abs` rejects empty and dot segments (untrusted imported paths); §3 status; §1 implemented modules; §10 unit tests |
 | 2026-12-03 | §6 `glossary.py` design: session script instead of all PDFs (ADR-0022) |
+| 2026-12-03 | M1 S6: §3.4 in progress (`current`, `prepare_cuda_libs` report, order and failure handling, `atomic_replace` retry, `lock_file` error mapping, `system_dirs` for ADR-0022, injectable constructors); §1 implemented modules; §10 unit tests and `tests/platform/` note; §11.0 CUDA preload |
