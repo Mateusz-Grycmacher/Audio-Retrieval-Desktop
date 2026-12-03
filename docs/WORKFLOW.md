@@ -97,7 +97,7 @@ A release is prepared on `dev` with the `release` skill. Merging the release PR 
 1. Download the final installers from the GitHub Release.
 2. Assemble the delivery folder `ARD-<version>/`:
    - the installer(s);
-   - `AKTUALIZACJA.txt` (Polish: what's new, update steps, rollback steps);
+   - `AKTUALIZACJA.txt` (Polish: what's new, update steps, rollback steps, and how to pass the SmartScreen warning of the unsigned installer, ADR-0021);
    - `ARD-models-<pack version>.zip`, only if the release needs a newer model pack.
 3. Hand it over manually (USB drive, cloud link, network share).
 

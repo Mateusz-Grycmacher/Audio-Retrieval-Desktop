@@ -3,7 +3,7 @@
 
 | | |
 |---|---|
-| Version | 0.17 (draft) |
+| Version | 0.18 (draft) |
 | Date | 2026-12-03 |
 | Platform | One application, **Audio Retrieval Desktop (ARD)**, **installed on Linux x64 and Windows 10/11 x64** (equal target platforms). Development happens on Linux first, then the Windows version is verified and polished (§13). Machines: Linux (dev: indexing + tests) and Windows (client: mainly search). Both machines: Lenovo Legion, RTX 3060 Laptop 6 GB, different NVIDIA driver versions; CPU fallback |
 
@@ -172,7 +172,7 @@ Indexing runs in a **separate worker process** (`multiprocessing`, `spawn` start
 | Fuzzy matching | `rapidfuzz` | Post-correction of terms (optional) |
 | Packaging (shared) | PyInstaller (onedir), one `ard.spec` file with per-OS sections | Same build process on both platforms |
 | Linux installer | AppImage (`appimagetool`) from the PyInstaller output | One file, works on most distributions without root; desktop integration on first start (§8) |
-| Windows installer | Inno Setup | Standard installer, Start menu shortcut, uninstaller |
+| Windows installer | Inno Setup, not code-signed (ADR-0021) | Standard installer, Start menu shortcut, uninstaller; SmartScreen warns on install |
 | Developer mode | `uv sync` + `uv run ard` (from source) | Day-to-day work on the dev machine |
 | CUDA | CUDA 12 runtime from the pip wheels `nvidia-cuda-runtime-cu12`, `nvidia-cublas-cu12`, `nvidia-cudnn-cu12` (cuDNN 9), `nvidia-cufft-cu12`, `nvidia-curand-cu12`, bundled in the package / venv | Independent of any CUDA Toolkit installed on the system; only a driver ≥ the minimum is required (§8.1); CUDA 12 keeps the widest driver range (ADR-0016); shared by CTranslate2 and ONNX Runtime |
 | Project management | `uv`, `pyproject.toml`, single package `ard` | |

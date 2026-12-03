@@ -32,6 +32,7 @@ Rules:
 | [ADR-0018](#adr-0018-windows-gpu-tests-run-from-m0) | Windows GPU tests run from M0 | Accepted | 2026-12-02 |
 | [ADR-0019](#adr-0019-synthetic-polish-lecture-set-for-ci-client-data-tested-only-locally) | Synthetic Polish lecture set for CI; client data tested only locally | Accepted | 2026-12-03 |
 | [ADR-0020](#adr-0020-release-pipeline-built-between-m1-and-m2) | Release pipeline built between M1 and M2 | Accepted | 2026-12-03 |
+| [ADR-0021](#adr-0021-installers-are-not-code-signed) | Installers are not code-signed | Accepted | 2026-12-03 |
 
 ---
 
@@ -483,3 +484,23 @@ A milestone M1a between M1 and M2 builds the release pipeline on the application
 - M7 and M8 build on a working pipeline instead of creating it.
 - The repository secret `RELEASE_TOKEN` must exist before the first release (created by the user).
 - Code signing of the Windows installer is not decided; until it is, SmartScreen warns on install.
+
+## ADR-0021: Installers are not code-signed
+
+Status: Accepted · Date: 2026-12-03 · Supersedes: —
+Affects: HLD §3 (Windows installer), §9, §13 (M1a, M8)
+
+### Context
+ADR-0020 left code signing of the Windows installer open. Every signing option costs money (a certificate or a signing service), and a signature alone does not remove the SmartScreen warning: the publisher still has to build reputation, which a single-client application may never reach. The application itself does not need a signature to run.
+
+### Decision
+The installers and binaries are not code-signed. The Windows installer shows the SmartScreen warning, and the client starts it with „Więcej informacji” → „Uruchom mimo to”; the delivery notes (`AKTUALIZACJA.txt`) describe this step.
+
+### Alternatives considered
+- A paid signing service or an OV/EV certificate: recurring cost, and the warning stays until reputation builds up.
+- Submitting each installer to Microsoft as a false positive: per version and without a guarantee.
+
+### Consequences
+- No signing step and no signing secrets in CI.
+- The SmartScreen warning appears on every new version.
+- Revisited only if signing becomes free or the client requires it.
