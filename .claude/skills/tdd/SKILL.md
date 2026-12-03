@@ -1,11 +1,30 @@
 ---
 name: tdd
-description: Test-driven development workflow for this project: tests first, then implementation (red → green → refactor → docs). Use for EVERY code change in this repository (new feature, module, bug fix, behaviour change, refactor of tested code), including when the user just says "zaimplementuj", "dodaj", "napraw", "popraw" or names a milestone (M0–M9). Not needed for changes that touch only docs or config text.
+description: Test-driven development workflow for this project (ADR-0012): decides what needs tests, and for those parts runs tests first, then implementation (red → green → refactor → docs). Use for every code change in this repository (new feature, module, bug fix, behaviour change, refactor of tested code), including when the user just says "zaimplementuj", "dodaj", "napraw", "popraw" or names a milestone (M0–M9), to decide whether tests are needed and to follow the cycle when they are. Not needed for changes that touch only docs or config text.
 ---
 
 # TDD in Audio Retrieval Desktop
 
-This project is developed strictly test-first. Production code may only be written to make a failing test pass. Follow the cycle below for every change; do not skip steps or batch them ("I'll add tests later" is not allowed).
+Tests cover the **meaningful parts** of the project, not every change (ADR-0012). First decide whether the change needs tests (section below). If it does, it is developed strictly test-first: production code in that area is written only to make a failing test pass. Follow the cycle without skipping or batching steps ("I'll add tests later" is not allowed). If it does not, implement it directly and still do steps 5 (fast suite + invariant review, when invariants are touched) and 6 (docs).
+
+## What to test (and what not)
+
+**Test, test-first:**
+- pure logic: chunking, RRF fusion, dedupe, locating the best segment, stemming and text normalization, `paths` / name validation, merge rules, glossary scoring, config validation, version and pack compatibility checks;
+- the database layer: schema, migrations, stage transactions and status transitions, export/import/merge, backups;
+- the cross-cutting invariants (section "Project invariants" below): exclusive modes, interruptibility, DB consistency, portable paths, AVI timing, offline;
+- GUI **state mapping** classes (mode → enabled controls), not the widgets;
+- security-relevant input handling: SQL parameters, FTS5 query building, paths from the DB, untrusted imports and archives (the `security` skill);
+- **every bug fix**: first a test that reproduces the bug.
+
+**Do not write tests for:**
+- scaffolding and configuration (`pyproject.toml`, package `__init__` files, tool configs);
+- thin wrappers over libraries (PyAV, faster-whisper, ONNX Runtime, pynvml, Qt Multimedia) beyond the contract that the fakes implement; their real behaviour is checked by `gpu`/`models`/`media` tests or by spikes;
+- widget layout, styling and Polish texts;
+- spike scripts (`spikes/`), packaging (`build/`), `tools/` (model pack builder, evaluation runner);
+- CLI argument plumbing that only forwards to tested functions.
+
+When in doubt: logic and invariants get tests, glue does not. If glue starts carrying decisions (branches, thresholds, state), move that part into a testable function and test it.
 
 ## The cycle
 

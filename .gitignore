@@ -96,3 +96,7 @@ desktop.ini
 # --- Secrets ------------------------------------------------------------------
 .env
 .env.*
+
+# --- Spikes: reports may describe client files, never commit them ------------
+spikes/**/out/
+smoke_report.json

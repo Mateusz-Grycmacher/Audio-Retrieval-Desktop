@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-Design phase: there is no code yet. **`docs/HLD.md` is the source of truth** for requirements and architecture. Read the relevant section before implementing anything, and update `docs/HLD.md` when a design decision changes. Section numbers below (§) refer to it. Milestones M0–M9 are defined in HLD §13.
+Early implementation: M0 (technical spike) produced the package skeleton in `src/ard/` (modules with docstrings only) and `spikes/m0/`; feature code starts in M1. **`docs/HLD.md` is the source of truth** for requirements and architecture. Read the relevant section before implementing anything, and update `docs/HLD.md` when a design decision changes. Section numbers below (§) refer to it. Milestones M0–M9 are defined in HLD §13.
 
 ## Design documents
 
@@ -19,12 +19,20 @@ Before writing any design (an LLD/HLD section, an interface, a data format), use
 
 ## Development style: TDD
 
-The project is developed strictly **test-first**: write failing tests, then the minimal implementation, then refactor, then update the docs. Use the `tdd` skill (`.claude/skills/tdd/SKILL.md`) for every code change. It defines the cycle, the hard rules (never edit a test just to get green; tests are deterministic and offline), the pytest markers (`slow`, `models`, `gpu`) and the fakes for models.
+Tests cover the **meaningful parts** of the project (ADR-0012): pure logic, the DB layer, the cross-cutting invariants, GUI state mapping, security-relevant input handling and every bug fix. Those parts are developed strictly **test-first**: write failing tests, then the minimal implementation, then refactor, then update the docs. Scaffolding, configuration, thin library wrappers, widget layout, spikes, packaging and `tools/` need no tests. Use the `tdd` skill (`.claude/skills/tdd/SKILL.md`) for every code change. It defines what to test, the cycle, the hard rules (never edit a test just to get green; tests are deterministic and offline), the pytest markers (`slow`, `models`, `gpu`) and the fakes for models.
 
 Project subagents in `.claude/agents/` are used inside that cycle:
 - `test-writer` writes the failing tests (RED) from LLD/HLD, without implementing;
 - `invariant-reviewer` is a read-only review of a change against the cross-cutting invariants: exclusive modes, interruptibility, DB atomicity, offline, Windows portability;
 - `docs-sync` is a read-only check that `docs/LLD.md` matches the code and that the change does not contradict `docs/HLD.md`.
+
+## Security and confidentiality
+
+Follow the `security` skill (`.claude/skills/security/SKILL.md`) for all work (HLD §8.6, R15, R16, ADR-0011). In short:
+- Client recordings, transcripts, materials and anything derived from them never enter git, tests, docs, CI or external services. Tests use synthetic or open-licensed data.
+- No names, proper nouns, personal data or lecture topics from client sources anywhere in the repository, including ADR, CHANGELOG, HLD, LLD, WORKFLOW and commit messages.
+- No keys or tokens in the repository.
+- SQL values are always bound as parameters, and FTS5 queries are escaped.
 
 ## Commits
 
@@ -36,7 +44,7 @@ Use the project skill `conventional-commit` (not the generic `commit`). Work on 
 
 Audio Retrieval Desktop (ARD) is one desktop app with one installer per OS, for semantic (hybrid) search over Polish-language lecture recordings (mostly `.avi`, 1–1.5 h each, up to ~500 h). It is not RAG: it returns source fragments, with no LLM generation. Everything runs locally, and the app makes zero network calls at runtime. Models ship as an offline pack (`ARD-models-<ver>.zip`), and `HF_HUB_OFFLINE=1` is set at runtime.
 
-Platforms: Linux x64 (AppImage) and Windows 10/11 x64 (Inno Setup). **Development is Linux-first.** Windows is verified and polished afterwards (§8.3), using a Windows VM (no GPU) and the client's laptop for the GPU test. Both target machines have an RTX 3060 Laptop (6 GB VRAM) with different NVIDIA drivers, and the app must fall back to CPU gracefully (§8.1).
+Platforms: Linux x64 (AppImage) and Windows 10/11 x64 (Inno Setup). **Development is Linux-first.** Windows is verified and polished afterwards (§8.3), using a Windows VM and the client's laptop. The Windows GPU path is tested from M0 in a VM with the GPU passed through (ADR-0018); the client's laptop is the final check. Both target machines have an RTX 3060 Laptop (6 GB VRAM) with different NVIDIA drivers, and the app must fall back to CPU gracefully (§8.1).
 
 ## Planned tooling (§3, §9)
 

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Version | 0.1 (skeleton) |
-| Date | 2026-11-28 |
+| Date | 2026-12-02 |
 | Related | [`HLD.md`](HLD.md): requirements and architecture decisions (referenced as "HLD §x") |
 
 This document describes the **implementation**: modules, classes, interfaces, data flows, formats and contracts between components. It must reflect the **current state of the code**. Every code change that changes anything described here requires an update of this file in the same commit.
@@ -19,7 +19,9 @@ Conventions:
 
 ---
 
-## 1. Package structure `[design]`
+## 1. Package structure `[in progress]`
+
+The skeleton exists (M0): every module below is present with a docstring only, and `__main__.py` parses the commands and reports them as not implemented. The import directions are enforced by `lint-imports` (contracts in `pyproject.toml`).
 
 ```
 src/ard/
@@ -85,7 +87,7 @@ AsrModel = Literal["large-v3", "large-v3-turbo"]
 @dataclass(frozen=True)
 class AsrConfig:
     model: AsrModel = "large-v3"
-    batch_size: int = 8                 # 1..32
+    batch_size: int = 2                 # 1..32; fits 6 GB in fp16; 4 does not (ADR-0013)
     beam_size: int = 5                  # 1..10
 
 @dataclass(frozen=True)
@@ -139,14 +141,14 @@ device = "auto"
 top_n = 10
 
 [asr]
-batch_size = 12
+batch_size = 1
 
 [ui]
 selected_sessions = ["Session_2026-01-15"]
 ```
 
 - Paths are written with `/` (`Path.as_posix()`) and read back with `Path(...)`, so a file edited on Windows stays readable. Relative paths in the file are resolved against `config_dir()`.
-- Reading uses `tomllib` (standard library); writing uses `tomli-w`.
+- Reading uses `tomllib` (standard library); writing uses `tomli-w` (to be added to the dependencies in M1).
 
 ### 2.4 Loading, validation and saving
 
@@ -186,7 +188,7 @@ class ConfigStore:
 | `root_folder` points to a missing directory | Loaded as is. Checking existence is the job of the UI and `paths` (HLD §7.4), not of the configuration |
 
 - The GUI maps issues to Polish messages through `ard.ui.strings` (by `kind`) and shows them once after startup. The log always gets the English `detail`.
-- `ConfigStore.update(**changes)` takes top-level fields. Nested sections are passed as whole objects: `store.update(asr=replace(store.config.asr, batch_size=12))`. An invalid value raises `ValueError` and nothing is saved.
+- `ConfigStore.update(**changes)` takes top-level fields. Nested sections are passed as whole objects: `store.update(asr=replace(store.config.asr, batch_size=1))`. An invalid value raises `ValueError` and nothing is saved.
 - **Atomic save:** write to `config.toml.tmp` in the same directory, `flush` + `os.fsync`, then `platform.atomic_replace` (§3.4). Never leaves a half-written file, also on Windows.
 - Validation lives in one function `validate(raw: dict) -> tuple[Config, list[ConfigIssue]]`, used by both loading and `update`, so the rules cannot drift apart.
 - Format migrations: `version` exists from the start. When the format changes, `load_config` upgrades older files in memory, and the next save writes the new version.
@@ -316,7 +318,7 @@ class CudaLibsReport:
 
 | Method | Linux (`linux.py`) | Windows (`windows.py`) |
 |---|---|---|
-| `prepare_cuda_libs` | Preloads `libcublas`, `libcublasLt` and `libcudnn*` from the bundled `nvidia-*` wheel directories with `ctypes.CDLL(..., RTLD_GLOBAL)`, in dependency order | `os.add_dll_directory()` for each bundled `nvidia/*/bin` directory |
+| `prepare_cuda_libs` | Preloads the libraries of the bundled `nvidia-*-cu12` wheels with `ctypes.CDLL(..., RTLD_GLOBAL)`, in the order used in M0: `cuda_runtime`, `cublas`, `cufft`, `curand`, `cuda_nvrtc`, `cudnn` | `os.add_dll_directory()` for each bundled `nvidia/*/bin` directory, and every DLL there loaded with `ctypes.WinDLL` by full path (`cublasLt` before `cublas`). The directory alone is not enough: ONNX Runtime then fails with error 126 on `cublasLt64_12.dll` (M0 S8). Includes `nvjitlink` |
 | `atomic_replace` | `os.replace` | `os.replace`, retried up to 10× every 100 ms on `PermissionError` (antivirus or the search indexer holding the file) |
 | `lock_file` | Exclusive `fcntl.flock(LOCK_EX \| LOCK_NB)` on the lock file; released on close or process exit | `msvcrt.locking(LK_NBLCK)` on the first byte of the lock file; released on close or process exit |
 | `install_desktop_entry` | Writes `~/.local/share/applications/ard.desktop` (with `MimeType=x-scheme-handler/ard;`) and the icon into `~/.local/share/icons/hicolor/256x256/apps/ard.png`. `executable` = the AppImage path from the `APPIMAGE` environment variable | No-op: the Inno Setup installer creates the shortcuts |
@@ -346,7 +348,7 @@ def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]: ...  
 - Every connection:
   - `isolation_level=None` (transactions only through `transaction()`);
   - `PRAGMA journal_mode=WAL`, `synchronous=NORMAL`, `foreign_keys=ON`, `busy_timeout=5000`;
-  - `sqlite_vec.load(conn)` (requires `enable_load_extension`; that the bundled Python supports it on both systems is checked in M0).
+  - `sqlite_vec.load(conn)` between `enable_load_extension(True)` and `enable_load_extension(False)` (checked in M0 on Linux and in the Windows VM).
 - One connection per thread and per process. Connections are never shared across processes: the worker opens its own.
 - `read_only=True` opens with the URI `file:…?mode=ro`. It is used to validate and plan imports from `.ardb` files, which are never modified.
 - On open, `open_db` checks `meta` (§4.7):
@@ -373,7 +375,7 @@ The DDL is in HLD §5. It moves into this section, with the migration list, when
     embedding  float[1024] distance_metric=cosine
   );
   ```
-  Filtered KNN: `WHERE embedding MATCH ? AND k = ? AND session_id IN (…)`. If M0 shows that `IN` is not supported on metadata columns, the fallback is one KNN query per selected session, with the results merged by distance.
+  Filtered KNN: `WHERE embedding MATCH ? AND k = ? AND session_id IN (…)`, with every session id bound as a parameter. M0 confirmed that `IN` works on `vec0` metadata columns (sqlite-vec 0.1.9); a 50k-vector brute-force KNN takes ~0.1 s on the dev machine.
 - FTS rows (`chunks_fts`, external content) are written explicitly in the same transaction as `chunks`, without triggers.
 
 ### 4.4 Repositories and stage transactions (`repo.py`)
@@ -565,7 +567,7 @@ The model pack is described by `manifest.json` at the root of the models directo
   - `asr_light`: large-v3-turbo. It is used both on the GPU (fp16, ADR-0004) and on the CPU (int8);
   - `embedding`;
   - `reranker`.
-- **`vram_mb`** is the measured peak VRAM of the model at the default batch size. It is measured when the pack is built (M0) and used for the pre-check in §5.3.
+- **`vram_mb`** is the measured peak VRAM of the model at the default batch size, used for the pre-check in §5.3. M0 values on the RTX 3060: `asr` large-v3 fp16 batch 2 ~4600, `embedding` fp16 ~1200, `reranker` fp16 ~1200.
 
 ```python
 class ModelRegistry:
@@ -661,7 +663,7 @@ class ModeManager:
     In both cases „Przerwij teraz” stays available.
 - **VRAM release check between modes:**
   - The baseline `free_vram_mb()` is recorded at startup, before any model is loaded.
-  - After the retrieval models are released, or after the worker exits, `wait_for_vram(baseline − 200 MB)` must succeed within 5 s.
+  - After the retrieval models are released, or after the worker exits, `wait_for_vram(baseline − 200 MB)` must succeed within 5 s. The margin covers the CUDA context that stays in the GUI process after its ONNX sessions are dropped (~130 MB in M0, constant over repeated cycles).
   - When it does not, the transition continues with a warning in the log and the Diagnostics report. This is only possible for the retrieval models: the worker process exit always frees its memory.
 
 ### 5.4 Retrieval models (`onnx.py`)
@@ -742,7 +744,7 @@ def search(query: str, top_n: int, sessions: set[int] | None) -> list[SearchResu
 
 Steps, in order: `normalize` → `bm25_candidates` and `dense_candidates` in parallel (50 each) → `rrf(k=60)` → `rerank` → `dedupe_overlapping` → `locate_segment` (3 s pre-roll).
 
-- TODO: the `SearchResult` structure, quoted phrase handling (FTS5 syntax), highlighting, time budgets.
+- TODO: the `SearchResult` structure, quoted phrase handling (FTS5 syntax), highlighting, time budgets; progress reporting and cancellation of a running query (CPU reranking takes ~15–25 s; a new query cancels the running one, ADR-0014).
 
 ## 8. GUI (`ard.ui`) `[design]`
 
@@ -845,9 +847,11 @@ The report, shown in „Pomoc → Diagnostyka” and attached to crash files, co
 
 The „Pełna weryfikacja modeli” (*Full model verification*) button runs `registry.check(full=True)` in the background and appends the result.
 
-## 10. Tests `[design]`
+## 10. Tests `[in progress]`
 
-The project follows **TDD**: test first, then implementation. The process is described by the skill `.claude/skills/tdd/SKILL.md`.
+Exists (M0): the directory layout, the pytest configuration (§10.1) and the `ard_home` fixture. Missing: all tests, the other fixtures (§10.2), the fakes (§10.3), the media manifest (§10.5) and the CI and release workflows (§10.6, §10.7).
+
+Tests cover the meaningful parts of the project (ADR-0012): pure logic, the DB layer, the cross-cutting invariants, GUI state mapping, security-relevant input handling and bug fixes. Those parts follow **TDD**: test first, then implementation. Scaffolding, thin library wrappers, widget layout, spikes, packaging and `tools/` have no tests. The process is described by the skill `.claude/skills/tdd/SKILL.md`.
 
 - **Layout:**
   - `tests/unit/` (pure logic);
@@ -859,9 +863,10 @@ The project follows **TDD**: test first, then implementation. The process is des
   - `slow`: e.g. the interruption "chaos" test;
   - `models`: requires the model pack;
   - `gpu`: requires CUDA;
+  - `media`: requires real recordings (`ARD_TEST_MEDIA`);
   - `windows_only` / `linux_only`.
 
-  The default run excludes `slow`, `models` and `gpu`.
+  The default run excludes `slow`, `models`, `gpu` and `media`.
 - **Fakes** (`tests/fakes.py`):
   - `FakeASR`;
   - `FakeEmbedder`: deterministic vectors from tokens;
@@ -891,7 +896,8 @@ These are development-only dependencies, never bundled in the installer:
 
 ```toml
 [tool.pytest.ini_options]
-addopts = "--disable-socket --allow-unix-socket -m 'not slow and not models and not gpu' --strict-markers"
+testpaths = ["tests"]
+addopts = "--disable-socket --allow-unix-socket -m 'not slow and not models and not gpu and not media' --strict-markers"
 timeout = 60
 markers = [
   "slow: long-running (chaos interruption, multi-recording pipeline)",
@@ -946,7 +952,9 @@ Generated media are created in `tmp_path` (or a session-scoped cache directory) 
 ### 10.5 Real media and models
 
 - **`ARD_TEST_MEDIA`** points to a directory **outside the repository** with real recordings (client samples, Polish speech). Client files never enter git.
-  - The repository contains only `tests/media_manifest.toml`: expected file names, SHA-256 and a short description of what each file covers (codec, VBR, missing index, duration).
+  - The repository contains only `tests/media_manifest.toml`: a neutral ID per file (`sample_01`, …), its SHA-256 and what it covers (codec, VBR, missing index, duration). It contains **no real file names** (HLD §8.6, ADR-0011).
+  - The mapping from IDs to real file names is `media_map.toml` inside `ARD_TEST_MEDIA`, never in the repository.
+  - `media` tests assert structural properties only (duration, timestamps, seeking, statuses), never transcript text, and their messages print IDs, not file names.
   - Tests marked `media` are skipped with a clear reason when the variable is not set, and fail when a listed file is missing or has a different checksum.
 - **`ARD_MODELS_DIR`** points to an installed model pack for the `models` and `gpu` tests, which are skipped with a reason when it is not set.
 - These tests run on the dev machine: before a milestone is closed (`milestone` skill) and before a release. They never run in CI.
@@ -958,7 +966,7 @@ Generated media are created in `tmp_path` (or a session-scoped cache directory) 
 | Job | Runner | Steps |
 |---|---|---|
 | `test` | matrix `ubuntu-latest`, `windows-latest`; Python 3.12 | `uv sync --frozen`, `ruff check`, `ruff format --check`, `mypy`, `lint-imports` (import directions, §1), `pytest --cov` (fast suite) |
-| `coverage` | `ubuntu-latest`, after `test` | Merges the coverage of both runners; **fails below 85 %** for `ard.core` (without `ard.core.platform`), `ard.ingest` and `ard.retrieval`. `ard.ui` and `ard.core.platform` are reported but excluded from the threshold |
+| `coverage` | `ubuntu-latest`, after `test` | Merges the coverage of both runners; **fails below 85 %** for the logic modules only (ADR-0012): `ard.core.config`, `ard.core.paths`, `ard.core.db`, `ard.core.text`, `ard.core.models.mode_manager`, `ard.ingest.chunking`, `ard.ingest.glossary`, `ard.ingest.pipeline` and `ard.retrieval`. Everything else is reported but excluded from the threshold |
 
 - CI never downloads models and never needs a GPU. It only uses fakes and generated media.
 - The uv cache is enabled. Each job has a timeout of 30 min.
@@ -1004,7 +1012,19 @@ changelog_file = "docs/CHANGELOG.md"
 parse_squash_commits = false
 ```
 
-## 11. Build and packaging `[design]`
+## 11. Build and packaging `[in progress]`
+
+Exists: the project, dependencies and tool configuration (§11.0). Missing: `ard/compat.py` and „Co nowego” (§11.1), packaging (§11.2).
+
+### 11.0 Project and dependencies
+
+- `pyproject.toml` (hatchling, `src/` layout), Python `>=3.12,<3.13` (`.python-version`), lock file `uv.lock`. Entry point `ard = "ard.__main__:main"`.
+- `ard.__main__.main()` calls `multiprocessing.freeze_support()`, forces the `spawn` start method and sets `HF_HUB_OFFLINE=1` before dispatching the command (`gui` by default; `ingest`, `search`, `export`, `import`).
+- The CUDA 12 runtime comes from the `nvidia-*-cu12` wheels (`cuda-runtime`, `cublas`, `cudnn` 9, `cufft`, `curand`). `onnxruntime-gpu` is pinned to `>=1.26,<1.27`, the last PyPI build for CUDA 12 (1.27+ require CUDA 13; ADR-0016). The libraries must be loaded before a CUDA session is created (§3.4; in M0 only `spikes/m0/_common.py` does this).
+- `faster-whisper` depends on the CPU-only `onnxruntime`, which installs the same import package as `onnxruntime-gpu` and would overwrite it. It is removed with a uv override (`override-dependencies = ["onnxruntime; sys_platform == 'never'"]`); `onnxruntime-gpu` provides both the CUDA and the CPU execution providers.
+- `[tool.uv] required-environments` lists Linux x86_64 and Windows AMD64, so the lock file only contains versions with wheels for both platforms. `nvidia-cublas-cu12` is held below 12.9.3 (12.9.3.x has no Windows wheel), so both platforms use the same CUDA libraries (HLD §8.2).
+- Dependency groups (never bundled): `dev` (tests, `ruff`, `mypy`, `import-linter`; installed by default), `eval` (§12), `spike` (CPU `torch` from the PyTorch CPU index, `transformers`, `onnx`, `pyinstaller`; ONNX export uses `torch.onnx.export` directly; used by `spikes/` and the model pack builder).
+- Tool configuration in `pyproject.toml`: pytest (§10.1), `ruff` (Markdown excluded), `mypy --strict` on `ard`, `import-linter` (§1, §12), python-semantic-release (§10.7).
 
 ### 11.1 Versions and compatibility (ADR-0008)
 
@@ -1019,12 +1039,13 @@ parse_squash_commits = false
 
 ### 11.2 Packaging
 
-- TODO: `ard.spec` (hidden imports, bundled CUDA libraries, `sqlite-vec`), AppImage, Inno Setup, model pack build.
+- TODO: `ard.spec`, AppImage, Inno Setup, model pack build (Gemma terms, NOTICE and modification note for the reranker, ADR-0015).
+- M0 findings for `ard.spec`: `collect_dynamic_libs` does not find the `nvidia-*-cu12` namespace packages, and `sqlite_vec/vec0.*` is not collected automatically; both are added explicitly (`spikes/m0/smoke.spec`).
 
 
 ## 12. Evaluation tooling (`tools/eval`) `[design]`
 
-Dev machine only (ADR-0005). The code lives outside `src/ard/`. It may import `ard.*`, but `ard.*` never imports `tools.eval`, MLflow, `ranx` or `jiwer`. `lint-imports` enforces this with a forbidden-import contract.
+Dev machine only (ADR-0005). The code lives outside `src/ard/`. It may import `ard.*`, but `ard.*` never imports `tools`, MLflow, `ranx`, `jiwer`, `ollama`, `torch` or `transformers`. `lint-imports` enforces this with a forbidden-import contract.
 
 ### 12.1 Layout
 
@@ -1032,10 +1053,10 @@ Dev machine only (ADR-0005). The code lives outside `src/ard/`. It may import `a
 tools/eval/
 ├── docker-compose.yml     # mlflow (port 5000) + postgres + ollama; named volumes
 ├── README.md              # how to start the stack and run evaluations
-├── dataset/
-│   ├── queries.yaml       # the labelled test set (committed; contains query texts and time ranges, no media)
-│   └── asr_refs/          # manually corrected reference transcripts (committed only with the client's consent, otherwise in ARD_TEST_MEDIA)
-├── baseline.json          # last accepted metrics (committed)
+├── data/                  # git-ignored: client data (HLD §8.6, ADR-0011), backed up separately
+│   ├── queries.yaml       # the labelled test set (query texts and time ranges)
+│   └── asr_refs/          # manually corrected reference transcripts
+├── baseline.json          # last accepted aggregate metrics (committed; no query texts)
 ├── run.py                 # `python -m tools.eval.run <suite> [--param k=v ...]`
 ├── annotate.py            # CLI for building queries.yaml with local LLM suggestions
 └── suites/                # retrieval.py, asr.py, perf.py, crossplatform.py
@@ -1044,6 +1065,8 @@ tools/eval/
 The evaluation dependencies are the `eval` group in `pyproject.toml`: `mlflow`, `ranx`, `jiwer`, `pyyaml`, `ollama` (client). Runs use `uv run --group eval python -m tools.eval.run …`.
 
 ### 12.2 Test set format (`queries.yaml`)
+
+The file lives in the git-ignored `tools/eval/data/`, because its queries and ranges are derived from client recordings (HLD §8.6). The example below is invented.
 
 ```yaml
 version: 1
@@ -1106,7 +1129,7 @@ queries:
   1. The tool picks fragments, either at random with a seed or from a list.
   2. It shows the transcript text with timestamps.
   3. It asks the local LLM (Ollama, a Polish-capable model such as Bielik, quantized to fit in the 6 GB of VRAM on its own) for 1–3 candidate queries of different types.
-  4. The developer accepts, edits or rejects each one, and can adjust the time range. Accepted entries are appended to `queries.yaml` with their `source`.
+  4. The developer accepts, edits or rejects each one, and can adjust the time range. Accepted entries are appended to `tools/eval/data/queries.yaml` with their `source`.
 - **Mix of queries:** at least 30 % of the queries must be written from scratch by the developer (`source: manual`), so the set is not biased towards what an LLM finds easy. `annotate.py stats` reports the mix.
 - **Network:** the Ollama client connects only to `localhost`; the tool refuses any other host.
 - **GPU:** Ollama and the app's models share the GPU. `run.py` checks that the Ollama container holds no model in VRAM (Ollama API `/api/ps`) before a GPU run, and asks to unload it otherwise.
@@ -1133,3 +1156,10 @@ queries:
 | 2026-11-28 | §10.7 release workflows and python-semantic-release configuration; §11.1 version source (ADR-0009) |
 | 2026-11-28 | §10.7: default branch is `dev` |
 | 2026-11-29 | §10.7: changelog moved to `docs/CHANGELOG.md` (`changelog_file` in the PSR configuration) |
+| 2026-12-01 | §10.5: media manifest with neutral IDs only, ID-to-file mapping in `ARD_TEST_MEDIA`; §12.1, §12.2, §12.5: evaluation test set moved to the git-ignored `tools/eval/data/` (ADR-0011) |
+| 2026-12-01 | §10, §10.6: tests only for meaningful logic and invariants; coverage threshold limited to the logic modules (ADR-0012) |
+| 2026-12-01 | §1 `[in progress]`: package skeleton; §10.1 fast suite also excludes `media`; §11.0 project, dependencies and tool configuration |
+| 2026-12-01 | §4.1, §4.3: sqlite-vec loading and `IN` filter on the metadata column confirmed in M0; onnxruntime-gpu CUDA 12 pin in §11.0 |
+| 2026-12-02 | §2.2 default `batch_size` 2 (ADR-0013); §5.2 measured `vram_mb`; §5.3 VRAM margin explained by the resident CUDA context (M0) |
+| 2026-12-02 | M0 closing audit: §2.2–§2.4 batch size wording and examples; §3.4 CUDA preload order; §4.1 Windows check; §7 progress and cancellation TODO (ADR-0014); §10, §11 `[in progress]`; `media` marker; §11.0 moved before §11.1; §11.2 packaging findings; §12 import contract |
+| 2026-12-03 | §3.4 Windows CUDA DLL loading by full path (M0 S8) |

@@ -50,7 +50,7 @@ Used for milestone branches (one PR per milestone, opened when the milestone is 
 3. **Description:** what and why, the HLD/LLD sections or ADRs affected, and how it was tested.
 4. **Before requesting the merge:**
    - CI `test` is green on Ubuntu and Windows;
-   - the TDD cycle is complete, with `invariant-reviewer` and `docs-sync` run (`.claude/skills/tdd/SKILL.md`);
+   - the meaningful logic and invariants are covered by tests written test-first (ADR-0012), and `invariant-reviewer` and `docs-sync` were run (`.claude/skills/tdd/SKILL.md`);
    - `docs/LLD.md` is updated, and `docs/HLD.md` + `docs/ADR.md` too if a decision changed.
 5. **Merge with a merge commit or a rebase merge. No squash:** every commit message is kept, because the version calculation and the changelog use them.
 

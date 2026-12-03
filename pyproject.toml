@@ -1,0 +1,171 @@
+[project]
+name = "ard"
+version = "0.0.0"
+description = "Audio Retrieval Desktop: offline hybrid search over Polish-language lecture recordings"
+readme = "README.md"
+license = "LicenseRef-PolyForm-Noncommercial-1.0.0"
+license-files = ["LICENSE.md"]
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  # GUI and media (HLD §3)
+  "pyside6>=6.8",
+  "av>=14",
+  # ASR (CTranslate2, no PyTorch)
+  "faster-whisper>=1.1",
+  # Embedding / reranker inference
+  # 1.26 is the last PyPI build for CUDA 12; 1.27+ need CUDA 13 (driver >= 580), see M0 notes
+  "onnxruntime-gpu>=1.26,<1.27",
+  "tokenizers>=0.21",
+  "numpy>=2",
+  # CUDA 12 runtime from pip wheels, shared by CTranslate2 and ONNX Runtime (HLD §8.1)
+  "nvidia-cuda-runtime-cu12",
+  "nvidia-cublas-cu12<12.9.3",  # 12.9.3.x has no Windows wheel
+  "nvidia-cudnn-cu12>=9,<10",
+  "nvidia-cufft-cu12",
+  "nvidia-curand-cu12",
+  "nvidia-ml-py>=12",
+  # Storage and text
+  "sqlite-vec>=0.1.6",
+  "pystempel>=1.2",
+  "pypdfium2>=4.30",
+  "wordfreq>=3.1",
+  "rapidfuzz>=3.10",
+  # Platform
+  "platformdirs>=4.3",
+]
+
+[project.scripts]
+ard = "ard.__main__:main"
+
+[dependency-groups]
+dev = [
+  "pytest>=8.3",
+  "pytest-socket>=0.7",
+  "pytest-timeout>=2.3",
+  "pytest-qt>=4.4",
+  "pytest-cov>=6",
+  "hypothesis>=6.120",
+  "ruff>=0.8",
+  "mypy>=1.13",
+  "import-linter>=2.1",
+]
+eval = [
+  "mlflow>=2.18",
+  "ranx>=0.3.20",
+  "jiwer>=3.0",
+  "pyyaml>=6",
+  "ollama>=0.4",
+]
+# Dev-machine only: model export for spikes and the model pack builder; never bundled.
+spike = [
+  "torch>=2.5",
+  "transformers>=4.46",
+  "onnx>=1.17",
+  "pyinstaller>=6.11",
+]
+
+[tool.uv]
+default-groups = ["dev"]
+# Every locked package must have wheels for both target platforms (HLD §8.4); without this
+# uv may lock a version that exists only for Linux (e.g. nvidia-cublas-cu12 12.9.3.13).
+required-environments = [
+  "sys_platform == 'linux' and platform_machine == 'x86_64'",
+  "sys_platform == 'win32' and platform_machine == 'AMD64'",
+]
+# faster-whisper depends on the CPU-only onnxruntime, which would overwrite the files of
+# onnxruntime-gpu (same import package); onnxruntime-gpu covers both CPU and CUDA EPs.
+override-dependencies = ["onnxruntime; sys_platform == 'never'"]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ard"]
+
+# --- Tests (LLD §10.1) ------------------------------------------------------
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--disable-socket --allow-unix-socket -m 'not slow and not models and not gpu and not media' --strict-markers"
+timeout = 60
+markers = [
+  "slow: long-running (chaos interruption, multi-recording pipeline)",
+  "models: needs the real model pack (ARD_MODELS_DIR)",
+  "gpu: needs CUDA",
+  "media: needs real recordings (ARD_TEST_MEDIA)",
+  "windows_only",
+  "linux_only",
+]
+
+# --- Lint and types ---------------------------------------------------------
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests", "tools", "spikes"]
+extend-exclude = ["*.md"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "S", "PTH", "RUF"]
+ignore = []
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]
+"spikes/**" = ["S101", "T201"]
+
+[tool.mypy]
+python_version = "3.12"
+packages = ["ard"]
+mypy_path = "src"
+strict = true
+ignore_missing_imports = true
+
+# --- Import directions (LLD §1, §12) ----------------------------------------
+
+[tool.importlinter]
+root_packages = ["ard"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Layers: ui -> ingest | retrieval -> core"
+type = "layers"
+layers = ["ard.ui", "ard.ingest | ard.retrieval", "ard.core"]
+
+[[tool.importlinter.contracts]]
+name = "ard never imports evaluation tooling or heavy dev-only libraries"
+type = "forbidden"
+source_modules = ["ard"]
+forbidden_modules = ["tools", "mlflow", "ranx", "jiwer", "ollama", "torch", "transformers"]
+
+# --- Releases (LLD §10.7, ADR-0009) ------------------------------------------
+
+[tool.semantic_release]
+version_toml = ["pyproject.toml:project.version"]
+commit_message = "chore: release v{version}"
+tag_format = "v{version}"
+major_on_zero = false
+allow_zero_version = true
+build_command = ""
+
+[tool.semantic_release.branches.main]
+match = "main"
+
+[tool.semantic_release.changelog]
+mode = "update"
+insertion_flag = "<!-- version list -->"
+exclude_commit_patterns = ['''^(docs|test|refactor|build|ci|chore|style)(\(.*\))?: ''']
+
+[tool.semantic_release.changelog.default_templates]
+changelog_file = "docs/CHANGELOG.md"
+
+[tool.semantic_release.commit_parser_options]
+parse_squash_commits = false
