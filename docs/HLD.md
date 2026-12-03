@@ -3,7 +3,7 @@
 
 | | |
 |---|---|
-| Version | 0.16 (draft) |
+| Version | 0.17 (draft) |
 | Date | 2026-12-03 |
 | Platform | One application, **Audio Retrieval Desktop (ARD)**, **installed on Linux x64 and Windows 10/11 x64** (equal target platforms). Development happens on Linux first, then the Windows version is verified and polished (§13). Machines: Linux (dev: indexing + tests) and Windows (client: mainly search). Both machines: Lenovo Legion, RTX 3060 Laptop 6 GB, different NVIDIA driver versions; CPU fallback |
 
@@ -753,14 +753,15 @@ Decisions about models and parameters (embedding, reranker, chunk size, overlap,
 | **Phase 1: Linux** | | |
 | M0 | Technical spike on Linux: PyAV + faster-whisper GPU + ONNX embedding + sqlite-vec + QMediaPlayer; tests on **generated AVI files** of the typical kinds (codecs, timestamp sync, seeking; the client's real files are deferred, ADR-0017); measuring VRAM and speed to fix the default parameters (ADR-0013); choosing the CUDA runtime (ADR-0016). Plus a short smoke test of the PyInstaller package in the Windows VM (start, CPU fallback, AVI playback, and **CUDA on the RTX 3060**, ADR-0018) to rule out blockers early | Confirmation that the stack works on the RTX 3060 and that there are no blockers for Windows |
 | M1 | `ard.core`: DB schema, configuration, paths, models, `platform` layer; CI `pytest` on Linux + Windows (CPU) | Library with tests on both systems |
+| M1a | Release pipeline (ADR-0020): `release` workflow (ADR-0009), `build/ard.spec`, AppImage on Ubuntu and Inno Setup installer on Windows built in GitHub Actions, test installers for pull requests into `main` | Every release carries both installers |
 | M2 | Ingestion CLI (`ard ingest`): scan → audio → ASR → chunking → embedding → DB; synthetic lecture set for CI (ADR-0019) | Indexed test set |
 | M3 | Retrieval CLI (`ard search`) + evaluation (§10), choice of models and parameters | Quality report, frozen parameters |
 | M4 | PDF glossary and hotwords; measuring the effect (Term Error Rate); comparing Whisper `int8_float16` (batch 8) with float16 (ADR-0013) | Decision on the default settings |
 | M5 | Main window (shared bar, tabs) + „Wyszukiwanie” tab (results, filter, player, transcript) | Working search in the GUI |
 | M6 | „Indeksowanie” tab (tree, queue, progress, glossary editing), mode manager (retrieval ↔ ingestion switching, VRAM release verification) + database export/import (replace/merge) | Complete application, A↔B migration test |
-| M7 | Offline model pack, first-run wizard, AppImage + desktop integration, test on a clean Linux | **Version 1.0-linux** (complete, used on the dev machine) |
+| M7 | Offline model pack, first-run wizard, desktop integration of the AppImage (pipeline from M1a), test on a clean Linux | **Version 1.0-linux** (complete, used on the dev machine) |
 | **Phase 2: Windows** | | |
-| M8 | Windows build in GitHub Actions (PyInstaller + Inno Setup, ADR-0009), Windows-specific fixes (paths, file locks, CUDA DLLs, codecs), Inno Setup installer, tests on a clean Windows (VM snapshots) | `.exe` installer passing the tests in the VM (CPU mode and CUDA, ADR-0018) |
+| M8 | Windows build completed (pipeline from M1a, ADR-0020), Windows-specific fixes (paths, file locks, CUDA DLLs, codecs), Inno Setup installer, tests on a clean Windows (VM snapshots) | `.exe` installer passing the tests in the VM (CPU mode and CUDA, ADR-0018) |
 | M9 | Tests on the client's laptop: GPU/driver, importing the database from Linux, comparing Linux vs Windows results (§8.2), performance, AVI playback; checks on the client's real recordings if not done earlier (ADR-0017) | **Version 1.0** on both systems |
 
 ## 14. Possible extensions (v2+)

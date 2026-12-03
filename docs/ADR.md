@@ -31,6 +31,7 @@ Rules:
 | [ADR-0017](#adr-0017-checks-on-the-clients-real-recordings-deferred-from-m0) | Checks on the client's real recordings deferred from M0 | Accepted | 2026-12-02 |
 | [ADR-0018](#adr-0018-windows-gpu-tests-run-from-m0) | Windows GPU tests run from M0 | Accepted | 2026-12-02 |
 | [ADR-0019](#adr-0019-synthetic-polish-lecture-set-for-ci-client-data-tested-only-locally) | Synthetic Polish lecture set for CI; client data tested only locally | Accepted | 2026-12-03 |
+| [ADR-0020](#adr-0020-release-pipeline-built-between-m1-and-m2) | Release pipeline built between M1 and M2 | Accepted | 2026-12-03 |
 
 ---
 
@@ -462,3 +463,23 @@ A synthetic test set is built from scratch: short lectures in several specialist
 - The text-to-speech model must allow redistribution of its output; it is chosen in M2.
 - The dataset needs a release tag outside the `v*` scheme of python-semantic-release, e.g. `testdata-v<N>`; how it is created is described in `docs/WORKFLOW.md` when the generator exists.
 - CI gains a download step: the only network access of the tests, with a pinned checksum.
+
+## ADR-0020: Release pipeline built between M1 and M2
+
+Status: Accepted · Date: 2026-12-03 · Supersedes: —
+Affects: HLD §9, §13 (new M1a, M7, M8)
+
+### Context
+ADR-0009 builds the installers in the release workflow, but HLD §13 scheduled the AppImage for M7 and the Windows installer for M8. Packaging problems (bundle size with the CUDA libraries, PyInstaller hooks, Inno Setup) would then show up only at the end.
+
+### Decision
+A milestone M1a between M1 and M2 builds the release pipeline on the application as it is: the `release` workflow of ADR-0009, `build/ard.spec`, the AppImage on Ubuntu and the Inno Setup installer on Windows, and test installers as CI artifacts for pull requests into `main`. From then on every release carries both installers. The offline model pack, the first-run wizard, desktop integration and the clean-system tests stay in M7 and M8.
+
+### Alternatives considered
+- Keep packaging in M7/M8: packaging risks are found late.
+- A slice inside M1: mixes the core library with build work in one milestone PR.
+
+### Consequences
+- M7 and M8 build on a working pipeline instead of creating it.
+- The repository secret `RELEASE_TOKEN` must exist before the first release (created by the user).
+- Code signing of the Windows installer is not decided; until it is, SmartScreen warns on install.
