@@ -56,7 +56,7 @@ ui ──► retrieval ──► core
 
 Neither module imports Qt: both are also used by the worker process and the CLI.
 
-### 2.1 Application directories (`ard.core.appdirs`)
+### 2.1 Application directories (`ard.core.appdirs`) `[implemented]`
 
 All locations from HLD §4.1 are resolved in one place. No other module computes application paths.
 
@@ -73,7 +73,8 @@ def default_db_path() -> Path: ...  # data_dir() / "index.db"
 ```
 
 - Implemented with `platformdirs`: `appauthor=False` (no vendor subfolder on Windows), `roaming=True` only for `config_dir()`.
-- **`ARD_HOME` environment variable:** when set, every directory is placed under it (`$ARD_HOME/config`, `/data`, `/state`, `/temp`). It is used by tests (with `tmp_path`, so they never touch the real home) and allows a portable setup.
+- **`ARD_HOME` environment variable:** when set and non-empty, the base directories are placed under it: `$ARD_HOME/config`, `/data`, `/state`, `/temp`. The derived ones follow them (`state/logs`, `data/models`, `data/index.db`). A relative value is made absolute against the current directory; an empty value counts as unset. The variable is read at every call. It is used by tests (with `tmp_path`, so they never touch the real home) and allows a portable setup.
+- Without `ARD_HOME`, `temp_dir()` is `Path(tempfile.gettempdir()) / APP_NAME`, computed at call time. On Windows `data_dir()` and `state_dir()` are the same folder (`%LOCALAPPDATA%\AudioRetrieval`), so `logs/`, `models/` and `index.db` are siblings there.
 - The functions only compute paths. Directories are created lazily, by the code that writes into them (`mkdir(parents=True, exist_ok=True)`).
 
 ### 2.2 Data model
@@ -1184,3 +1185,4 @@ queries:
 | 2026-12-02 | M0 closing audit: §2.2–§2.4 batch size wording and examples; §3.4 CUDA preload order; §4.1 Windows check; §7 progress and cancellation TODO (ADR-0014); §10, §11 `[in progress]`; `media` marker; §11.0 moved before §11.1; §11.2 packaging findings; §12 import contract |
 | 2026-12-03 | §3.4 Windows CUDA DLL loading by full path (M0 S8) |
 | 2026-12-03 | M1 S1: §1 implemented modules; §8.2 `strings.py`; §9.1 codes, params and pickling, §9.2 `error_message`; §3.1 and §4.7 errors defined in `ard.core.errors`; §10, §10.1 marker hook, Hypothesis profile, coverage paths; §10.6 CI implemented, job timeouts |
+| 2026-12-03 | M1 S2: §2.1 implemented (`ARD_HOME` rules, temp directory) |
