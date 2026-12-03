@@ -675,7 +675,6 @@ def test_linux_system_dirs_are_fixed_os_folders() -> None:
             "/lib32",
             "/lib64",
             "/proc",
-            "/run",
             "/sbin",
             "/sys",
             "/usr",
@@ -685,7 +684,10 @@ def test_linux_system_dirs_are_fixed_os_folders() -> None:
     assert LinuxPlatform().system_dirs() == expected
 
 
-@pytest.mark.parametrize("allowed", ["/", "/home", "/tmp", "/media", "/mnt"])  # noqa: S108
+@pytest.mark.parametrize(
+    "allowed",
+    ["/", "/home", "/tmp", "/media", "/mnt", "/run", "/run/media"],  # noqa: S108
+)
 def test_linux_system_dirs_exclude_user_locations(allowed: str) -> None:
     assert Path(allowed) not in LinuxPlatform().system_dirs()
 

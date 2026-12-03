@@ -1,9 +1,12 @@
 """Root folder: RootFolder, LocateResult, SampleCheck, NON_SESSION_DIRS (LLD §3.2).
 
-Covers ADR-0001 (every first-level folder is a session, only hidden/OS folders are
-skipped), the "Portable paths" invariant for locating recordings whose on-disk name
-differs in case or Unicode normalization (HLD §4.2), and the deterministic startup
-sample check (HLD §7.4). All names are synthetic; everything lives under tmp_path.
+Covers session listing under ADR-0022 (a session is a first-level folder holding at
+least one recording; hidden and OS folders are skipped; ADR-0001 is superseded), the
+"Portable paths" invariant for locating recordings whose on-disk name differs in case
+or Unicode normalization (HLD §4.2), and the deterministic startup sample check
+(HLD §7.4). The structure rules themselves (problems(), recordings(), extensions,
+skipped names) are in test_paths_structure.py. All names are synthetic; everything
+lives under tmp_path.
 """
 
 from __future__ import annotations
@@ -56,13 +59,26 @@ def root(tmp_path: Path) -> Path:
 # --- exports and data classes ---------------------------------------------------
 
 
-def test_paths_exports_root_folder_api() -> None:
-    for name in ("NON_SESSION_DIRS", "RootFolder", "LocateResult", "SampleCheck"):
-        assert name in paths.__all__
+@pytest.mark.parametrize(
+    "name",
+    [
+        "DEFAULT_EXTENSIONS",
+        "FolderProblem",
+        "FolderProblemKind",
+        "NON_SESSION_DIRS",
+        "RootFolder",
+        "LocateResult",
+        "SampleCheck",
+    ],
+)
+def test_paths_exports_root_folder_api(name: str) -> None:
+    assert name in paths.__all__
+    assert hasattr(paths, name)
 
 
-def test_non_session_dirs_contains_system_volume_information() -> None:
-    assert "System Volume Information" in NON_SESSION_DIRS
+@pytest.mark.parametrize("name", ["System Volume Information", "lost+found"])
+def test_non_session_dirs_contains_os_folders(name: str) -> None:
+    assert name in NON_SESSION_DIRS
 
 
 def test_locate_result_is_frozen() -> None:
@@ -102,7 +118,7 @@ def test_root_folder_exists_false_for_file(tmp_path: Path) -> None:
 
 def test_session_dirs_lists_every_first_level_dir_sorted_by_name(root: Path) -> None:
     for name in ("materiały", "Sesja 1", "_tmp", "Sesja 10", "Sesja 2"):
-        (root / name).mkdir()
+        _make_file(root / name / "x.avi")
     expected = [root / n for n in sorted(["materiały", "Sesja 1", "_tmp", "Sesja 10", "Sesja 2"])]
     assert RootFolder(root).session_dirs() == expected
 
@@ -112,26 +128,27 @@ def test_session_dirs_lists_every_first_level_dir_sorted_by_name(root: Path) -> 
     [".git", ".stfolder", "$RECYCLE.BIN", "$Temp", "System Volume Information"],
 )
 def test_session_dirs_skips_hidden_and_os_dirs(root: Path, name: str) -> None:
-    (root / name).mkdir()
-    (root / "Sesja").mkdir()
+    _make_file(root / name / "x.avi")
+    _make_file(root / "Sesja" / "x.avi")
     assert RootFolder(root).session_dirs() == [root / "Sesja"]
 
 
 def test_session_dirs_skips_non_session_dirs_case_insensitively(root: Path) -> None:
-    (root / "SYSTEM VOLUME INFORMATION").mkdir()
-    (root / "Sesja").mkdir()
+    _make_file(root / "SYSTEM VOLUME INFORMATION" / "x.avi")
+    _make_file(root / "Sesja" / "x.avi")
     assert RootFolder(root).session_dirs() == [root / "Sesja"]
 
 
 def test_session_dirs_ignores_files_in_root(root: Path) -> None:
     _make_file(root / "notatka.txt")
     _make_file(root / "nagranie.avi")
-    (root / "Sesja").mkdir()
+    _make_file(root / "Sesja" / "x.avi")
     assert RootFolder(root).session_dirs() == [root / "Sesja"]
 
 
 def test_session_dirs_ignores_nested_dirs(root: Path) -> None:
-    (root / "Sesja" / "pod").mkdir(parents=True)
+    _make_file(root / "Sesja" / "x.avi")
+    _make_file(root / "Sesja" / "pod" / "y.avi")
     assert RootFolder(root).session_dirs() == [root / "Sesja"]
 
 
@@ -146,7 +163,7 @@ def test_session_dirs_empty_for_empty_root(root: Path) -> None:
 @pytest.mark.linux_only
 def test_session_dirs_includes_symlink_to_directory(root: Path, tmp_path: Path) -> None:
     target = tmp_path / "elsewhere"
-    target.mkdir()
+    _make_file(target / "x.avi")
     (root / "Dowiązanie").symlink_to(target, target_is_directory=True)
     assert RootFolder(root).session_dirs() == [root / "Dowiązanie"]
 
@@ -503,9 +520,9 @@ def test_locate_does_not_escape_root_with_dot_dot(root: Path) -> None:
 )
 def test_session_dirs_skips_only_the_entry_that_cannot_be_checked(root: Path) -> None:
     good = root / "Sesja"
-    good.mkdir(parents=True)
+    _make_file(good / "x.avi")
     locked = root.parent / "locked"
-    (locked / "inner").mkdir(parents=True)
+    _make_file(locked / "inner" / "x.avi")
     (root / "Zła").symlink_to(locked / "inner")
     locked.chmod(0o600)  # no search permission: stat of the link target fails with EACCES
     try:

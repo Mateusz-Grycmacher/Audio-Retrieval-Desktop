@@ -21,7 +21,7 @@ SYSTEM_DIRS = tuple(
     Path(p)
     for p in (
         "/bin", "/boot", "/dev", "/etc", "/lib", "/lib32", "/lib64",
-        "/proc", "/run", "/sbin", "/sys", "/usr", "/var",
+        "/proc", "/sbin", "/sys", "/usr", "/var",
     )
 )  # fmt: skip
 

@@ -231,14 +231,28 @@ Violations raise `InvalidRelPath`. Leading or trailing spaces in a segment and W
 ### 3.2 Root folder and locating files on disk `[implemented]`
 
 ```python
-NON_SESSION_DIRS = frozenset({"System Volume Information"})   # plus names starting with "." or "$" (ADR-0001)
+DEFAULT_EXTENSIONS: tuple[str, ...] = (".avi", ".mp4", ".mkv", ".mov", ".wmv", ".webm", ".m4v",
+                                       ".mp3", ".wav", ".m4a")   # default of IngestConfig.extensions (§2)
+NON_SESSION_DIRS = frozenset({"System Volume Information", "lost+found"})
+# plus names starting with "." or "$" and found.NNN (three digits), skipped at every level (ADR-0022)
+
+FolderProblemKind = Literal["missing", "drive_root", "home", "system_dir",
+                            "recordings_in_root", "no_sessions"]
+
+@dataclass(frozen=True)
+class FolderProblem:
+    kind: FolderProblemKind
+    paths: tuple[Path, ...] = ()     # recordings_in_root: the offending files, sorted by name (string order)
 
 class RootFolder:
-    def __init__(self, path: Path) -> None: ...
+    def __init__(self, path: Path, extensions: Iterable[str] = DEFAULT_EXTENSIONS, *,
+                 system_dirs: Iterable[Path] | None = None, home: Path | None = None) -> None: ...
     @property
     def path(self) -> Path: ...
     def exists(self) -> bool: ...
-    def session_dirs(self) -> list[Path]: ...        # every first-level dir, except hidden/OS dirs (ADR-0001)
+    def problems(self) -> list[FolderProblem]: ...   # empty = the folder is accepted (ADR-0022)
+    def session_dirs(self) -> list[Path]: ...        # first-level folders holding >= 1 recording
+    def recordings(self, session_dir: Path) -> list[Path]: ...
     def to_rel(self, abs_path: Path) -> RelPath: ...
     def to_abs(self, rel: RelPath) -> Path: ...
     def locate(self, rel: RelPath) -> LocateResult: ...
@@ -255,7 +269,18 @@ class SampleCheck:               # counts of the sample, not the whole DB (HLD �
     found: int
 ```
 
-- **`session_dirs`** returns `root / name` for every first-level directory, sorted by name (plain string order), with names spelled as on disk (possibly NFD: compare with `session_of` via NFC or the caseless key). A symlink to a directory counts; an entry whose type cannot be checked (`OSError`, e.g. a symlink into an inaccessible folder) is skipped on its own. Names starting with `.` or `$` and names in `NON_SESSION_DIRS` (compared with `casefold`) are skipped. An `OSError` while listing the root (missing, unreadable) gives `[]`.
+**Structure rules (ADR-0022).**
+- **Skipped entries**, at every level (root, session, subfolders): folders whose name starts with `.` or `$`, matches `found.NNN` (three digits, case-insensitive) or is in `NON_SESSION_DIRS` (compared with `casefold`); files whose name starts with `.` (e.g. `._x.avi` resource forks from macOS). They are never sessions, never searched and never reported.
+- **Recording:** a file whose suffix, compared with `casefold`, is in `extensions` (normalized to lower case with a leading dot). The file name does not matter. `extensions` comes from `IngestConfig.extensions` (§2); `DEFAULT_EXTENSIONS` is its default.
+- **Session:** a first-level folder (not skipped) with at least one recording anywhere inside it, subfolders included. Other first-level folders are ignored silently.
+- **`problems()`** never raises and checks in this order:
+  1. `missing`: the path is not a directory (only this problem is returned).
+  2. Location (cheap, no listing; when any applies, the root is not scanned, so a whole drive is never walked): `drive_root` when `os.path.ismount(path)` or the path equals its anchor; `home` when the path equals the home folder or contains it (e.g. `/home`); `system_dir` when the path equals or lies inside one of `system_dirs`, unless it also lies inside the home folder (Fedora Silverblue keeps homes under `/var/home`). Both the literal path and its `os.path.realpath` are checked, so a link to a drive or an OS folder is refused too; paths are compared after `os.path.abspath` and `os.path.normcase`. Each applying kind is reported once. An error of `ismount` counts as "not a mount", and when `Path.home()` raises `RuntimeError` (no `HOME`/`USERPROFILE`) the home check is skipped.
+  3. Contents: `recordings_in_root` when recordings lie directly in the root (`paths` = those files); `no_sessions` when `session_dirs()` is empty. An `OSError` while listing the root gives `no_sessions`.
+
+  `system_dirs` defaults to `platform.current().system_dirs()` (§3.4), called on the first check, and `home` to `Path.home()`; tests inject both. The location result is computed once per instance. `problems()` lists folders (possibly on a network share), so the GUI calls it off the GUI thread.
+- **`session_dirs`** returns `root / name` for every session, sorted by name (plain string order), with names spelled as on disk (possibly NFD: compare with `session_of` via NFC or the caseless key). It returns `[]` when the location is refused (`drive_root`, `home`, `system_dir`) or the root cannot be listed. First-level folders that are mount points are skipped (choosing e.g. `/media/<user>` must not turn every drive into a session). A symlink to a directory counts; an entry whose type cannot be checked (`OSError`) is skipped on its own. Checking whether a first-level folder is a session stops at its first recording found.
+- **`recordings(session_dir)`** lists every recording inside `session_dir`, subfolders included, sorted by the path relative to `session_dir` (`/`-joined). Subfolders are visited in sorted name order, real folders before symlinked ones, and a folder already visited (same `os.path.realpath`) is not entered again: a recording reachable by several paths always gets the same path, the real one when it lies inside the session, and a link loop terminates. Subfolders (or link targets) that are mount points are not entered. Two session folders linked to the same target are both sessions with the same files; the fingerprint (§6) sees the duplicate. Unreadable folders and entries are skipped, and a missing `session_dir` gives `[]`; a first-level folder that cannot be listed is therefore not a session. This is the input of the scan (§6).
 - **`to_rel` / `to_abs`** delegate to the module functions (§3.1) with the root.
 - **`locate`** never raises. It first tries the exact path (`to_abs(rel).is_file()`): `exact`, with the rel's own spelling (on Windows the file system is case-insensitive, so this also covers a case difference there). Otherwise it walks segment by segment and compares directory entries by the canonical caseless key `NFC(casefold(NFD(name)))` (the same key as `find_case_collisions`, §3.3); intermediate segments match only directories, the last segment only files. This finds files whose case differs (a Windows copy) or whose names are stored in NFD (copied from macOS or through Samba). It runs on **both** systems.
   - Exactly one candidate per segment: `normalized`, with the on-disk path.
@@ -263,8 +288,7 @@ class SampleCheck:               # counts of the sample, not the whole DB (HLD �
   - No candidate, an invalid rel (`to_abs` raises `InvalidRelPath`, e.g. a `..` segment), a missing root or an `OSError` while listing or checking (e.g. no permission): `missing` and `path=None`.
   - Directory listings (subdirectory and file names) are cached per directory (LRU, 256 entries) for the lifetime of a `RootFolder`. The scan creates a new instance, so the cache never goes stale across scans. `session_dirs` uses the same cache. Listings come from `os.scandir`, so the entry type needs no extra `stat` per entry (SMB shares, USB drives). When a walk ends `missing`, or its `normalized` file no longer exists, `locate` drops the cached listings of the folders on that walk and walks once more, so a long-lived instance sees files copied in or renamed later. A `RootFolder` is not thread-safe: one instance per thread.
 - **`check_sample`** checks a deterministic sample of `sorted(set(rels))`: all of them when there are at most `sample`, otherwise the indices `i * n // sample` for `i` in `range(sample)`. `found` counts `exact` and `normalized` results. `sample < 1` raises `ValueError`. This keeps the startup check (HLD §7.4) fast for 500 h. The GUI shows the result and, when `found < checked`, suggests changing the folder. After a folder change, where HLD §7.4 shows „Znaleziono X z Y nagrań” for the whole DB, the GUI passes `sample=len(rels)`.
-- Every first-level folder is a session; no name is reserved (ADR-0001). Folders whose names start with `.` or `$`, and those in `NON_SESSION_DIRS`, are skipped silently: they are created by the OS or by sync tools.
-- Files lying directly in the root are not recordings. The scan (`ard.ingest.scan`, §6, not implemented yet) reports each of them as an issue of kind `outside_session` (§3.3), shown in the „Indeksowanie” tab; they never block indexing.
+- The GUI refuses a folder with `problems()` in „Wybierz folder źródłowy”, naming the reason (HLD §7.4), and the scan (§6) and indexing stay blocked while an already chosen folder has problems. Other files are ignored silently (ADR-0022).
 
 ### 3.3 Name validation (portability) `[implemented]`
 
@@ -273,8 +297,8 @@ class SampleCheck:               # counts of the sample, not the whole DB (HLD �
 class NameIssue:
     rel: RelPath
     kind: Literal["forbidden_char", "reserved_name", "trailing_dot_or_space",
-                  "segment_too_long", "path_too_long", "case_collision", "outside_session"]
-    severity: Literal["blocking", "warning", "info"]
+                  "segment_too_long", "path_too_long", "case_collision"]
+    severity: Literal["blocking", "warning"]
     detail: str
 
 def validate_rel(rel: RelPath, root: Path) -> list[NameIssue]: ...
@@ -291,14 +315,13 @@ Rules, applied on **every** OS (the database must work on Windows even when it i
 | `segment_too_long` | A segment is longer than 255 UTF-16 code units (as NTFS counts; a character outside the BMP counts twice) |
 | `path_too_long` | `str(to_abs(rel, root))` is longer than 259 UTF-16 code units: a warning only, because Windows long-path support is not guaranteed on the client machine. Skipped when `to_abs` raises `InvalidRelPath` (such a segment is already a `forbidden_char`) |
 | `case_collision` | Two different spellings of the same file or folder prefix have the same canonical caseless key `NFC(casefold(NFD(...)))`: `S/a.avi` + `S/A.avi` would overwrite each other on Windows, `Sesja/…` + `SESJA/…` would merge into one session, `S/a` + `S/A/b.avi` cannot exist on NTFS. `casefold` is deliberately stricter than NTFS (e.g. `ß` and `SS` collide) |
-| `outside_session` | A file lies directly in the root, outside any session folder (`info`) |
 
-Severity: `path_too_long` is a `warning`, `outside_session` is `info`, and all other kinds are `blocking`.
+Severity: `path_too_long` is a `warning`, all other kinds are `blocking`. Recordings lying directly in the root are not a name issue but a folder problem (`recordings_in_root`, §3.2, ADR-0022).
 
-- **`validate_rel(rel, root)`** checks one path, which must come from `normalize_rel`/`to_rel`: pure string and path arithmetic, no disk access, so `root` may be any path of the target flavour. It reports at most one issue per (segment, kind); the order of the list is unspecified. It never reports `case_collision` (needs the whole set) or `outside_session` (comes from the scan, §6).
+- **`validate_rel(rel, root)`** checks one path, which must come from `normalize_rel`/`to_rel`: pure string and path arithmetic, no disk access, so `root` may be any path of the target flavour. It reports at most one issue per (segment, kind); the order of the list is unspecified. It never reports `case_collision` (needs the whole set).
 - **`find_case_collisions(rels)`** compares every prefix (`S`, `S/a`, `S/a/b.avi`) of every distinct path by its caseless key. Identical duplicates are ignored. Every path with a prefix spelled differently in another path gets one `blocking` issue whose `detail` names those other paths; the result is sorted by `rel`.
 
-**Blocking rule (ADR-0002).** `start_ingestion` (§5) refuses to start when any recording **selected for indexing** has a `blocking` issue. This includes a case collision between a selected recording and any other file. The „Indeksowanie” tab always lists all issues in the root with their reason, and the confirmation dialog names the blocking ones. Issues in recordings that are not selected do not block the run. Files on disk are never renamed by the app. Enforcement in `start_ingestion` and the `outside_session` issues from the root scan are not implemented yet (§5 `[design]`, the scan in §6).
+**Blocking rule (ADR-0002).** `start_ingestion` (§5) refuses to start when any recording **selected for indexing** has a `blocking` issue. This includes a case collision between a selected recording and any other file. The „Indeksowanie” tab always lists all issues in the root with their reason, and the confirmation dialog names the blocking ones. Issues in recordings that are not selected do not block the run. Files on disk are never renamed by the app. Enforcement in `start_ingestion` is not implemented yet (§5 `[design]`).
 
 ### 3.4 Platform layer (`ard.core.platform`) `[in progress]`
 
@@ -357,7 +380,7 @@ The constructor parameters exist for tests: `None` means the real roots, `ctypes
 | `prepare_cuda_libs` | Preloads the libraries of the bundled `nvidia-*-cu12` wheels with `ctypes.CDLL(..., RTLD_GLOBAL)`, in the order used in M0: `cuda_runtime`, `cublas`, `cufft`, `curand`, `cuda_nvrtc`, `cudnn`; in each `<root>/<package>/lib/` every `lib*.so*`, sorted by name | `os.add_dll_directory()` for `<root>/<package>/bin/` of each package in the order `cuda_runtime`, `nvjitlink`, `cublas`, `cufft`, `curand`, `cuda_nvrtc`, `cudnn`, and every `*.dll` there loaded with `ctypes.WinDLL` by full path (`cublasLt*` first, the rest sorted by name); the directory handles are kept on the instance. The directory alone is not enough: ONNX Runtime then fails with error 126 on `cublasLt64_12.dll` (M0 S8). |
 | `atomic_replace` | `Path.replace` (`os.replace`) | `Path.replace`, 10 attempts in total, 100 ms apart, on `PermissionError` only (antivirus or the search indexer holding the file); then the last `PermissionError` is raised |
 | `lock_file` | Creates the lock file (mode `0o600`) if needed, then exclusive `fcntl.flock(LOCK_EX \| LOCK_NB)`; only `EWOULDBLOCK`/`EAGAIN` become `DbLocked`, other errors (e.g. `ENOLCK` on a file system without locks) propagate; released on close or process exit | Creates the lock file if needed, then `msvcrt.locking(LK_NBLCK)` on the first byte; only `EACCES`/`EDEADLOCK` become `DbLocked`, other errors propagate; `LK_UNLCK` on close; released on process exit, possibly with a short delay after a hard kill, so callers that just killed the holder retry briefly |
-| `system_dirs` | `/bin /boot /dev /etc /lib /lib32 /lib64 /proc /run /sbin /sys /usr /var` (not `/`, `/home`, `/tmp`, `/media`, `/mnt`) | `%SystemRoot%`, `%ProgramFiles%`, `%ProgramFiles(x86)%`, `%ProgramData%`, those that are set, without duplicates |
+| `system_dirs` | `/bin /boot /dev /etc /lib /lib32 /lib64 /proc /sbin /sys /usr /var` (not `/`, `/home`, `/tmp`, `/media`, `/mnt`, `/run`: removable drives mount under `/run/media/<user>` and GNOME network shares under `/run/user/<uid>/gvfs`) | `%SystemRoot%`, `%ProgramFiles%`, `%ProgramFiles(x86)%`, `%ProgramData%`, those that are set, without duplicates |
 | `install_desktop_entry` | Writes `~/.local/share/applications/ard.desktop` (with `MimeType=x-scheme-handler/ard;`) and the icon into `~/.local/share/icons/hicolor/256x256/apps/ard.png`. `executable` = the AppImage path from the `APPIMAGE` environment variable | No-op: the Inno Setup installer creates the shortcuts |
 | `remove_desktop_entry` | Deletes the files above and the `mimeapps.list` entry | No-op: the uninstaller handles it |
 | `register_uri_scheme` | Sets `x-scheme-handler/ard=ard.desktop` in `~/.config/mimeapps.list`, editing the file directly, preserving other entries and saving atomically (no `xdg-mime` subprocess) | Checks or repairs `HKCU\Software\Classes\ard` via `winreg`, which the installer normally creates |
@@ -904,7 +927,7 @@ The „Pełna weryfikacja modeli” (*Full model verification*) button runs `reg
 
 ## 10. Tests `[in progress]`
 
-Exists: the directory layout, the pytest configuration (§10.1), the `ard_home` fixture, the platform-marker hook, unit tests from M1 (`tests/unit/test_errors.py`, `test_appdirs.py`, `test_paths_rel.py` and `test_paths_names.py` (both with Hypothesis property tests), `test_paths_root.py`, `test_platform.py`) and the CI workflow (§10.6). Missing: the other fixtures (§10.2), the fakes (§10.3), the media manifest (§10.5) and the release workflows (§10.7).
+Exists: the directory layout, the pytest configuration (§10.1), the `ard_home` fixture, the platform-marker hook, unit tests from M1 (`tests/unit/test_errors.py`, `test_appdirs.py`, `test_paths_rel.py` and `test_paths_names.py` (both with Hypothesis property tests), `test_paths_root.py`, `test_paths_structure.py`, `test_platform.py`) and the CI workflow (§10.6). Missing: the other fixtures (§10.2), the fakes (§10.3), the media manifest (§10.5) and the release workflows (§10.7).
 
 Tests cover the meaningful parts of the project (ADR-0012): pure logic, the DB layer, the cross-cutting invariants, GUI state mapping, security-relevant input handling and bug fixes. Those parts follow **TDD**: test first, then implementation. Scaffolding, thin library wrappers, widget layout, spikes, packaging and `tools/` have no tests. The process is described by the skill `.claude/skills/tdd/SKILL.md`.
 
@@ -1228,3 +1251,4 @@ queries:
 | 2026-12-03 | M1 S5: §3.2 implemented (`RootFolder`: session order, symlinks, caseless key, dirs-only/files-only matching, `locate` never raises, re-listing on a miss, `scandir` listings, not thread-safe, `check_sample` index formula); §3.1 `to_abs` rejects empty and dot segments (untrusted imported paths); §3 status; §1 implemented modules; §10 unit tests |
 | 2026-12-03 | §6 `glossary.py` design: session script instead of all PDFs (ADR-0022) |
 | 2026-12-03 | M1 S6: §3.4 in progress (`current`, `prepare_cuda_libs` report, order and failure handling, `atomic_replace` retry, `lock_file` error mapping, `system_dirs` for ADR-0022, injectable constructors); §1 implemented modules; §10 unit tests and `tests/platform/` note; §11.0 CUDA preload |
+| 2026-12-03 | M1 S5a: §3.2 source folder structure rules (ADR-0022): `DEFAULT_EXTENSIONS`, `FolderProblem`, `RootFolder.problems`/`recordings`, sessions need a recording, skipped folders at every level, `lost+found`/`found.NNN`; location checked on the literal path and its realpath, home exempt from OS folders, mount points skipped, real folders before links; §3.3 `outside_session` and `info` removed; §3.4 `/run` dropped from Linux `system_dirs`; §10 unit tests |

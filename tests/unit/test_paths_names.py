@@ -8,6 +8,7 @@ every OS, so a database built on Linux stays playable on Windows.
 from __future__ import annotations
 
 import dataclasses
+import typing
 import unicodedata
 from pathlib import Path, PureWindowsPath
 
@@ -35,6 +36,24 @@ def root(tmp_path: Path) -> Path:
 def test_paths_exports_name_validation_api() -> None:
     for name in ("NameIssue", "validate_rel", "find_case_collisions"):
         assert name in paths.__all__
+
+
+def test_name_issue_kind_has_no_outside_session() -> None:
+    # Recordings directly in the root are a folder problem now (ADR-0022, LLD §3.2).
+    hints = typing.get_type_hints(NameIssue)
+    assert set(typing.get_args(hints["kind"])) == {
+        "forbidden_char",
+        "reserved_name",
+        "trailing_dot_or_space",
+        "segment_too_long",
+        "path_too_long",
+        "case_collision",
+    }
+
+
+def test_name_issue_severity_is_blocking_or_warning() -> None:
+    hints = typing.get_type_hints(NameIssue)
+    assert set(typing.get_args(hints["severity"])) == {"blocking", "warning"}
 
 
 def test_name_issue_is_frozen() -> None:
@@ -257,9 +276,8 @@ def test_validate_rel_reports_path_too_long_once(root: Path) -> None:
 
 
 @pytest.mark.parametrize("rel", ["S/a.avi", "S/A.avi", "s/a.avi", "S/nul.", "S/a|b.avi"])
-def test_validate_rel_never_reports_collision_or_outside_session(rel: str, root: Path) -> None:
-    kinds = set(_kinds(validate_rel(RelPath(rel), root)))
-    assert not kinds & {"case_collision", "outside_session"}
+def test_validate_rel_never_reports_case_collision(rel: str, root: Path) -> None:
+    assert "case_collision" not in _kinds(validate_rel(RelPath(rel), root))
 
 
 # --- validate_rel: properties -----------------------------------------------------
