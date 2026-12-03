@@ -21,7 +21,7 @@ Conventions:
 
 ## 1. Package structure `[in progress]`
 
-The skeleton exists (M0): every module below is present, with a docstring only unless its section is marked `[implemented]` or `[in progress]` (M1 so far: `core/errors.py`, §9.1; the error messages in `ui/strings.py`, §9.2). `__main__.py` parses the commands and reports them as not implemented. The import directions are enforced by `lint-imports` (contracts in `pyproject.toml`).
+The skeleton exists (M0): every module below is present, with a docstring only unless its section is marked `[implemented]` or `[in progress]` (M1 so far: `core/errors.py`, §9.1; `core/appdirs.py`, §2.1; the relative paths in `core/paths.py`, §3.1; the error messages in `ui/strings.py`, §9.2). `__main__.py` parses the commands and reports them as not implemented. The import directions are enforced by `lint-imports` (contracts in `pyproject.toml`).
 
 ```
 src/ard/
@@ -52,7 +52,9 @@ ui ──► retrieval ──► core
 
 `ingest` and `retrieval` do not import each other. `core` imports nothing from the other packages.
 
-## 2. Configuration (`ard.core.appdirs`, `ard.core.config`) `[design]`
+## 2. Configuration (`ard.core.appdirs`, `ard.core.config`) `[in progress]`
+
+Implemented: §2.1. Still `[design]`: §2.2–§2.4 (`ard.core.config`).
 
 Neither module imports Qt: both are also used by the worker process and the CLI.
 
@@ -194,9 +196,11 @@ class ConfigStore:
 - Validation lives in one function `validate(raw: dict) -> tuple[Config, list[ConfigIssue]]`, used by both loading and `update`, so the rules cannot drift apart.
 - Format migrations: `version` exists from the start. When the format changes, `load_config` upgrades older files in memory, and the next save writes the new version.
 
-## 3. Paths and platform (`ard.core.paths`, `ard.core.platform`) `[design]`
+## 3. Paths and platform (`ard.core.paths`, `ard.core.platform`) `[in progress]`
 
-### 3.1 Relative paths (`ard.core.paths`)
+Implemented: §3.1. Still `[design]`: §3.2–§3.4.
+
+### 3.1 Relative paths (`ard.core.paths`) `[implemented]`
 
 A `RelPath` is the only form in which a recording's location is stored or passed between modules (HLD §4.2). It is portable: identical on Linux and Windows.
 
@@ -214,14 +218,14 @@ def session_of(rel: RelPath) -> str: ...
 **`RelPath` invariants** (enforced by `normalize_rel`; every other constructor goes through it):
 - Unicode **NFC**.
 - Separator `/` only. `\` from Windows input is converted.
-- No leading `/`, no drive letter, no empty segments, no `.` or `..` segments, no trailing `/`.
+- No leading `/`, no drive letter (`C:/…`, `C:\…`, also drive-relative `C:x`), no UNC prefix, no control characters (`\x00`–`\x1f`), no empty segments, no `.` or `..` segments, no trailing `/`.
 - At least two segments: `<session>/<file>` (deeper nesting allowed).
 
-Violations raise `InvalidRelPath`.
+Violations raise `InvalidRelPath`. Leading or trailing spaces in a segment and Windows-forbidden names are not checked here; that is name validation (§3.3). `normalize_rel` is idempotent.
 
 **Functions:**
-- **`to_rel(abs_path, root)`:** makes both paths absolute **without resolving symlinks** (`os.path.abspath`), so a session folder that is a symlink stays inside the root. Raises `PathOutsideRoot` if `abs_path` is not under `root`, then applies `normalize_rel`.
-- **`to_abs(rel, root)`:** `root.joinpath(*rel.split("/"))`. Pure path arithmetic, no disk access.
+- **`to_rel(abs_path, root)`:** makes both paths absolute **without resolving symlinks** (`os.path.abspath`), so a session folder that is a symlink stays inside the root. `..` inside the input is collapsed first. Raises `PathOutsideRoot` if `abs_path` is not strictly under `root` (the root itself, a parent, or a sibling whose name only starts with the root's name); segments are compared after NFC and `os.path.normcase` (case-insensitive on Windows), so a root typed in NFC matches a path listed in NFD and the reverse. On POSIX a `\` inside a file or folder name raises `InvalidRelPath` instead of being turned into a separator (which would silently point at another file). The case of the remainder is taken from the input, so callers pass paths from directory enumeration, not typed by the user. Extended-length (`\\?\`) prefixes are not handled; inputs must not carry them. The remainder then goes through `normalize_rel`, so a file directly in the root raises `InvalidRelPath`. The file does not need to exist.
+- **`to_abs(rel, root)`:** `root.joinpath(*rel.split("/"))`. Pure path arithmetic, no disk access. Each segment must be a plain name in the flavour of `root` (no drive, no anchor, one part, checked via `root.with_segments(seg)`), otherwise `InvalidRelPath`: on Windows a segment such as `C:x`, legal on Linux, would point outside the root.
 - **`session_of(rel)`:** the first segment.
 
 ### 3.2 Root folder and locating files on disk
@@ -781,7 +785,7 @@ class ArdError(Exception):
     def __str__(self) -> str: ...        # the detail, or the code when the detail is empty
 ```
 
-All classes are defined in `ard.core.errors`; modules that raise them re-export the ones named in their own interface (e.g. `ard.core.paths`, §3.1, once implemented). `ArdError` objects survive pickling (checked by a test), because they cross the worker boundary (§6.1); a subclass must therefore keep the generic constructor.
+All classes are defined in `ard.core.errors`; modules that raise them re-export the ones named in their own interface (e.g. `ard.core.paths`, §3.1). `ArdError` objects survive pickling (checked by a test), because they cross the worker boundary (§6.1); a subclass must therefore keep the generic constructor.
 
 | Base | Subclasses (`code`) | Defined in |
 |---|---|---|
@@ -794,7 +798,7 @@ All classes are defined in `ard.core.errors`; modules that raise them re-export 
 
 Codes match `^[a-z]+\.[a-z_]+$` and are unique. Names after the code are the message params.
 
-- `InvalidRelPath` and `PathOutsideRoot` also derive from `ValueError`, as declared in §3.1.
+- `InvalidRelPath` and `PathOutsideRoot` also derive from `ValueError`, so callers of §3.1 can catch them as ordinary invalid-argument errors.
 - Inside the worker process, `IngestError`s for one recording end as `mark_error` + `RecordingFailed` (§4.4, §6.1), and the stage continues with the next recording. Only `GpuFailure` ends the stage (ADR-0004).
 - Every `code` must have a message in `ard.ui.strings`. `tests/unit/test_errors.py` checks that every leaf `ArdError` subclass has a well-formed, unique `code` with a matching string whose placeholders are only that error's params.
 
@@ -867,7 +871,7 @@ The „Pełna weryfikacja modeli” (*Full model verification*) button runs `reg
 
 ## 10. Tests `[in progress]`
 
-Exists: the directory layout, the pytest configuration (§10.1), the `ard_home` fixture, the platform-marker hook, unit tests from M1 (`tests/unit/test_errors.py`) and the CI workflow (§10.6). Missing: the other fixtures (§10.2), the fakes (§10.3), the media manifest (§10.5) and the release workflows (§10.7).
+Exists: the directory layout, the pytest configuration (§10.1), the `ard_home` fixture, the platform-marker hook, unit tests from M1 (`tests/unit/test_errors.py`, `test_appdirs.py`, `test_paths_rel.py` with Hypothesis property tests) and the CI workflow (§10.6). Missing: the other fixtures (§10.2), the fakes (§10.3), the media manifest (§10.5) and the release workflows (§10.7).
 
 Tests cover the meaningful parts of the project (ADR-0012): pure logic, the DB layer, the cross-cutting invariants, GUI state mapping, security-relevant input handling and bug fixes. Those parts follow **TDD**: test first, then implementation. Scaffolding, thin library wrappers, widget layout, spikes, packaging and `tools/` have no tests. The process is described by the skill `.claude/skills/tdd/SKILL.md`.
 
@@ -1186,3 +1190,4 @@ queries:
 | 2026-12-03 | §3.4 Windows CUDA DLL loading by full path (M0 S8) |
 | 2026-12-03 | M1 S1: §1 implemented modules; §8.2 `strings.py`; §9.1 codes, params and pickling, §9.2 `error_message`; §3.1 and §4.7 errors defined in `ard.core.errors`; §10, §10.1 marker hook, Hypothesis profile, coverage paths; §10.6 CI implemented, job timeouts |
 | 2026-12-03 | M1 S2: §2.1 implemented (`ARD_HOME` rules, temp directory) |
+| 2026-12-03 | M1 S3: §3.1 implemented (drive-relative paths, order of checks in `to_rel`); §3 in progress; §1 implemented modules; §2 in progress (S2 follow-up); §9.1 re-export and `ValueError` wording; §10 unit tests; review fixes: `to_abs` segment check, control characters, POSIX backslash, NFC root match |

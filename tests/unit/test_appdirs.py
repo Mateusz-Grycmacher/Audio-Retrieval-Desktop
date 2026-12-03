@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import tempfile
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -166,3 +167,13 @@ def test_appdirs_does_not_create_platform_directories_without_ard_home(
     created = sorted(p.name for p in tmp_path.iterdir())
     assert created == ["sys_tmp"]
     assert not any((tmp_path / "sys_tmp").iterdir())
+
+
+@pytest.mark.windows_only
+def test_appdirs_windows_locations_without_ard_home(monkeypatch: pytest.MonkeyPatch) -> None:
+    """HLD §4.1: config in roaming %APPDATA%, data/models/DB and logs in %LOCALAPPDATA%."""
+    monkeypatch.delenv("ARD_HOME", raising=False)
+    local = Path(os.environ["LOCALAPPDATA"])
+    assert appdirs.config_dir() == Path(os.environ["APPDATA"]) / APP_NAME
+    assert appdirs.data_dir() == local / APP_NAME
+    assert appdirs.logs_dir() == local / APP_NAME / "logs"
