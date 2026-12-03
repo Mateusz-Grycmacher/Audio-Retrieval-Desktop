@@ -301,7 +301,6 @@ def test_to_abs_rejects_segment_with_drive_on_windows_flavour(rel: str) -> None:
         to_abs(RelPath(rel), root)  # type: ignore[arg-type]
 
 
-@pytest.mark.linux_only
 @pytest.mark.parametrize("rel", ["S/../../x.avi", "../x.avi", "S/./x.avi", "S//x.avi", "S/x/.."])
 @pytest.mark.parametrize(
     "root", [Path("root"), PureWindowsPath("D:/Rec")], ids=["native", "windows"]
@@ -312,6 +311,7 @@ def test_to_abs_rejects_empty_and_dot_segments(rel: str, root: Path) -> None:
         to_abs(RelPath(rel), root)
 
 
+@pytest.mark.linux_only
 def test_to_abs_keeps_colon_name_inside_root_on_posix(tmp_path: Path) -> None:
     # A colon is a legal POSIX name; it is reported by name validation (§3.3), not here.
     assert to_abs(RelPath("S/C:notes.avi"), tmp_path) == tmp_path / "S" / "C:notes.avi"
