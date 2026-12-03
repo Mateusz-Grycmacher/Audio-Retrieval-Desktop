@@ -106,6 +106,14 @@ markers = [
   "linux_only",
 ]
 
+[tool.coverage.run]
+relative_files = true
+source = ["ard"]
+
+[tool.coverage.paths]
+# Linux and Windows runners report different absolute paths; map them to src/ard.
+ard = ["src/ard", "*/src/ard", "*\\src\\ard", "*/site-packages/ard", "*\\site-packages\\ard"]
+
 # --- Lint and types ---------------------------------------------------------
 
 [tool.ruff]

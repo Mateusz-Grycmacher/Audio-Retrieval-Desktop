@@ -2,9 +2,25 @@
 
 from __future__ import annotations
 
+import os
+import sys
 from pathlib import Path
 
 import pytest
+from hypothesis import settings
+
+# Deterministic property tests in CI (LLD §10.1).
+settings.register_profile("ci", derandomize=True, deadline=None)
+settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "default"))
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Skip `windows_only` / `linux_only` tests on the other OS (LLD §10)."""
+    for item in items:
+        if "windows_only" in item.keywords and sys.platform != "win32":
+            item.add_marker(pytest.mark.skip(reason="Windows only"))
+        if "linux_only" in item.keywords and not sys.platform.startswith("linux"):
+            item.add_marker(pytest.mark.skip(reason="Linux only"))
 
 
 @pytest.fixture(autouse=True)

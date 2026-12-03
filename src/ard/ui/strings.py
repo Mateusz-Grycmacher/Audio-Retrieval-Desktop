@@ -1,1 +1,53 @@
-"""All user-facing (Polish) GUI texts (R10)."""
+"""All user-facing Polish texts of the GUI (HLD R10, LLD §9.2).
+
+Error messages are keyed by ``ArdError.code``; placeholders use ``str.format`` names
+equal to the error's params.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from ard.core.errors import ArdError
+
+ERROR_GENERIC = "Wystąpił błąd. Szczegóły są w dzienniku aplikacji."
+
+ERROR_MESSAGES: dict[str, str] = {
+    "path.invalid": "Nieprawidłowa ścieżka nagrania.",
+    "path.outside_root": "Plik leży poza folderem źródłowym.",
+    "platform.cuda_libs": "Nie udało się wczytać bibliotek CUDA. Aplikacja działa w trybie CPU.",
+    "db.not_ard": "Ten plik nie jest bazą danych Audio Retrieval.",
+    "db.schema_too_new": (
+        "Baza danych pochodzi z nowszej wersji aplikacji (schemat {found}, obsługiwany "
+        "{supported}). Zaktualizuj aplikację."
+    ),
+    "db.embedding_mismatch": (
+        "Baza danych używa innego modelu wyszukiwania ({other}) niż aplikacja ({local})."
+    ),
+    "db.corrupt": "Plik bazy danych jest uszkodzony.",
+    "db.locked": "Baza danych {path} jest używana przez inny program.",
+    "db.stale_plan": "Baza danych zmieniła się od przygotowania scalania. Przygotuj je ponownie.",
+    "model.missing": "Brakuje modelu „{role}”. Zainstaluj pakiet modeli ponownie.",
+    "model.pack_invalid": "Pakiet modeli jest niekompletny lub uszkodzony.",
+    "model.init_failed": "Nie udało się uruchomić modelu.",
+    "mode.wrong": "Ta operacja nie jest teraz dostępna.",
+    "mode.preflight_failed": "Nie można rozpocząć indeksowania: {reasons}",
+    "ingest.audio_decode": "Nie udało się odczytać dźwięku z nagrania.",
+    "ingest.asr": "Transkrypcja nagrania nie powiodła się.",
+    "ingest.gpu_failure": "Błąd karty graficznej podczas indeksowania.",
+}
+
+
+def _display(value: Any) -> Any:
+    if isinstance(value, list | tuple):
+        return "; ".join(str(v) for v in value)
+    return value
+
+
+def error_message(err: ArdError) -> str:
+    """Polish message for an error; never raises."""
+    template = ERROR_MESSAGES.get(getattr(err, "code", ""), ERROR_GENERIC)
+    try:
+        return template.format(**{k: _display(v) for k, v in err.params.items()})
+    except (KeyError, IndexError, ValueError):
+        return template

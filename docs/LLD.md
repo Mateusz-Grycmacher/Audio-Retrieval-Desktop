@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| Version | 0.1 (skeleton) |
-| Date | 2026-12-02 |
+| Version | 0.2 (M1 in progress) |
+| Date | 2026-12-03 |
 | Related | [`HLD.md`](HLD.md): requirements and architecture decisions (referenced as "HLD §x") |
 
 This document describes the **implementation**: modules, classes, interfaces, data flows, formats and contracts between components. It must reflect the **current state of the code**. Every code change that changes anything described here requires an update of this file in the same commit.
@@ -21,7 +21,7 @@ Conventions:
 
 ## 1. Package structure `[in progress]`
 
-The skeleton exists (M0): every module below is present with a docstring only, and `__main__.py` parses the commands and reports them as not implemented. The import directions are enforced by `lint-imports` (contracts in `pyproject.toml`).
+The skeleton exists (M0): every module below is present, with a docstring only unless its section is marked `[implemented]` or `[in progress]` (M1 so far: `core/errors.py`, §9.1; the error messages in `ui/strings.py`, §9.2). `__main__.py` parses the commands and reports them as not implemented. The import directions are enforced by `lint-imports` (contracts in `pyproject.toml`).
 
 ```
 src/ard/
@@ -202,8 +202,7 @@ A `RelPath` is the only form in which a recording's location is stored or passed
 ```python
 RelPath = NewType("RelPath", str)
 
-class InvalidRelPath(ValueError): ...
-class PathOutsideRoot(ValueError): ...
+# InvalidRelPath, PathOutsideRoot: defined in ard.core.errors (§9.1), re-exported here
 
 def normalize_rel(raw: str) -> RelPath: ...
 def to_rel(abs_path: Path, root: Path) -> RelPath: ...
@@ -491,12 +490,12 @@ def restore_backup(db_path: Path, backup: Path) -> Path: ...      # returns the 
 
 ### 4.7 Errors
 
-All errors derive from `DbError`:
+All errors derive from `DbError` and are defined in `ard.core.errors` (§9.1), with the generic constructor `(detail, **params)`:
 - `NotAnArdDatabase`;
-- `SchemaTooNew(found: int, supported: int)`;
-- `EmbeddingMismatch(local: str, other: str)`;
-- `CorruptDatabase(detail: str)`;
-- `DbLocked(path: Path)`;
+- `SchemaTooNew` (params `found`, `supported`);
+- `EmbeddingMismatch` (params `local`, `other`);
+- `CorruptDatabase`;
+- `DbLocked` (param `path`);
 - `StalePlan`.
 
 The UI maps each error type to a Polish message through `ard.ui.strings`.
@@ -761,10 +760,12 @@ Steps, in order: `normalize` → `bm25_candidates` and `dense_candidates` in par
 
 - `MainWindow`: shared bar (source folder, database, GPU and mode status), tabs, menus „Plik” (*File*) and „Pomoc → Diagnostyka” (*Help → Diagnostics*).
 - `SearchTab`, `IngestTab`, `PlayerWidget` (QMediaPlayer + synchronized transcript).
-- `strings.py`: all GUI texts, in Polish.
+- `strings.py`: all GUI texts, in Polish; error messages by `ArdError.code` (§9.2).
 - TODO: mapping `ModeManager` states to widget states, handling of the `ard://` scheme.
 
-## 9. Error handling and logging (`ard.core.errors`, `ard.core.logs`, `ard.core.diagnostics`) `[design]`
+## 9. Error handling and logging (`ard.core.errors`, `ard.core.logs`, `ard.core.diagnostics`) `[in progress]`
+
+Implemented: §9.1 and the message lookup of §9.2 (M1). Missing: logging (§9.3), unexpected-error handling (§9.4) and the diagnostic report (§9.5).
 
 ### 9.1 Exception hierarchy (`errors.py`)
 
@@ -773,23 +774,39 @@ Every **expected** failure, i.e. one the user can understand or act on, is an `A
 ```python
 class ArdError(Exception):
     code: ClassVar[str]                  # stable key, e.g. "db.schema_too_new"; maps to a Polish message
-    def __init__(self, detail: str = "", **params: Any) -> None: ...   # detail: English, for logs; params: message placeholders
+    detail: str                          # English, for logs
+    params: dict[str, Any]               # message placeholders
+    def __init__(self, detail: str = "", **params: Any) -> None: ...
+    def __str__(self) -> str: ...        # the detail, or the code when the detail is empty
 ```
+
+All classes are defined in `ard.core.errors`; modules that raise them re-export the ones named in their own interface (e.g. `ard.core.paths`, §3.1, once implemented). `ArdError` objects survive pickling (checked by a test), because they cross the worker boundary (§6.1); a subclass must therefore keep the generic constructor.
 
 | Base | Subclasses (`code`) | Defined in |
 |---|---|---|
 | `PathError` | `InvalidRelPath` (`path.invalid`), `PathOutsideRoot` (`path.outside_root`) | §3.1 |
 | `PlatformError` | `CudaLibsUnavailable` (`platform.cuda_libs`) | §3.4 |
-| `DbError` | `NotAnArdDatabase`, `SchemaTooNew`, `EmbeddingMismatch`, `CorruptDatabase`, `DbLocked`, `StalePlan` (`db.*`) | §4.7 |
-| `ModelError` | `ModelMissing`, `PackInvalid`, `ModelInitFailed` (`model.*`) | §5.2 |
-| `ModeError` | `WrongMode`, `PreflightFailed` (`mode.*`; `PreflightFailed` carries the list of reasons) | §5.3 |
-| `IngestError` | `AudioDecodeFailed`, `AsrFailed`, `GpuFailure` (`ingest.*`) | §6 |
+| `DbError` | `NotAnArdDatabase` (`db.not_ard`), `SchemaTooNew` (`db.schema_too_new`; `found`, `supported`), `EmbeddingMismatch` (`db.embedding_mismatch`; `local`, `other`), `CorruptDatabase` (`db.corrupt`), `DbLocked` (`db.locked`; `path`), `StalePlan` (`db.stale_plan`) | §4.7 |
+| `ModelError` | `ModelMissing` (`model.missing`; `role`), `PackInvalid` (`model.pack_invalid`), `ModelInitFailed` (`model.init_failed`) | §5.2 |
+| `ModeError` | `WrongMode` (`mode.wrong`), `PreflightFailed` (`mode.preflight_failed`; `reasons`: list of str) | §5.3 |
+| `IngestError` | `AudioDecodeFailed` (`ingest.audio_decode`), `AsrFailed` (`ingest.asr`), `GpuFailure` (`ingest.gpu_failure`) | §6 |
+
+Codes match `^[a-z]+\.[a-z_]+$` and are unique. Names after the code are the message params.
 
 - `InvalidRelPath` and `PathOutsideRoot` also derive from `ValueError`, as declared in §3.1.
 - Inside the worker process, `IngestError`s for one recording end as `mark_error` + `RecordingFailed` (§4.4, §6.1), and the stage continues with the next recording. Only `GpuFailure` ends the stage (ADR-0004).
-- Every `code` must have a message in `ard.ui.strings`. A unit test checks that every `ArdError` subclass has a non-empty `code` with a matching string.
+- Every `code` must have a message in `ard.ui.strings`. `tests/unit/test_errors.py` checks that every leaf `ArdError` subclass has a well-formed, unique `code` with a matching string whose placeholders are only that error's params.
 
 ### 9.2 User-facing messages
+
+```python
+# ard.ui.strings
+ERROR_GENERIC: str                     # for an unknown code
+ERROR_MESSAGES: dict[str, str]         # code -> Polish template with str.format placeholders
+def error_message(err: ArdError) -> str: ...
+```
+
+- `error_message` formats the template with `err.params`; list and tuple values are joined with `"; "`. It never raises: a missing placeholder value gives the unformatted template, an unknown code gives `ERROR_GENERIC`.
 
 - The GUI shows the Polish message for `code`, formatted with `params`. The English `detail` and the traceback go into a collapsed „Szczegóły” (*Details*) section with a „Kopiuj” (*Copy*) button.
 - Errors that do not stop work (e.g. an issue loaded from `config.toml`, a VRAM warning) go to the status bar or to a non-modal notification. Errors that need a decision use a dialog. The `PromptRequired` events of `ModeManager` (§5.3) are always dialogs.
@@ -849,7 +866,7 @@ The „Pełna weryfikacja modeli” (*Full model verification*) button runs `reg
 
 ## 10. Tests `[in progress]`
 
-Exists (M0): the directory layout, the pytest configuration (§10.1) and the `ard_home` fixture. Missing: all tests, the other fixtures (§10.2), the fakes (§10.3), the media manifest (§10.5) and the CI and release workflows (§10.6, §10.7).
+Exists: the directory layout, the pytest configuration (§10.1), the `ard_home` fixture, the platform-marker hook, unit tests from M1 (`tests/unit/test_errors.py`) and the CI workflow (§10.6). Missing: the other fixtures (§10.2), the fakes (§10.3), the media manifest (§10.5) and the release workflows (§10.7).
 
 Tests cover the meaningful parts of the project (ADR-0012): pure logic, the DB layer, the cross-cutting invariants, GUI state mapping, security-relevant input handling and bug fixes. Those parts follow **TDD**: test first, then implementation. Scaffolding, thin library wrappers, widget layout, spikes, packaging and `tools/` have no tests. The process is described by the skill `.claude/skills/tdd/SKILL.md`.
 
@@ -910,7 +927,9 @@ markers = [
 
 - `--allow-unix-socket` is needed for `multiprocessing` and `QLocalServer` on Linux. On Windows, `QLocalServer` uses named pipes, which `pytest-socket` does not block.
 - An autouse fixture sets `ARD_HOME` to a fresh `tmp_path` (§2.1), so no test ever touches the real configuration, models or database.
-- `hypothesis` runs with `derandomize=True` in CI, so property tests are deterministic.
+- `tests/conftest.py` skips `windows_only` tests outside Windows and `linux_only` tests outside Linux (`pytest_collection_modifyitems`).
+- `hypothesis` runs with the profile `ci` (`derandomize=True`, no deadline) when `HYPOTHESIS_PROFILE=ci`, which the CI workflow sets, so property tests are deterministic.
+- Coverage (`[tool.coverage]` in `pyproject.toml`): `relative_files = true`, `source = ["ard"]`, and `[tool.coverage.paths]` maps the Linux and Windows paths to `src/ard`, so the two runners' data can be combined.
 
 ### 10.2 Shared fixtures (`tests/conftest.py`, `tests/media.py`, `tests/rootfs.py`)
 
@@ -959,17 +978,18 @@ Generated media are created in `tmp_path` (or a session-scoped cache directory) 
 - **`ARD_MODELS_DIR`** points to an installed model pack for the `models` and `gpu` tests, which are skipped with a reason when it is not set.
 - These tests run on the dev machine: before a milestone is closed (`milestone` skill) and before a release. They never run in CI.
 
-### 10.6 CI (GitHub Actions)
+### 10.6 CI (GitHub Actions) `[implemented]`
 
-`.github/workflows/ci.yml`, on every push and pull request:
+`.github/workflows/ci.yml`, on every push and pull request. `permissions: contents: read`; third-party actions pinned to commit SHAs (`security` skill); `uv` pinned to the dev version; checkout without persisted credentials; a newer run cancels the older one on the same ref.
 
 | Job | Runner | Steps |
 |---|---|---|
-| `test` | matrix `ubuntu-latest`, `windows-latest`; Python 3.12 | `uv sync --frozen`, `ruff check`, `ruff format --check`, `mypy`, `lint-imports` (import directions, §1), `pytest --cov` (fast suite) |
-| `coverage` | `ubuntu-latest`, after `test` | Merges the coverage of both runners; **fails below 85 %** for the logic modules only (ADR-0012): `ard.core.config`, `ard.core.paths`, `ard.core.db`, `ard.core.text`, `ard.core.models.mode_manager`, `ard.ingest.chunking`, `ard.ingest.glossary`, `ard.ingest.pipeline` and `ard.retrieval`. Everything else is reported but excluded from the threshold |
+| `test` | matrix `ubuntu-latest`, `windows-latest`; Python 3.12 (from `.python-version`) | `uv sync --frozen`, `ruff check`, `ruff format --check`, `mypy`, `lint-imports` (import directions, §1), `pytest --cov=ard` (fast suite; `COVERAGE_FILE=.coverage.<os>`), upload of the coverage file as an artifact (7 days) |
+| `coverage` | `ubuntu-latest`, after `test` | `coverage combine` of both runners, full report, then `coverage report --fail-under=85 --include=<logic modules>`; **fails below 85 %** for the logic modules only (ADR-0012): `ard.core.config`, `ard.core.paths`, `ard.core.db`, `ard.core.text`, `ard.core.models.mode_manager`, `ard.ingest.chunking`, `ard.ingest.glossary`, `ard.ingest.pipeline` and `ard.retrieval`. Everything else is reported but excluded from the threshold |
 
 - CI never downloads models and never needs a GPU. It only uses fakes and generated media.
-- The uv cache is enabled. Each job has a timeout of 30 min.
+- The uv cache is enabled. Timeouts: 30 min for `test`, 15 min for `coverage`.
+- `uv sync --frozen` also installs the CUDA wheels (no GPU is used); they are kept in the uv cache.
 
 ### 10.7 Release workflows (ADR-0009)
 
@@ -1024,7 +1044,7 @@ Exists: the project, dependencies and tool configuration (§11.0). Missing: `ard
 - `faster-whisper` depends on the CPU-only `onnxruntime`, which installs the same import package as `onnxruntime-gpu` and would overwrite it. It is removed with a uv override (`override-dependencies = ["onnxruntime; sys_platform == 'never'"]`); `onnxruntime-gpu` provides both the CUDA and the CPU execution providers.
 - `[tool.uv] required-environments` lists Linux x86_64 and Windows AMD64, so the lock file only contains versions with wheels for both platforms. `nvidia-cublas-cu12` is held below 12.9.3 (12.9.3.x has no Windows wheel), so both platforms use the same CUDA libraries (HLD §8.2).
 - Dependency groups (never bundled): `dev` (tests, `ruff`, `mypy`, `import-linter`; installed by default), `eval` (§12), `spike` (CPU `torch` from the PyTorch CPU index, `transformers`, `onnx`, `pyinstaller`; ONNX export uses `torch.onnx.export` directly; used by `spikes/` and the model pack builder).
-- Tool configuration in `pyproject.toml`: pytest (§10.1), `ruff` (Markdown excluded), `mypy --strict` on `ard`, `import-linter` (§1, §12), python-semantic-release (§10.7).
+- Tool configuration in `pyproject.toml`: pytest and coverage (§10.1), `ruff` (Markdown excluded), `mypy --strict` on `ard`, `import-linter` (§1, §12), python-semantic-release (§10.7).
 
 ### 11.1 Versions and compatibility (ADR-0008)
 
@@ -1163,3 +1183,4 @@ queries:
 | 2026-12-02 | §2.2 default `batch_size` 2 (ADR-0013); §5.2 measured `vram_mb`; §5.3 VRAM margin explained by the resident CUDA context (M0) |
 | 2026-12-02 | M0 closing audit: §2.2–§2.4 batch size wording and examples; §3.4 CUDA preload order; §4.1 Windows check; §7 progress and cancellation TODO (ADR-0014); §10, §11 `[in progress]`; `media` marker; §11.0 moved before §11.1; §11.2 packaging findings; §12 import contract |
 | 2026-12-03 | §3.4 Windows CUDA DLL loading by full path (M0 S8) |
+| 2026-12-03 | M1 S1: §1 implemented modules; §8.2 `strings.py`; §9.1 codes, params and pickling, §9.2 `error_message`; §3.1 and §4.7 errors defined in `ard.core.errors`; §10, §10.1 marker hook, Hypothesis profile, coverage paths; §10.6 CI implemented, job timeouts |
