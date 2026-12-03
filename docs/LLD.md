@@ -318,7 +318,7 @@ class CudaLibsReport:
 
 | Method | Linux (`linux.py`) | Windows (`windows.py`) |
 |---|---|---|
-| `prepare_cuda_libs` | Preloads the libraries of the bundled `nvidia-*-cu12` wheels with `ctypes.CDLL(..., RTLD_GLOBAL)`, in the order used in M0: `cuda_runtime`, `cublas`, `cufft`, `curand`, `cuda_nvrtc`, `cudnn` | `os.add_dll_directory()` for each bundled `nvidia/*/bin` directory |
+| `prepare_cuda_libs` | Preloads the libraries of the bundled `nvidia-*-cu12` wheels with `ctypes.CDLL(..., RTLD_GLOBAL)`, in the order used in M0: `cuda_runtime`, `cublas`, `cufft`, `curand`, `cuda_nvrtc`, `cudnn` | `os.add_dll_directory()` for each bundled `nvidia/*/bin` directory, and every DLL there loaded with `ctypes.WinDLL` by full path (`cublasLt` before `cublas`). The directory alone is not enough: ONNX Runtime then fails with error 126 on `cublasLt64_12.dll` (M0 S8). Includes `nvjitlink` |
 | `atomic_replace` | `os.replace` | `os.replace`, retried up to 10× every 100 ms on `PermissionError` (antivirus or the search indexer holding the file) |
 | `lock_file` | Exclusive `fcntl.flock(LOCK_EX \| LOCK_NB)` on the lock file; released on close or process exit | `msvcrt.locking(LK_NBLCK)` on the first byte of the lock file; released on close or process exit |
 | `install_desktop_entry` | Writes `~/.local/share/applications/ard.desktop` (with `MimeType=x-scheme-handler/ard;`) and the icon into `~/.local/share/icons/hicolor/256x256/apps/ard.png`. `executable` = the AppImage path from the `APPIMAGE` environment variable | No-op: the Inno Setup installer creates the shortcuts |
@@ -1162,3 +1162,4 @@ queries:
 | 2026-12-01 | §4.1, §4.3: sqlite-vec loading and `IN` filter on the metadata column confirmed in M0; onnxruntime-gpu CUDA 12 pin in §11.0 |
 | 2026-12-02 | §2.2 default `batch_size` 2 (ADR-0013); §5.2 measured `vram_mb`; §5.3 VRAM margin explained by the resident CUDA context (M0) |
 | 2026-12-02 | M0 closing audit: §2.2–§2.4 batch size wording and examples; §3.4 CUDA preload order; §4.1 Windows check; §7 progress and cancellation TODO (ADR-0014); §10, §11 `[in progress]`; `media` marker; §11.0 moved before §11.1; §11.2 packaging findings; §12 import contract |
+| 2026-12-03 | §3.4 Windows CUDA DLL loading by full path (M0 S8) |

@@ -1,20 +1,23 @@
 """S7: PyInstaller smoke app: start, CUDA or CPU fallback with a message, AVI playback.
 
-    smoke_app [--selftest] [video]
+    smoke_app [--selftest] [--asr MODEL_DIR AUDIO] [video]
 
 With --selftest it runs headless checks, writes smoke_report.json next to the executable
-and exits; otherwise it opens a window that plays the given AVI file (or asks for one).
+and exits; --asr also transcribes the first 10 minutes of AUDIO with Whisper (no text is
+stored); otherwise it opens a window that plays the given AVI file (or asks for one).
 Self-contained on purpose (no imports from the spikes), so the same file builds on Windows.
 """
 
 from __future__ import annotations
 
 import ctypes
+import io
 import json
 import multiprocessing
 import os
 import platform
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -22,6 +25,21 @@ from pathlib import Path
 TXT_GPU = "Tryb GPU: {gpu}, sterownik {driver}"
 TXT_CPU = "Tryb CPU: {reason}"
 TXT_PICK = "Wybierz plik wideo"
+
+
+DLL_DIRS: list = []  # handles keep the search directories registered
+
+
+def preload_dlls(folder: Path) -> int:
+    n = 0
+    # Dependencies first: cublasLt before cublas, cudnn sub-libraries before cudnn64_9.
+    for lib in sorted(folder.glob("*.dll"), key=lambda p: ("cublasLt" not in p.name, p.name)):
+        try:
+            ctypes.WinDLL(str(lib))  # type: ignore[attr-defined]
+            n += 1
+        except OSError:
+            pass
+    return n
 
 
 def base_dir() -> Path:
@@ -38,14 +56,16 @@ def load_cuda_libs() -> int:
     except ImportError:
         pass
     n = 0
-    order = ["cuda_runtime", "cublas", "cufft", "curand", "cuda_nvrtc", "cudnn"]
+    order = ["cuda_runtime", "nvjitlink", "cublas", "cufft", "curand", "cuda_nvrtc", "cudnn"]
     for root in roots:
         for pkg in order:
             if sys.platform == "win32":
                 d = root / pkg / "bin"
                 if d.is_dir():
-                    os.add_dll_directory(str(d))
-                    n += 1
+                    # The directory alone is not enough: ONNX Runtime does not search it for
+                    # cublasLt64_12.dll (error 126). Loaded modules are found by base name.
+                    DLL_DIRS.append(os.add_dll_directory(str(d)))
+                    n += preload_dlls(d)
             else:
                 for lib in sorted((root / pkg / "lib").glob("lib*.so*")):
                     try:
@@ -97,13 +117,73 @@ def detect_device() -> dict:
     return r
 
 
+def asr_check(model_dir: Path, audio: Path, device: str) -> dict:
+    """Whisper on the detected device with the parameters of HLD 6.3."""
+    import av
+    import numpy as np
+    from faster_whisper import BatchedInferencePipeline, WhisperModel
+
+    # faster_whisper.decode_audio passes `metadata_errors` to av.open, which PyAV 19 rejects;
+    # the app decodes with PyAV itself (HLD 6.2), so the smoke test does the same.
+    chunks = []
+    res = av.AudioResampler(format="flt", layout="mono", rate=16_000)
+    with av.open(str(audio)) as c:
+        for frame in c.decode(audio=0):
+            chunks += [f.to_ndarray()[0] for f in res.resample(frame)]
+    pcm = np.concatenate(chunks)[: 600 * 16_000]
+    peak, stop = [0], threading.Event()
+
+    def poll() -> None:
+        import pynvml
+
+        pynvml.nvmlInit()
+        h = pynvml.nvmlDeviceGetHandleByIndex(0)
+        while not stop.is_set():
+            peak[0] = max(peak[0], pynvml.nvmlDeviceGetMemoryInfo(h).used // 2**20)
+            stop.wait(0.05)
+
+    if device == "cuda":
+        threading.Thread(target=poll, daemon=True).start()
+    t0 = time.perf_counter()
+    compute = "float16" if device == "cuda" else "int8"
+    model = WhisperModel(str(model_dir), device=device, compute_type=compute)
+    load_s = time.perf_counter() - t0
+    t0 = time.perf_counter()
+    segments, _ = BatchedInferencePipeline(model=model).transcribe(
+        pcm,
+        language="pl",
+        batch_size=2,
+        vad_filter=True,
+        vad_parameters={"min_silence_duration_ms": 500},
+        word_timestamps=True,
+        beam_size=5,
+        condition_on_previous_text=False,
+    )
+    segs = list(segments)
+    asr_s = time.perf_counter() - t0
+    stop.set()
+    audio_s = len(pcm) / 16_000
+    return {
+        "device": device,
+        "compute": compute,
+        "batch": 2,
+        "audio_s": round(audio_s, 1),
+        "load_s": round(load_s, 1),
+        "asr_s": round(asr_s, 1),
+        "x_realtime": round(audio_s / asr_s, 1),
+        "segments": len(segs),
+        "words": sum(len(s.words or []) for s in segs),
+        "vram_peak_mb_total": peak[0],
+    }
+
+
 def status_text(dev: dict) -> str:
     if dev["device"] == "cuda":
         return TXT_GPU.format(gpu=dev.get("gpu"), driver=dev.get("driver"))
     return TXT_CPU.format(reason=dev.get("reason", "?"))
 
 
-def selftest(video: Path | None) -> int:
+def selftest(video: Path | None, asr: tuple[Path, Path] | None) -> int:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtCore import QEventLoop, QTimer, QUrl
     from PySide6.QtMultimedia import QMediaPlayer, QVideoSink
@@ -154,6 +234,11 @@ def selftest(video: Path | None) -> int:
         rep["ct2_cpu_compute_types"] = sorted(ctranslate2.get_supported_compute_types("cpu"))
     except Exception as exc:
         rep["ct2_error"] = repr(exc)
+    if asr:
+        try:
+            rep["asr"] = asr_check(*asr, rep["device"]["device"])
+        except Exception as exc:
+            rep["asr_error"] = repr(exc)
     if video:
         player, sink, frames = QMediaPlayer(), QVideoSink(), []
         player.setVideoSink(sink)
@@ -215,9 +300,19 @@ def gui(video: Path | None) -> int:
 
 def main() -> int:
     multiprocessing.freeze_support()
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    # Redirected output on Windows uses the ANSI code page, which lacks Polish letters.
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8")
+    argv = sys.argv[1:]
+    asr = None
+    if "--asr" in argv:
+        i = argv.index("--asr")
+        asr = (Path(argv[i + 1]), Path(argv[i + 2]))
+        del argv[i : i + 3]
+    args = [a for a in argv if not a.startswith("--")]
     video = Path(args[0]) if args else None
-    return selftest(video) if "--selftest" in sys.argv else gui(video)
+    return selftest(video, asr) if "--selftest" in argv else gui(video)
 
 
 if __name__ == "__main__":

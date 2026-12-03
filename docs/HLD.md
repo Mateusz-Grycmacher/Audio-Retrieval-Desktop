@@ -3,8 +3,8 @@
 
 | | |
 |---|---|
-| Version | 0.14 (draft) |
-| Date | 2026-12-02 |
+| Version | 0.15 (draft) |
+| Date | 2026-12-03 |
 | Platform | One application, **Audio Retrieval Desktop (ARD)**, **installed on Linux x64 and Windows 10/11 x64** (equal target platforms). Development happens on Linux first, then the Windows version is verified and polished (§13). Machines: Linux (dev: indexing + tests) and Windows (client: mainly search). Both machines: Lenovo Legion, RTX 3060 Laptop 6 GB, different NVIDIA driver versions; CPU fallback |
 
 > Language: all documentation is in English. Only the GUI is in Polish (R10). Polish GUI labels are quoted as they appear in the app, with an English gloss where useful.
@@ -596,7 +596,7 @@ Document embeddings are computed on Linux and query embeddings on Windows, so bo
   - **functional tests on a clean system** using VM snapshots (return to a "fresh Windows" state before each installation): installer, model wizard, choosing the source folder, importing a database from Linux, search, player, uninstall;
   - testing the **CPU fallback path**. With no GPU attached, the VM is exactly the "client without a working driver" scenario;
   - the recordings folder shared from the host (virtiofs / Samba share) as `root-folder`, which additionally tests path portability (§4.2).
-- **GPU test on Windows (ADR-0018):** run from M0 onwards in a Windows VM on the dev machine with the RTX 3060 passed through (the integrated GPU then drives the host display; feasibility is to be confirmed in M0). The client's physical laptop remains the final confirmation before release (M9), with a short checklist: diagnostics, query time, playback.
+- **GPU test on Windows (ADR-0018):** run from M0 onwards in a Windows VM on the dev machine with the RTX 3060 passed through (the integrated GPU then drives the host display; working since M0: the frozen package ran ONNX Runtime and Whisper on CUDA in the VM). The client's physical laptop remains the final confirmation before release (M9), with a short checklist: diagnostics, query time, playback.
 - All dependencies allow redistribution: Whisper MIT, mmlw Apache 2.0, bge MIT / Apache 2.0, Qt LGPL, FFmpeg in PyAV LGPL. `polish-reranker-roberta-v3` is under the **Gemma Terms of Use** (a model distilled from Gemma): the model pack ships the terms, a NOTICE file and a note that the files were converted, and the client licence includes the Gemma use restrictions (ADR-0015).
 
 ### 8.4 Code portability rules (so that the Windows port is a verification, not a rewrite)
@@ -726,11 +726,11 @@ Decisions about models and parameters (embedding, reranker, chunk size, overlap,
 | Whisper hallucinations in silence / loops in long recordings | Junk chunks, false hits | VAD, `condition_on_previous_text=False`, no_speech/logprob/repetition filter, list of known hallucinations |
 | Polish inflection in BM25 | Lower recall for lexical queries | `pystempel` stemming; hybrid with dense; evaluation; if needed, switch to a lemmatizer (Morfeusz 2) |
 | Packaging CUDA/cuDNN with PyInstaller | GPU startup failure | Bundled libraries from the pip `nvidia-*` wheels (`.so` in the AppImage, `.dll` on Windows), test on a clean system (VM + physical laptop), automatic CPU fallback with a message |
-| The Windows port pushes problems to the end of the project | Delayed delivery to the client | Portability rules from the start (§8.4), Windows CI from M1, an early smoke test of the Windows package in M0 (done in a VM with developer tools: starts, CPU fallback, AVI playback; a system without developer tools is still untested), and Windows CUDA tests from M0 (ADR-0018; not yet run) |
+| The Windows port pushes problems to the end of the project | Delayed delivery to the client | Portability rules from the start (§8.4), Windows CI from M1, an early smoke test of the Windows package in M0 (done in a VM with developer tools: starts, CPU fallback, AVI playback; a system without developer tools is still untested), and Windows CUDA in a VM with the GPU passed through (ADR-0018: ONNX Runtime and Whisper on CUDA in the frozen package) |
 | AppImage: missing `libfuse2` on newer distributions / glibc differences | The app does not start on Linux | Build on the oldest supported distribution, `--appimage-extract-and-run` fallback, note in the documentation |
 | Different / older NVIDIA drivers (on the client side, outside our control) | No GPU acceleration or a startup error | Bundled CUDA 12 runtime for the widest driver range (ADR-0016), `pynvml` diagnostics, CPU fallback with the same results (§8.1, ADR-0014) |
 | Linux ↔ Windows path differences (case, Unicode, forbidden characters) | Results that cannot be played on the client | NFC normalization, name validation during the scan, case-insensitive matching (§4.2) |
-| GPU passthrough to the Windows VM not working on the laptop | The Windows CUDA path stays untested until the client's machine | Checked in M0 before anything is built on it (ADR-0018); if it fails, a new decision; diagnostics and CPU fallback limit the impact; GPU checklist on the client's laptop before release (§8.3) |
+| GPU passthrough to the Windows VM not working on the laptop | The Windows CUDA path stays untested until the client's machine | Works since M0 (ADR-0018); if it stops working, a new decision; diagnostics and CPU fallback limit the impact; GPU checklist on the client's laptop before release (§8.3) |
 | 6 GB VRAM, partly used by other programs | OOM during batched ASR | Exclusive modes (§2.1): VRAM always holds the models of one stage only; fp16 batch size 2 measured to fit (ADR-0013); VRAM pre-check with a user prompt; batch size halved on OOM (§6.3, ADR-0004) |
 | A library does not release VRAM after a model is deleted | Less memory for the next stage, OOM | Ingestion models in a separate process whose termination guarantees VRAM release (§2.2); for retrieval models, verification via `pynvml` and a repeated-switching test in M6. M0 showed that after unloading the ONNX sessions ~130 MB stay allocated (the CUDA context of the process) without growing over repeated cycles, so the check allows that margin |
 | Interruption during a non-interruptible native call (model loading, a long batch) | Delayed or impossible interruption | Two-step interruption: flag + `terminate()`/`kill()` after 5 s; atomic SQLite transactions; temporary file cleanup (§2.2). Test in M6: interruption at every stage and at random moments ("chaos" test) with a database consistency check |
