@@ -21,7 +21,7 @@ Conventions:
 
 ## 1. Package structure `[in progress]`
 
-The skeleton exists (M0): every module below is present, with a docstring only unless its section is marked `[implemented]` or `[in progress]` (M1 so far: `core/errors.py`, §9.1; `core/appdirs.py`, §2.1; the relative paths and name validation in `core/paths.py`, §3.1 and §3.3; the error messages in `ui/strings.py`, §9.2). `__main__.py` parses the commands and reports them as not implemented. The import directions are enforced by `lint-imports` (contracts in `pyproject.toml`).
+The skeleton exists (M0): every module below is present, with a docstring only unless its section is marked `[implemented]` or `[in progress]` (M1 so far: `core/errors.py`, §9.1; `core/appdirs.py`, §2.1; the relative paths, root folder and name validation in `core/paths.py`, §3.1–§3.3; the error messages in `ui/strings.py`, §9.2). `__main__.py` parses the commands and reports them as not implemented. The import directions are enforced by `lint-imports` (contracts in `pyproject.toml`).
 
 ```
 src/ard/
@@ -198,7 +198,7 @@ class ConfigStore:
 
 ## 3. Paths and platform (`ard.core.paths`, `ard.core.platform`) `[in progress]`
 
-Implemented: §3.1, §3.3. Still `[design]`: §3.2, §3.4.
+Implemented: §3.1–§3.3. Still `[design]`: §3.4.
 
 ### 3.1 Relative paths (`ard.core.paths`) `[implemented]`
 
@@ -225,10 +225,10 @@ Violations raise `InvalidRelPath`. Leading or trailing spaces in a segment and W
 
 **Functions:**
 - **`to_rel(abs_path, root)`:** makes both paths absolute **without resolving symlinks** (`os.path.abspath`), so a session folder that is a symlink stays inside the root. `..` inside the input is collapsed first. Raises `PathOutsideRoot` if `abs_path` is not strictly under `root` (the root itself, a parent, or a sibling whose name only starts with the root's name); segments are compared after NFC and `os.path.normcase` (case-insensitive on Windows), so a root typed in NFC matches a path listed in NFD and the reverse. On POSIX a `\` inside a file or folder name raises `InvalidRelPath` instead of being turned into a separator (which would silently point at another file). The case of the remainder is taken from the input, so callers pass paths from directory enumeration, not typed by the user. Extended-length (`\\?\`) prefixes are not handled; inputs must not carry them. The remainder then goes through `normalize_rel`, so a file directly in the root raises `InvalidRelPath`. The file does not need to exist.
-- **`to_abs(rel, root)`:** `root.joinpath(*rel.split("/"))`. Pure path arithmetic, no disk access. Each segment must be a plain name in the flavour of `root` (no drive, no anchor, one part, checked via `root.with_segments(seg)`), otherwise `InvalidRelPath`: on Windows a segment such as `C:x`, legal on Linux, would point outside the root.
+- **`to_abs(rel, root)`:** `root.joinpath(*rel.split("/"))`. Pure path arithmetic, no disk access. Each segment must be a plain name in the flavour of `root` (not empty, `.` or `..`; no drive, no anchor, one part, checked via `root.with_segments(seg)`), otherwise `InvalidRelPath`. A RelPath read from an imported DB is untrusted, so `..` must never leave the root, and on Windows a segment such as `C:x`, legal on Linux, would point outside the root.
 - **`session_of(rel)`:** the first segment.
 
-### 3.2 Root folder and locating files on disk
+### 3.2 Root folder and locating files on disk `[implemented]`
 
 ```python
 NON_SESSION_DIRS = frozenset({"System Volume Information"})   # plus names starting with "." or "$" (ADR-0001)
@@ -250,18 +250,21 @@ class LocateResult:
     match: Literal["exact", "normalized", "ambiguous", "missing"]
 
 @dataclass(frozen=True)
-class SampleCheck:               # "Znaleziono 212 z 215 nagrań" (HLD §7.4)
+class SampleCheck:               # counts of the sample, not the whole DB (HLD §7.4)
     checked: int
     found: int
 ```
 
-- **`locate`** first tries the exact path. If it does not exist, it walks segment by segment and compares directory entries by **`casefold(NFC(name))`**. This finds files whose case differs (a Windows copy) or whose names are stored in NFD (copied from macOS or through Samba). It runs on **both** systems.
-  - Exactly one candidate per segment: `normalized`.
+- **`session_dirs`** returns `root / name` for every first-level directory, sorted by name (plain string order), with names spelled as on disk (possibly NFD: compare with `session_of` via NFC or the caseless key). A symlink to a directory counts; an entry whose type cannot be checked (`OSError`, e.g. a symlink into an inaccessible folder) is skipped on its own. Names starting with `.` or `$` and names in `NON_SESSION_DIRS` (compared with `casefold`) are skipped. An `OSError` while listing the root (missing, unreadable) gives `[]`.
+- **`to_rel` / `to_abs`** delegate to the module functions (§3.1) with the root.
+- **`locate`** never raises. It first tries the exact path (`to_abs(rel).is_file()`): `exact`, with the rel's own spelling (on Windows the file system is case-insensitive, so this also covers a case difference there). Otherwise it walks segment by segment and compares directory entries by the canonical caseless key `NFC(casefold(NFD(name)))` (the same key as `find_case_collisions`, §3.3); intermediate segments match only directories, the last segment only files. This finds files whose case differs (a Windows copy) or whose names are stored in NFD (copied from macOS or through Samba). It runs on **both** systems.
+  - Exactly one candidate per segment: `normalized`, with the on-disk path.
   - More than one: `ambiguous` and `path=None`. The UI then reports the conflict instead of guessing.
-  - Directory listings are cached per directory (LRU, 256 entries) for the lifetime of a `RootFolder`. The scan creates a new instance, so the cache never goes stale across scans.
-- **`check_sample`** checks a deterministic sample (every k-th path of the sorted list), so the startup check (HLD §7.4) stays fast for 500 h. The GUI shows the result and, when `found < checked`, suggests changing the folder.
+  - No candidate, an invalid rel (`to_abs` raises `InvalidRelPath`, e.g. a `..` segment), a missing root or an `OSError` while listing or checking (e.g. no permission): `missing` and `path=None`.
+  - Directory listings (subdirectory and file names) are cached per directory (LRU, 256 entries) for the lifetime of a `RootFolder`. The scan creates a new instance, so the cache never goes stale across scans. `session_dirs` uses the same cache. Listings come from `os.scandir`, so the entry type needs no extra `stat` per entry (SMB shares, USB drives). When a walk ends `missing`, or its `normalized` file no longer exists, `locate` drops the cached listings of the folders on that walk and walks once more, so a long-lived instance sees files copied in or renamed later. A `RootFolder` is not thread-safe: one instance per thread.
+- **`check_sample`** checks a deterministic sample of `sorted(set(rels))`: all of them when there are at most `sample`, otherwise the indices `i * n // sample` for `i` in `range(sample)`. `found` counts `exact` and `normalized` results. `sample < 1` raises `ValueError`. This keeps the startup check (HLD §7.4) fast for 500 h. The GUI shows the result and, when `found < checked`, suggests changing the folder. After a folder change, where HLD §7.4 shows „Znaleziono X z Y nagrań” for the whole DB, the GUI passes `sample=len(rels)`.
 - Every first-level folder is a session; no name is reserved (ADR-0001). Folders whose names start with `.` or `$`, and those in `NON_SESSION_DIRS`, are skipped silently: they are created by the OS or by sync tools.
-- Files lying directly in the root are not recordings. The scan reports each of them as an issue of kind `outside_session` (§3.3), shown in the „Indeksowanie” tab; they never block indexing.
+- Files lying directly in the root are not recordings. The scan (`ard.ingest.scan`, §6, not implemented yet) reports each of them as an issue of kind `outside_session` (§3.3), shown in the „Indeksowanie” tab; they never block indexing.
 
 ### 3.3 Name validation (portability) `[implemented]`
 
@@ -292,10 +295,10 @@ Rules, applied on **every** OS (the database must work on Windows even when it i
 
 Severity: `path_too_long` is a `warning`, `outside_session` is `info`, and all other kinds are `blocking`.
 
-- **`validate_rel(rel, root)`** checks one path, which must come from `normalize_rel`/`to_rel`: pure string and path arithmetic, no disk access, so `root` may be any path of the target flavour. It reports at most one issue per (segment, kind); the order of the list is unspecified. It never reports `case_collision` (needs the whole set) or `outside_session` (comes from the root scan, §3.2).
+- **`validate_rel(rel, root)`** checks one path, which must come from `normalize_rel`/`to_rel`: pure string and path arithmetic, no disk access, so `root` may be any path of the target flavour. It reports at most one issue per (segment, kind); the order of the list is unspecified. It never reports `case_collision` (needs the whole set) or `outside_session` (comes from the scan, §6).
 - **`find_case_collisions(rels)`** compares every prefix (`S`, `S/a`, `S/a/b.avi`) of every distinct path by its caseless key. Identical duplicates are ignored. Every path with a prefix spelled differently in another path gets one `blocking` issue whose `detail` names those other paths; the result is sorted by `rel`.
 
-**Blocking rule (ADR-0002).** `start_ingestion` (§5) refuses to start when any recording **selected for indexing** has a `blocking` issue. This includes a case collision between a selected recording and any other file. The „Indeksowanie” tab always lists all issues in the root with their reason, and the confirmation dialog names the blocking ones. Issues in recordings that are not selected do not block the run. Files on disk are never renamed by the app. Enforcement in `start_ingestion` and the `outside_session` issues from the root scan are not implemented yet (§5, §3.2 `[design]`).
+**Blocking rule (ADR-0002).** `start_ingestion` (§5) refuses to start when any recording **selected for indexing** has a `blocking` issue. This includes a case collision between a selected recording and any other file. The „Indeksowanie” tab always lists all issues in the root with their reason, and the confirmation dialog names the blocking ones. Issues in recordings that are not selected do not block the run. Files on disk are never renamed by the app. Enforcement in `start_ingestion` and the `outside_session` issues from the root scan are not implemented yet (§5 `[design]`, the scan in §6).
 
 ### 3.4 Platform layer (`ard.core.platform`)
 
@@ -874,7 +877,7 @@ The „Pełna weryfikacja modeli” (*Full model verification*) button runs `reg
 
 ## 10. Tests `[in progress]`
 
-Exists: the directory layout, the pytest configuration (§10.1), the `ard_home` fixture, the platform-marker hook, unit tests from M1 (`tests/unit/test_errors.py`, `test_appdirs.py`, `test_paths_rel.py`, `test_paths_names.py`, both with Hypothesis property tests) and the CI workflow (§10.6). Missing: the other fixtures (§10.2), the fakes (§10.3), the media manifest (§10.5) and the release workflows (§10.7).
+Exists: the directory layout, the pytest configuration (§10.1), the `ard_home` fixture, the platform-marker hook, unit tests from M1 (`tests/unit/test_errors.py`, `test_appdirs.py`, `test_paths_rel.py` and `test_paths_names.py` (both with Hypothesis property tests), `test_paths_root.py`) and the CI workflow (§10.6). Missing: the other fixtures (§10.2), the fakes (§10.3), the media manifest (§10.5) and the release workflows (§10.7).
 
 Tests cover the meaningful parts of the project (ADR-0012): pure logic, the DB layer, the cross-cutting invariants, GUI state mapping, security-relevant input handling and bug fixes. Those parts follow **TDD**: test first, then implementation. Scaffolding, thin library wrappers, widget layout, spikes, packaging and `tools/` have no tests. The process is described by the skill `.claude/skills/tdd/SKILL.md`.
 
@@ -1195,3 +1198,4 @@ queries:
 | 2026-12-03 | M1 S2: §2.1 implemented (`ARD_HOME` rules, temp directory) |
 | 2026-12-03 | M1 S3: §3.1 implemented (drive-relative paths, order of checks in `to_rel`); §3 in progress; §1 implemented modules; §2 in progress (S2 follow-up); §9.1 re-export and `ValueError` wording; §10 unit tests; review fixes: `to_abs` segment check, control characters, POSIX backslash, NFC root match |
 | 2026-12-03 | M1 S4: §3.3 implemented (stem rule with `COM0`/superscripts/`CONIN$`, UTF-16 segment and path length, `path_too_long` skip, canonical caseless key, folder-level collisions, function contracts); §3 status; §1 implemented modules; §10 unit tests |
+| 2026-12-03 | M1 S5: §3.2 implemented (`RootFolder`: session order, symlinks, caseless key, dirs-only/files-only matching, `locate` never raises, re-listing on a miss, `scandir` listings, not thread-safe, `check_sample` index formula); §3.1 `to_abs` rejects empty and dot segments (untrusted imported paths); §3 status; §1 implemented modules; §10 unit tests |

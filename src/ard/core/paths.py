@@ -10,7 +10,8 @@ from __future__ import annotations
 import os
 import re
 import unicodedata
-from collections.abc import Iterable
+from collections import OrderedDict
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, NewType
@@ -18,10 +19,14 @@ from typing import Literal, NewType
 from ard.core.errors import InvalidRelPath, PathOutsideRoot
 
 __all__ = [
+    "NON_SESSION_DIRS",
     "InvalidRelPath",
+    "LocateResult",
     "NameIssue",
     "PathOutsideRoot",
     "RelPath",
+    "RootFolder",
+    "SampleCheck",
     "find_case_collisions",
     "normalize_rel",
     "session_of",
@@ -78,6 +83,9 @@ def to_abs(rel: RelPath, root: Path) -> Path:
     """
     segments = rel.split("/")
     for seg in segments:
+        if seg in ("", ".", ".."):
+            # A RelPath read from an imported DB is untrusted: ".." would leave the root.
+            raise InvalidRelPath(f"empty or dot segment: {rel!r}")
         pure = root.with_segments(seg)
         if pure.drive or pure.root or len(pure.parts) != 1:
             raise InvalidRelPath(f"segment {seg!r} is not a plain name on this system")
@@ -193,3 +201,138 @@ def find_case_collisions(rels: Iterable[RelPath]) -> list[NameIssue]:
             detail = "differs only in case from " + ", ".join(sorted(others))
             issues.append(NameIssue(rel, "case_collision", "blocking", detail))
     return sorted(issues, key=lambda issue: issue.rel)
+
+
+# Plus names starting with "." or "$" (ADR-0001).
+NON_SESSION_DIRS = frozenset({"System Volume Information"})
+
+
+@dataclass(frozen=True)
+class LocateResult:
+    """Where a RelPath is on disk (LLD §3.2)."""
+
+    path: Path | None
+    match: Literal["exact", "normalized", "ambiguous", "missing"]
+
+
+@dataclass(frozen=True)
+class SampleCheck:
+    """Result of the startup sample check (LLD §3.2, HLD §7.4)."""
+
+    checked: int
+    found: int
+
+
+_LISTING_CACHE_SIZE = 256
+
+
+def _is_file(path: Path) -> bool:
+    try:
+        return path.is_file()
+    except OSError:  # Python 3.12 raises on EACCES
+        return False
+
+
+class RootFolder:
+    """The user-chosen root folder: sessions and locating recordings (LLD §3.2).
+
+    Not thread-safe: one instance per thread. Directory listings are cached for the
+    lifetime of the instance; ``locate`` lists a folder again when a lookup misses.
+    """
+
+    def __init__(self, path: Path) -> None:
+        self._path = path
+        # directory -> (names of subdirectories, names of files); LRU by insertion order
+        self._listings: OrderedDict[Path, tuple[list[str], list[str]]] = OrderedDict()
+
+    @property
+    def path(self) -> Path:
+        return self._path
+
+    def exists(self) -> bool:
+        return self._path.is_dir()
+
+    def session_dirs(self) -> list[Path]:
+        """Every first-level folder except hidden and OS folders (ADR-0001), sorted by name."""
+        skip = {name.casefold() for name in NON_SESSION_DIRS}
+        try:
+            dirs, _ = self._list(self._path)
+        except OSError:
+            return []
+        names = [n for n in dirs if not n.startswith((".", "$")) and n.casefold() not in skip]
+        return [self._path / name for name in sorted(names)]
+
+    def to_rel(self, abs_path: Path) -> RelPath:
+        return to_rel(abs_path, self._path)
+
+    def to_abs(self, rel: RelPath) -> Path:
+        return to_abs(rel, self._path)
+
+    def locate(self, rel: RelPath) -> LocateResult:
+        """Find a recording: exact path first, then by caseless name per segment; never raises."""
+        try:
+            exact = to_abs(rel, self._path)
+        except InvalidRelPath:
+            return LocateResult(None, "missing")
+        if _is_file(exact):
+            return LocateResult(exact, "exact")
+        result, visited = self._walk(rel)
+        if result.match == "ambiguous" or (result.path is not None and _is_file(result.path)):
+            return result
+        # Missing or gone: the cached listings may be stale, so list those folders again.
+        for directory in visited:
+            self._listings.pop(directory, None)
+        result, _ = self._walk(rel)
+        return result
+
+    def _walk(self, rel: RelPath) -> tuple[LocateResult, list[Path]]:
+        current = self._path
+        visited: list[Path] = []
+        segments = rel.split("/")
+        for i, seg in enumerate(segments):
+            visited.append(current)
+            try:
+                dirs, files = self._list(current)
+            except OSError:
+                return LocateResult(None, "missing"), visited
+            key = _caseless(seg)
+            names = files if i == len(segments) - 1 else dirs
+            candidates = [n for n in names if _caseless(n) == key]
+            if not candidates:
+                return LocateResult(None, "missing"), visited
+            if len(candidates) > 1:
+                return LocateResult(None, "ambiguous"), visited
+            current = current / candidates[0]
+        return LocateResult(current, "normalized"), visited
+
+    def check_sample(self, rels: Sequence[RelPath], sample: int = 20) -> SampleCheck:
+        """Locate a deterministic sample: indices ``i * n // sample`` of the sorted set."""
+        if sample < 1:
+            raise ValueError(f"sample must be at least 1, got {sample}")
+        ordered = sorted(set(rels))
+        n = len(ordered)
+        chosen = ordered if n <= sample else [ordered[i * n // sample] for i in range(sample)]
+        found = sum(self.locate(rel).match in ("exact", "normalized") for rel in chosen)
+        return SampleCheck(len(chosen), found)
+
+    def _list(self, directory: Path) -> tuple[list[str], list[str]]:
+        cached = self._listings.get(directory)
+        if cached is not None:
+            self._listings.move_to_end(directory)
+            return cached
+        dirs: list[str] = []
+        files: list[str] = []
+        # scandir: the entry type comes with the listing (no stat per entry on SMB/USB).
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                try:
+                    if entry.is_dir():
+                        dirs.append(entry.name)
+                    elif entry.is_file():
+                        files.append(entry.name)
+                except OSError:
+                    continue  # e.g. a symlink whose target cannot be checked: skip only it
+        self._listings[directory] = (dirs, files)
+        if len(self._listings) > _LISTING_CACHE_SIZE:
+            self._listings.popitem(last=False)
+        return dirs, files
