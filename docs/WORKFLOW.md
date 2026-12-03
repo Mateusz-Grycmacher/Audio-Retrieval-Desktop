@@ -37,7 +37,8 @@ fix/…          ──PR──────────────────�
   | `!` (breaking) | major (before 1.0.0: minor) |
   | other types | none |
 - Code, its tests and the `docs/LLD.md` update go into **one** commit. Unrelated changes go into separate commits.
-- **Never by hand:** version bumps, `chore: release …` commits, tags, edits of released `docs/CHANGELOG.md` sections, or commits on `main`.
+- **Never by hand:** version bumps, `chore: release …` commits, version tags (`v*`), edits of released `docs/CHANGELOG.md` sections, or commits on `main`.
+- **Test-data tags** (`testdata-v<N>`, ADR-0019) carry the synthetic lecture set as a release asset. They are created only by the dataset workflow, never by hand, and do not match the `v{version}` tag format of python-semantic-release, so they do not affect versions.
 
 Full rules: `.claude/skills/conventional-commit/SKILL.md`.
 
