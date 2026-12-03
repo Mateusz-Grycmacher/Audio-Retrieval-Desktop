@@ -3,7 +3,7 @@
 
 | | |
 |---|---|
-| Version | 0.15 (draft) |
+| Version | 0.16 (draft) |
 | Date | 2026-12-03 |
 | Platform | One application, **Audio Retrieval Desktop (ARD)**, **installed on Linux x64 and Windows 10/11 x64** (equal target platforms). Development happens on Linux first, then the Windows version is verified and polished (§13). Machines: Linux (dev: indexing + tests) and Windows (client: mainly search). Both machines: Lenovo Legion, RTX 3060 Laptop 6 GB, different NVIDIA driver versions; CPU fallback |
 
@@ -606,7 +606,7 @@ Document embeddings are computed on Linux and query embeddings on Windows, so bo
 - Text files always with `encoding="utf-8"`; file names normalized to NFC.
 - File locking: Windows does not allow deleting or replacing an open file. The „Zastąp” import closes all database connections before `os.replace`, and temporary WAV files are closed before deletion.
 - Concurrency via `QThread` / `concurrent.futures` with `spawn`-safe code (Windows has no `fork`). The entry point is guarded with `if __name__ == "__main__"` + `multiprocessing.freeze_support()` for PyInstaller.
-- Tests (`pytest`) run in CI on `ubuntu` **and** `windows` from the start (CPU, small test models), so incompatibilities show up continuously, not only at the port stage.
+- Tests (`pytest`) run in CI on `ubuntu` **and** `windows` from the start (CPU, fake models, generated media and the synthetic lecture set of ADR-0019), so incompatibilities show up continuously, not only at the port stage.
 
 ### 8.5 Updates and versions (ADR-0008)
 
@@ -670,6 +670,7 @@ Audio-Retrieval-Desktop/
 ├── spikes/                        # technical spikes (dev machine only)
 ├── tools/
 │   ├── build_model_pack.py        # model download, export, quantization, packing
+│   ├── dataset/                   # generator of the synthetic lecture set (ADR-0019); the data is a release asset, not in git
 │   └── eval/                      # evaluation runner, test-set tools, baseline.json, docker-compose.yml (§10); the test set itself is git-ignored (ADR-0011)
 ├── build/
 │   ├── ard.spec                   # PyInstaller (shared, per-OS sections)
@@ -683,6 +684,7 @@ Audio-Retrieval-Desktop/
 Decisions about models and parameters (embedding, reranker, chunk size, overlap, hybrid weighting) are validated on **our own test set**:
 
 - **Data set:** 3–5 transcribed lectures and ~50–100 queries of different types (single terms, proper names, phrases, descriptive questions), each with the correct time ranges labelled. The set is built from client recordings, so it is client data: it is kept on the dev machine outside git and backed up separately (R15, ADR-0011).
+- **Synthetic set (ADR-0019):** short lectures in specialist fields written from scratch, read by a Polish text-to-speech model with room noise, with matching PDFs and labelled queries. It is published as a release asset (not in git) and used by CI and for quick checks; its metrics are not representative of real lectures, so decisions rely on the client set above, which is evaluated only on the dev machine.
 - **Retrieval metrics:** Recall@10, MRR@10, nDCG@10. A result counts as a hit when its range overlaps the labelled fragment.
 - **ASR metrics:** WER on 2–3 manually corrected 10-minute fragments, plus a separate *Term Error Rate* for glossary terms (measures the effect of the PDFs, §11).
 - **Baseline comparisons:** BM25 vs dense vs hybrid vs hybrid + reranker; mmlw vs bge-m3; with and without PDFs.
@@ -751,7 +753,7 @@ Decisions about models and parameters (embedding, reranker, chunk size, overlap,
 | **Phase 1: Linux** | | |
 | M0 | Technical spike on Linux: PyAV + faster-whisper GPU + ONNX embedding + sqlite-vec + QMediaPlayer; tests on **generated AVI files** of the typical kinds (codecs, timestamp sync, seeking; the client's real files are deferred, ADR-0017); measuring VRAM and speed to fix the default parameters (ADR-0013); choosing the CUDA runtime (ADR-0016). Plus a short smoke test of the PyInstaller package in the Windows VM (start, CPU fallback, AVI playback, and **CUDA on the RTX 3060**, ADR-0018) to rule out blockers early | Confirmation that the stack works on the RTX 3060 and that there are no blockers for Windows |
 | M1 | `ard.core`: DB schema, configuration, paths, models, `platform` layer; CI `pytest` on Linux + Windows (CPU) | Library with tests on both systems |
-| M2 | Ingestion CLI (`ard ingest`): scan → audio → ASR → chunking → embedding → DB | Indexed test set |
+| M2 | Ingestion CLI (`ard ingest`): scan → audio → ASR → chunking → embedding → DB; synthetic lecture set for CI (ADR-0019) | Indexed test set |
 | M3 | Retrieval CLI (`ard search`) + evaluation (§10), choice of models and parameters | Quality report, frozen parameters |
 | M4 | PDF glossary and hotwords; measuring the effect (Term Error Rate); comparing Whisper `int8_float16` (batch 8) with float16 (ADR-0013) | Decision on the default settings |
 | M5 | Main window (shared bar, tabs) + „Wyszukiwanie” tab (results, filter, player, transcript) | Working search in the GUI |

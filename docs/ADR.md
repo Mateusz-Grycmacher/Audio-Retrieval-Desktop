@@ -30,6 +30,7 @@ Rules:
 | [ADR-0016](#adr-0016-cuda-12-runtime-for-the-widest-driver-range-without-a-per-machine-pin) | CUDA 12 runtime for the widest driver range, without a per-machine pin | Accepted | 2026-12-02 |
 | [ADR-0017](#adr-0017-checks-on-the-clients-real-recordings-deferred-from-m0) | Checks on the client's real recordings deferred from M0 | Accepted | 2026-12-02 |
 | [ADR-0018](#adr-0018-windows-gpu-tests-run-from-m0) | Windows GPU tests run from M0 | Accepted | 2026-12-02 |
+| [ADR-0019](#adr-0019-synthetic-polish-lecture-set-for-ci-client-data-tested-only-locally) | Synthetic Polish lecture set for CI; client data tested only locally | Accepted | 2026-12-03 |
 
 ---
 
@@ -439,3 +440,25 @@ The Windows CUDA path is tested from M0 onwards, on a Windows VM on the dev mach
 - The feasibility is not proven: on 2026-12-02 the RTX 3060 was the only GPU visible to the host and drove its display. Its IOMMU group holds only the GPU and its audio function.
 - Passthrough needs the integrated GPU enabled in the firmware; the host cannot use the NVIDIA GPU while the VM holds it.
 - M0 is reopened. If passthrough proves impossible, a new decision is needed.
+
+## ADR-0019: Synthetic Polish lecture set for CI; client data tested only locally
+
+Status: Accepted · Date: 2026-12-03 · Supersedes: —
+Affects: HLD §8.3, §9, §10, §13 (M2); R15
+
+### Context
+CI tests only generated tones and silence. Real Polish speech with matching transcripts and PDF materials would let CI exercise decoding, chunking, the PDF glossary and retrieval with fake models. Freely licensed Polish lectures with human transcripts and PDFs are rare, the repository is public, and client recordings must never leave the dev machine (ADR-0011).
+
+### Decision
+A synthetic test set is built from scratch: short lectures in several specialist fields (e.g. medicine, electrical engineering, biology), with specialist terms and proper names, written by Claude; speech from a Polish text-to-speech model with added room noise; matching PDF materials; and queries with labelled time ranges. A generator in `tools/dataset/` builds it on the dev machine. The data is not committed to git: it is published as a versioned GitHub Release asset with SHA-256 checksums, and CI downloads it, verifies it and caches it. CI uses it for tests that need no GPU. Tests on client recordings run only on the dev machine.
+
+### Alternatives considered
+- Openly licensed recordings: few Polish lectures with human transcripts and PDFs exist, and every asset would need a licence check.
+- Committing the data: makes the public repository large.
+- Generating the set in CI: needs the text-to-speech model in CI and depends on its version.
+
+### Consequences
+- Synthetic speech is cleaner and more regular than real lectures: WER and retrieval metrics on it are not representative and do not replace the evaluation on client data (§10).
+- The text-to-speech model must allow redistribution of its output; it is chosen in M2.
+- The dataset needs a release tag outside the `v*` scheme of python-semantic-release, e.g. `testdata-v<N>`; how it is created is described in `docs/WORKFLOW.md` when the generator exists.
+- CI gains a download step: the only network access of the tests, with a pinned checksum.
