@@ -21,7 +21,7 @@ Conventions:
 
 ## 1. Package structure `[in progress]`
 
-The skeleton exists (M0): every module below is present, with a docstring only unless its section is marked `[implemented]` or `[in progress]` (M1 so far: `core/errors.py`, §9.1; `core/appdirs.py`, §2.1; the relative paths in `core/paths.py`, §3.1; the error messages in `ui/strings.py`, §9.2). `__main__.py` parses the commands and reports them as not implemented. The import directions are enforced by `lint-imports` (contracts in `pyproject.toml`).
+The skeleton exists (M0): every module below is present, with a docstring only unless its section is marked `[implemented]` or `[in progress]` (M1 so far: `core/errors.py`, §9.1; `core/appdirs.py`, §2.1; the relative paths and name validation in `core/paths.py`, §3.1 and §3.3; the error messages in `ui/strings.py`, §9.2). `__main__.py` parses the commands and reports them as not implemented. The import directions are enforced by `lint-imports` (contracts in `pyproject.toml`).
 
 ```
 src/ard/
@@ -198,7 +198,7 @@ class ConfigStore:
 
 ## 3. Paths and platform (`ard.core.paths`, `ard.core.platform`) `[in progress]`
 
-Implemented: §3.1. Still `[design]`: §3.2–§3.4.
+Implemented: §3.1, §3.3. Still `[design]`: §3.2, §3.4.
 
 ### 3.1 Relative paths (`ard.core.paths`) `[implemented]`
 
@@ -263,7 +263,7 @@ class SampleCheck:               # "Znaleziono 212 z 215 nagrań" (HLD §7.4)
 - Every first-level folder is a session; no name is reserved (ADR-0001). Folders whose names start with `.` or `$`, and those in `NON_SESSION_DIRS`, are skipped silently: they are created by the OS or by sync tools.
 - Files lying directly in the root are not recordings. The scan reports each of them as an issue of kind `outside_session` (§3.3), shown in the „Indeksowanie” tab; they never block indexing.
 
-### 3.3 Name validation (portability)
+### 3.3 Name validation (portability) `[implemented]`
 
 ```python
 @dataclass(frozen=True)
@@ -283,16 +283,19 @@ Rules, applied on **every** OS (the database must work on Windows even when it i
 | Kind | Rule |
 |---|---|
 | `forbidden_char` | A segment contains any of `< > : " \ \| ? *` or a control character U+0000–U+001F |
-| `reserved_name` | A segment's stem, case-insensitive, is `CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9` or `LPT1`–`LPT9`. This also covers names with an extension, e.g. `nul.avi` |
+| `reserved_name` | A segment's stem (the part before the first `.`, with trailing spaces and dots removed), case-insensitive, is `CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`, or `COM`/`LPT` followed by one of `0`–`9`, `¹`, `²`, `³`. This also covers names with an extension, e.g. `nul.avi`, `con .avi`; `com10` and `console` are allowed |
 | `trailing_dot_or_space` | A segment ends with `.` or a space |
-| `segment_too_long` | A segment is longer than 255 characters |
-| `path_too_long` | `len(str(to_abs(rel, root)))` > 259: a warning only, because Windows long-path support is not guaranteed on the client machine |
-| `case_collision` | Two paths differ only by `casefold(NFC(...))`. They would overwrite each other on Windows |
+| `segment_too_long` | A segment is longer than 255 UTF-16 code units (as NTFS counts; a character outside the BMP counts twice) |
+| `path_too_long` | `str(to_abs(rel, root))` is longer than 259 UTF-16 code units: a warning only, because Windows long-path support is not guaranteed on the client machine. Skipped when `to_abs` raises `InvalidRelPath` (such a segment is already a `forbidden_char`) |
+| `case_collision` | Two different spellings of the same file or folder prefix have the same canonical caseless key `NFC(casefold(NFD(...)))`: `S/a.avi` + `S/A.avi` would overwrite each other on Windows, `Sesja/…` + `SESJA/…` would merge into one session, `S/a` + `S/A/b.avi` cannot exist on NTFS. `casefold` is deliberately stricter than NTFS (e.g. `ß` and `SS` collide) |
 | `outside_session` | A file lies directly in the root, outside any session folder (`info`) |
 
 Severity: `path_too_long` is a `warning`, `outside_session` is `info`, and all other kinds are `blocking`.
 
-**Blocking rule (ADR-0002).** `start_ingestion` (§5) refuses to start when any recording **selected for indexing** has a `blocking` issue. This includes a case collision between a selected recording and any other file. The „Indeksowanie” tab always lists all issues in the root with their reason, and the confirmation dialog names the blocking ones. Issues in recordings that are not selected do not block the run. Files on disk are never renamed by the app.
+- **`validate_rel(rel, root)`** checks one path, which must come from `normalize_rel`/`to_rel`: pure string and path arithmetic, no disk access, so `root` may be any path of the target flavour. It reports at most one issue per (segment, kind); the order of the list is unspecified. It never reports `case_collision` (needs the whole set) or `outside_session` (comes from the root scan, §3.2).
+- **`find_case_collisions(rels)`** compares every prefix (`S`, `S/a`, `S/a/b.avi`) of every distinct path by its caseless key. Identical duplicates are ignored. Every path with a prefix spelled differently in another path gets one `blocking` issue whose `detail` names those other paths; the result is sorted by `rel`.
+
+**Blocking rule (ADR-0002).** `start_ingestion` (§5) refuses to start when any recording **selected for indexing** has a `blocking` issue. This includes a case collision between a selected recording and any other file. The „Indeksowanie” tab always lists all issues in the root with their reason, and the confirmation dialog names the blocking ones. Issues in recordings that are not selected do not block the run. Files on disk are never renamed by the app. Enforcement in `start_ingestion` and the `outside_session` issues from the root scan are not implemented yet (§5, §3.2 `[design]`).
 
 ### 3.4 Platform layer (`ard.core.platform`)
 
@@ -871,7 +874,7 @@ The „Pełna weryfikacja modeli” (*Full model verification*) button runs `reg
 
 ## 10. Tests `[in progress]`
 
-Exists: the directory layout, the pytest configuration (§10.1), the `ard_home` fixture, the platform-marker hook, unit tests from M1 (`tests/unit/test_errors.py`, `test_appdirs.py`, `test_paths_rel.py` with Hypothesis property tests) and the CI workflow (§10.6). Missing: the other fixtures (§10.2), the fakes (§10.3), the media manifest (§10.5) and the release workflows (§10.7).
+Exists: the directory layout, the pytest configuration (§10.1), the `ard_home` fixture, the platform-marker hook, unit tests from M1 (`tests/unit/test_errors.py`, `test_appdirs.py`, `test_paths_rel.py`, `test_paths_names.py`, both with Hypothesis property tests) and the CI workflow (§10.6). Missing: the other fixtures (§10.2), the fakes (§10.3), the media manifest (§10.5) and the release workflows (§10.7).
 
 Tests cover the meaningful parts of the project (ADR-0012): pure logic, the DB layer, the cross-cutting invariants, GUI state mapping, security-relevant input handling and bug fixes. Those parts follow **TDD**: test first, then implementation. Scaffolding, thin library wrappers, widget layout, spikes, packaging and `tools/` have no tests. The process is described by the skill `.claude/skills/tdd/SKILL.md`.
 
@@ -1191,3 +1194,4 @@ queries:
 | 2026-12-03 | M1 S1: §1 implemented modules; §8.2 `strings.py`; §9.1 codes, params and pickling, §9.2 `error_message`; §3.1 and §4.7 errors defined in `ard.core.errors`; §10, §10.1 marker hook, Hypothesis profile, coverage paths; §10.6 CI implemented, job timeouts |
 | 2026-12-03 | M1 S2: §2.1 implemented (`ARD_HOME` rules, temp directory) |
 | 2026-12-03 | M1 S3: §3.1 implemented (drive-relative paths, order of checks in `to_rel`); §3 in progress; §1 implemented modules; §2 in progress (S2 follow-up); §9.1 re-export and `ValueError` wording; §10 unit tests; review fixes: `to_abs` segment check, control characters, POSIX backslash, NFC root match |
+| 2026-12-03 | M1 S4: §3.3 implemented (stem rule with `COM0`/superscripts/`CONIN$`, UTF-16 segment and path length, `path_too_long` skip, canonical caseless key, folder-level collisions, function contracts); §3 status; §1 implemented modules; §10 unit tests |
