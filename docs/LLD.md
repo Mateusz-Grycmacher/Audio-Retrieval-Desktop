@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Version | 0.2 (M1 in progress) |
-| Date | 2026-12-03 |
+| Date | 2026-12-04 |
 | Related | [`HLD.md`](HLD.md): requirements and architecture decisions (referenced as "HLD §x") |
 
 This document describes the **implementation**: modules, classes, interfaces, data flows, formats and contracts between components. It must reflect the **current state of the code**. Every code change that changes anything described here requires an update of this file in the same commit.
@@ -21,7 +21,7 @@ Conventions:
 
 ## 1. Package structure `[in progress]`
 
-The skeleton exists (M0): every module below is present, with a docstring only unless its section is marked `[implemented]` or `[in progress]` (M1 so far: `core/errors.py`, §9.1; `core/appdirs.py`, §2.1; the data model, validation, loading and saving in `core/config.py`, §2.2–§2.4; the relative paths, root folder and name validation in `core/paths.py`, §3.1–§3.3; the platform layer in `core/platform/`, §3.4; the error messages in `ui/strings.py`, §9.2). `__main__.py` parses the commands and reports them as not implemented. The import directions are enforced by `lint-imports` (contracts in `pyproject.toml`).
+The skeleton exists (M0): every module below is present, with a docstring only unless its section is marked `[implemented]` or `[in progress]` (M1 so far: `core/errors.py`, §9.1; `core/appdirs.py`, §2.1; the data model, validation, loading and saving in `core/config.py`, §2.2–§2.4; the relative paths, root folder and name validation in `core/paths.py`, §3.1–§3.3; the platform layer in `core/platform/`, §3.4; the database connections, schema, migrations and backups in `core/db/connection.py`, `schema.py`, `migrations/` and `backups.py`, §4.1, §4.3, §4.6; the error messages in `ui/strings.py`, §9.2). `__main__.py` parses the commands and reports them as not implemented. The import directions are enforced by `lint-imports` (contracts in `pyproject.toml`).
 
 ```
 src/ard/
@@ -34,7 +34,7 @@ src/ard/
 │   ├── config.py        # Config (dataclass) ↔ config.toml
 │   ├── paths.py         # RelPath, RootFolder, locate, name validation
 │   ├── platform/        # __init__.py (implementation selection), linux.py, windows.py
-│   ├── db/              # connection.py, schema.py, migrations/, repo.py, transfer.py
+│   ├── db/              # connection.py, schema.py, migrations/, backups.py, repo.py, transfer.py
 │   ├── text/            # normalize.py, stem.py, highlight.py
 │   └── models/          # registry.py, mode_manager.py, onnx.py, device.py (no Qt)
 ├── ingest/              # scan.py, audio.py, asr.py, glossary.py, chunking.py, pipeline.py, worker.py
@@ -425,11 +425,13 @@ The constructor parameters exist for tests: `None` means the real roots, `ctypes
 - `atomic_replace` is the single implementation of atomic file replacement. It is used for `config.toml` (§2.4), the database import in „Zastąp” mode (§4) and `mimeapps.list`.
 - `ard.core.platform` does not import Qt. Qt-based fallbacks live in `ard.ui`.
 
-## 4. Database (`ard.core.db`) `[design]`
+## 4. Database (`ard.core.db`) `[in progress]`
 
 Plain `sqlite3` from the standard library, no ORM. Vectors are stored and searched with the `sqlite-vec` extension from the start (Python package `sqlite-vec`, loaded per connection).
 
-### 4.1 Connections (`connection.py`)
+Implemented (M1 S9): connections and transactions (§4.1), the schema, meta and migrations (§4.3), `create_backup` (§4.6). Missing: the database lock (§4.2), repositories (§4.4), export/import (§4.5), `list_backups`/`restore_backup` (§4.6) and the embedding meta check (§4.3).
+
+### 4.1 Connections (`connection.py`) `[implemented]`
 
 ```python
 def open_db(path: Path, *, create: bool = False, read_only: bool = False) -> sqlite3.Connection: ...
@@ -440,14 +442,21 @@ def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]: ...  
 
 - Every connection:
   - `isolation_level=None` (transactions only through `transaction()`);
-  - `PRAGMA journal_mode=WAL`, `synchronous=NORMAL`, `foreign_keys=ON`, `busy_timeout=5000`;
-  - `sqlite_vec.load(conn)` between `enable_load_extension(True)` and `enable_load_extension(False)` (checked in M0 on Linux and in the Windows VM).
+  - `sqlite_vec.load(conn)` between `enable_load_extension(True)` and `enable_load_extension(False)` (checked in M0 on Linux and in the Windows VM);
+  - `PRAGMA foreign_keys=ON`, `busy_timeout=5000`, `trusted_schema=OFF` (an imported file is untrusted: functions with side effects cannot run from its triggers or views);
+  - for a writable connection, after the `meta` checks below: `PRAGMA journal_mode=WAL`, `synchronous=NORMAL`.
 - One connection per thread and per process. Connections are never shared across processes: the worker opens its own.
-- `read_only=True` opens with the URI `file:…?mode=ro`. It is used to validate and plan imports from `.ardb` files, which are never modified.
-- On open, `open_db` checks `meta` (§4.7):
-  - an older `schema_version` causes a backup and then the migrations (`db-migration` skill);
-  - a newer one raises `SchemaTooNew`;
-  - a file that is not an ARD database raises `NotAnArdDatabase`.
+- **Opening, in this order** (nothing is written to a file that fails a check):
+  1. `create=True` together with `read_only=True` raises `ValueError`.
+  2. A missing file raises `FileNotFoundError`, unless `create=True` (then the parent directory is created).
+  3. `read_only=True` connects with a `file:` URI with `?mode=ro` (`uri=True`), built from `Path.absolute().as_posix()` with percent-encoding (`file:///C:/…` for a drive, `file:////server/share/…` for a UNC path: `as_uri()` would put the server into the URI authority, which SQLite rejects). It is used to validate and plan imports from `.ardb` files and to read backups, which are never modified.
+  - A writable open of an existing non-empty file first runs steps 4–5 on such a read-only connection and closes it; only then the writable connection is opened and checked again. Closing the last writable connection would checkpoint a hot `-wal` (a copy taken while the app ran, or a crash) into a file that fails the checks.
+  4. `meta` is checked (§4.3, §4.7): SQLite error `SQLITE_NOTADB`, no `meta` table, or a `schema_version` that is not a canonical positive integer (TEXT matching `[1-9][0-9]{0,8}`: ASCII digits, no sign, spaces or leading zero; only a 16-character prefix is read, since the file may be untrusted) raises `NotAnArdDatabase`; `SQLITE_CORRUPT` raises `CorruptDatabase`. A database with no tables at all is new: with `create=True` it is initialized (DDL and `meta` in one transaction, so an interrupted creation leaves an empty file that the next `create=True` initializes again), otherwise `NotAnArdDatabase`.
+  5. `schema_version` greater than `CURRENT_SCHEMA_VERSION` raises `SchemaTooNew(found, supported)`; the file is not touched (the journal mode is not changed yet).
+  6. An older `schema_version`: a writable connection backs the database up (§4.6) and runs the migrations (§4.3); a read-only one is returned as it is, and the caller reads `schema_version(conn)` (an import migrates a temporary copy, §4.5).
+- On any failure after connecting, the connection is closed before the exception propagates (Windows file locks).
+- `integrity_check` is not run on open (seconds for a large file); it is part of import and restore (§4.5, §4.6).
+- `transaction(conn)`: `BEGIN IMMEDIATE`, then `COMMIT` when the block ends normally, `ROLLBACK` on any exception (also `KeyboardInterrupt`), which is re-raised. A `transaction` inside another one raises `RuntimeError` (SQLite has no nested `BEGIN`; there are no savepoints in the design).
 
 ### 4.2 Database lock and single instance
 
@@ -455,21 +464,108 @@ def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]: ...  
 - In addition, the GUI process holds an OS-level lock on `<db>.lock` while the database is open (`platform.lock_file`: `fcntl.flock` on Linux, `msvcrt.locking` on Windows). A second process that tries to open the same database for writing gets `DbLocked`. This also covers a second user on a shared disk.
 - The worker process is started by the lock owner and opens the database without taking the lock.
 
-### 4.3 Schema
+### 4.3 Schema (`schema.py`, `migrations/`) `[in progress]`
 
-The DDL is in HLD §5. It moves into this section, with the migration list, when it is implemented. Additions and refinements:
+Implemented: DDL, meta access, creation and migrations. Missing: writing and checking `embedding_model`/`embedding_model_revision`/`embedding_dim` (M1 S12/S14) and `chunking_version` (stage B).
 
-- `meta` also stores `app_version`, the version of the app that last wrote the database (for diagnostics).
-- Vectors table, with the session as a metadata column for filtering:
-  ```sql
-  CREATE VIRTUAL TABLE chunks_vec USING vec0(
-    chunk_id   INTEGER PRIMARY KEY,
-    session_id INTEGER,                           -- metadata column, for the session filter
-    embedding  float[1024] distance_metric=cosine
-  );
-  ```
-  Filtered KNN: `WHERE embedding MATCH ? AND k = ? AND session_id IN (…)`, with every session id bound as a parameter. M0 confirmed that `IN` works on `vec0` metadata columns (sqlite-vec 0.1.9); a 50k-vector brute-force KNN takes ~0.1 s on the dev machine.
+```python
+CURRENT_SCHEMA_VERSION = 1
+DDL: str                                            # the current schema, below
+
+def read_meta(conn: sqlite3.Connection) -> dict[str, str]: ...
+def schema_version(conn: sqlite3.Connection) -> int: ...   # NotAnArdDatabase when missing or invalid
+def statements(script: str) -> Iterator[str]: ...          # complete statements, so a script runs in one transaction (executescript would COMMIT first)
+def utc_now() -> str: ...                                   # "YYYY-MM-DDTHH:MM:SS.ffffffZ" (UTC, microseconds)
+def app_version() -> str: ...                               # installed "ard" distribution version, "0.0.0+unknown" without metadata
+
+# ard.core.db.migrations
+@dataclass(frozen=True)
+class Migration:
+    version: int                                    # the schema_version it produces
+    name: str
+    upgrade: Callable[[sqlite3.Connection], None]
+    foreign_keys_off: bool = False                  # True for a table rebuild (see below)
+
+MIGRATIONS: tuple[Migration, ...] = ()              # versions 2..CURRENT_SCHEMA_VERSION, in order
+def migrate(conn: sqlite3.Connection) -> list[int]: ...   # versions applied
+```
+
+```sql
+CREATE TABLE meta (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+CREATE TABLE sessions (
+  id    INTEGER PRIMARY KEY,
+  name  TEXT NOT NULL UNIQUE                -- first-level folder name, NFC
+);
+
+CREATE TABLE recordings (
+  id            INTEGER PRIMARY KEY,
+  session_id    INTEGER NOT NULL REFERENCES sessions(id),
+  rel_path      TEXT NOT NULL UNIQUE,       -- RelPath (§3.1)
+  file_size     INTEGER NOT NULL,
+  file_mtime    REAL NOT NULL,
+  fingerprint   TEXT NOT NULL,              -- sha1(size + 3 samples of 1 MB: start/middle/end)
+  duration_s    REAL,                       -- from decoded audio, not from the header
+  container     TEXT,
+  video_codec   TEXT,
+  audio_codec   TEXT,
+  seek_warning  INTEGER NOT NULL DEFAULT 0, -- 1 = missing AVI index / duration mismatch
+  status        TEXT NOT NULL CHECK (status IN ('pending', 'transcribed', 'done', 'error')),
+  error_msg     TEXT,
+  asr_model     TEXT,
+  glossary_hash TEXT,
+  processed_at  TEXT,                       -- UTC ISO-8601; resolves merge conflicts
+  origin_host   TEXT,
+  origin_db_id  TEXT
+);
+CREATE INDEX ix_recordings_session ON recordings(session_id);
+
+CREATE TABLE segments (
+  id            INTEGER PRIMARY KEY,
+  recording_id  INTEGER NOT NULL REFERENCES recordings(id) ON DELETE CASCADE,
+  idx           INTEGER NOT NULL,
+  start_s       REAL NOT NULL,
+  end_s         REAL NOT NULL,
+  text          TEXT NOT NULL,
+  words_json    TEXT                        -- [[word, start, end, prob], ...]
+);
+CREATE INDEX ix_segments_rec ON segments(recording_id, idx);
+
+CREATE TABLE chunks (
+  id            INTEGER PRIMARY KEY,
+  recording_id  INTEGER NOT NULL REFERENCES recordings(id) ON DELETE CASCADE,
+  idx           INTEGER NOT NULL,
+  start_s       REAL NOT NULL,
+  end_s         REAL NOT NULL,
+  seg_from      INTEGER NOT NULL,
+  seg_to        INTEGER NOT NULL,
+  text          TEXT NOT NULL,
+  text_stem     TEXT NOT NULL               -- normalized and stemmed (§7)
+);
+CREATE INDEX ix_chunks_rec ON chunks(recording_id);
+
+CREATE VIRTUAL TABLE chunks_fts USING fts5(
+  text_stem, content='chunks', content_rowid='id',
+  tokenize = 'unicode61 remove_diacritics 0'
+);
+
+CREATE VIRTUAL TABLE chunks_vec USING vec0(
+  chunk_id   INTEGER PRIMARY KEY,
+  session_id INTEGER,                       -- metadata column, for the session filter
+  embedding  float[1024] distance_metric=cosine
+);
+```
+
+- **`meta` keys** (all values are text):
+  - written when the database is created: `db_id` (`uuid4().hex`), `host_name` (`platform.node()`), `schema_version`, `created_at` and `updated_at` (`utc_now()`: UTC ISO-8601 with microseconds and `Z`, e.g. `2026-12-04T10:15:30.123456Z`), `app_version` (the installed `ard` distribution version, `0.0.0+unknown` when it has no metadata);
+  - after each migration: `schema_version`, `updated_at`, `app_version`;
+  - written later by other functions: `embedding_model`, `embedding_model_revision`, `embedding_dim` (a separate function, with the `EmbeddingMismatch` check, M1 S12/S14; `open_db` does not know the model), `chunking_version` (stage B).
+- Filtered KNN: `WHERE embedding MATCH ? AND k = ? AND session_id IN (…)`, with every session id bound as a parameter. M0 confirmed that `IN` works on `vec0` metadata columns (sqlite-vec 0.1.9); a 50k-vector brute-force KNN takes ~0.1 s on the dev machine.
 - FTS rows (`chunks_fts`, external content) are written explicitly in the same transaction as `chunks`, without triggers.
+- **Migrations** (`db-migration` skill): one module per step, `migrations/v<NNNN>_<name>.py` with `upgrade(conn)`, registered by hand in `MIGRATIONS` (no module discovery, which is fragile in a PyInstaller bundle). A fresh database is created from `DDL` directly at `CURRENT_SCHEMA_VERSION`. `migrate` runs every migration with a version above the stored one (and not above `CURRENT_SCHEMA_VERSION`), **each in its own `transaction`**, which also sets `schema_version`, `updated_at` and `app_version`; a failing migration rolls back its step and propagates, leaving the database at the last completed version. Inside each step's transaction the stored version is read again (a step applied meanwhile by another connection is skipped). A step that ends the transaction itself (e.g. `executescript`, which COMMITs first; use `schema.statements` instead) raises `RuntimeError`. A step with `foreign_keys_off=True` (SQLite's table rebuild: new table, copy, `DROP` old, rename; with foreign keys on, `DROP TABLE` would cascade-delete `segments` and `chunks`) runs with `PRAGMA foreign_keys=OFF` set around its transaction (the pragma is a no-op inside one), and a non-empty `PRAGMA foreign_key_check` before the commit raises `sqlite3.IntegrityError` and rolls the step back; foreign keys are switched on again afterwards. `MIGRATIONS` must be contiguous from 2 to `CURRENT_SCHEMA_VERSION` (checked by a test). `open_db` makes the backup (§4.6) before the first step; `migrate` makes none itself. Migrations: none yet (schema 1).
 
 ### 4.4 Repositories and stage transactions (`repo.py`)
 
@@ -565,7 +661,7 @@ class MergeReport:
 
 Import is not available outside the RETRIEVAL mode (HLD §6.5). `ModeManager` (§5) enforces this.
 
-### 4.6 Backups and restore (ADR-0008)
+### 4.6 Backups and restore (ADR-0008) `[in progress]`
 
 ```python
 def list_backups(db_path: Path) -> list[BackupInfo]: ...          # newest first
@@ -581,6 +677,13 @@ def restore_backup(db_path: Path, backup: Path) -> Path: ...      # returns the 
 
   It is available only in the RETRIEVAL mode.
 - Backups are created before every migration, „Zastąp” import and merge (§4.5). The 3 newest are kept.
+- Implemented so far (M1 S9), in `backups.py`: `KEEP_BACKUPS = 3` and `create_backup(conn: sqlite3.Connection, db_path: Path) -> Path`.
+  - It copies with `conn.backup` into `<db>.bak-<YYYYMMDD-HHMMSS>.tmp` next to the database, sets `journal_mode=DELETE` on the copy (a rollback-journal file opens read-only without `-wal`/`-shm` files), then renames it to `<db>.bak-<YYYYMMDD-HHMMSS>`.
+  - The stamp is local time; a name already taken gets `-<n>`.
+  - Afterwards it deletes all but the `KEEP_BACKUPS` newest backups of that database, ordered by name (stamp, then suffix), so a clock change can prune one out of chronological order; other files and deletion errors are ignored.
+  - The rename uses `platform.current().atomic_replace` (retried on Windows while antivirus or the indexer holds the file).
+  - A failed copy removes the `.tmp` and its `-journal`/`-wal`/`-shm`, prunes nothing and propagates. Leftovers of a backup that was killed before its rename (`<db>.bak-<stamp>[-n].tmp[-wal|-shm|-journal]`, each a full-size copy) are deleted at the start of the next `create_backup`.
+  - Called so far only by `open_db` before migrations (§4.1). Missing: `list_backups`, `restore_backup`, and the calls from import and merge (§4.5).
 
 ### 4.7 Errors
 
@@ -591,6 +694,8 @@ All errors derive from `DbError` and are defined in `ard.core.errors` (§9.1), w
 - `CorruptDatabase`;
 - `DbLocked` (param `path`);
 - `StalePlan`.
+
+`open_db` raises `NotAnArdDatabase`, `CorruptDatabase` and `SchemaTooNew` (§4.1); `DbLocked` comes from the lock (§4.2), `EmbeddingMismatch` from the embedding check (§4.3), `StalePlan` from merge (§4.5).
 
 The UI maps each error type to a Polish message through `ard.ui.strings`.
 
@@ -961,13 +1066,13 @@ The „Pełna weryfikacja modeli” (*Full model verification*) button runs `reg
 
 ## 10. Tests `[in progress]`
 
-Exists: the directory layout, the pytest configuration (§10.1), the `ard_home` fixture, the platform-marker hook, unit tests from M1 (`tests/unit/test_errors.py`, `test_appdirs.py`, `test_paths_rel.py` and `test_paths_names.py` (both with Hypothesis property tests), `test_paths_root.py`, `test_paths_structure.py`, `test_platform.py`, `test_config_validate.py` (with a Hypothesis property test that `validate` never raises), `test_config_load.py` (with a Hypothesis property test that `load_config` never raises on arbitrary file content), `test_config_save.py` (with a Hypothesis property test that `save_config` then `load_config` round-trips valid configs), `test_config_store.py`), the `fake_platform` fixture and `FakePlatform` (§10.2, §10.3) and the CI workflow (§10.6). Missing: the other fixtures (§10.2), the other fakes (§10.3), the media manifest (§10.5) and the release workflows (§10.7).
+Exists: the directory layout, the pytest configuration (§10.1), the `ard_home` fixture, the platform-marker hook, unit tests from M1 (`tests/unit/test_errors.py`, `test_appdirs.py`, `test_paths_rel.py` and `test_paths_names.py` (both with Hypothesis property tests), `test_paths_root.py`, `test_paths_structure.py`, `test_platform.py`, `test_config_validate.py` (with a Hypothesis property test that `validate` never raises), `test_config_load.py` (with a Hypothesis property test that `load_config` never raises on arbitrary file content), `test_config_save.py` (with a Hypothesis property test that `save_config` then `load_config` round-trips valid configs), `test_config_store.py`, `test_db_open.py`, `test_db_schema.py`, `test_db_migrations.py` (migrations injected with monkeypatch, since `MIGRATIONS` is empty), `test_db_transaction.py`, `test_db_backups.py`), the `fake_platform` fixture and `FakePlatform` (§10.2, §10.3) and the CI workflow (§10.6). Missing: the other fixtures (§10.2, including `db` and `schema_fixture`), the other fakes (§10.3), the media manifest (§10.5) and the release workflows (§10.7).
 
 Tests cover the meaningful parts of the project (ADR-0012): pure logic, the DB layer, the cross-cutting invariants, GUI state mapping, security-relevant input handling and bug fixes. Those parts follow **TDD**: test first, then implementation. Scaffolding, thin library wrappers, widget layout, spikes, packaging and `tools/` have no tests. The process is described by the skill `.claude/skills/tdd/SKILL.md`.
 
 - **Layout:**
-  - `tests/unit/` (pure logic);
-  - `tests/integration/` (database, pipeline stages with fakes, worker process + IPC, export/import, CLI);
+  - `tests/unit/` (pure logic, and single-module tests on real files in `tmp_path`, e.g. the DB layer);
+  - `tests/integration/` (pipeline stages with fakes, multi-module DB flows, worker process + IPC, export/import, CLI);
   - `tests/gpu/` (real models);
   - `tests/platform/` (platform tests that need the real OS; the pure logic and the native lock tests of `ard.core.platform` are in `tests/unit/test_platform.py`);
   - `tests/fixtures/` (small assets; larger media generated with PyAV).
@@ -1289,3 +1394,4 @@ queries:
 | 2026-12-03 | M1 S5a: §3.2 source folder structure rules (ADR-0022): `DEFAULT_EXTENSIONS`, `FolderProblem`, `RootFolder.problems`/`recordings`, sessions need a recording, skipped folders at every level, `lost+found`/`found.NNN`; location checked on the literal path and its realpath, home exempt from OS folders, mount points skipped, real folders before links; §3.3 `outside_session` and `info` removed; §3.4 `/run` dropped from Linux `system_dirs`; §10 unit tests |
 | 2026-12-03 | M1 S7: §2.2 implemented (`IngestConfig.extensions` = `DEFAULT_EXTENSIONS`); §2.3 reading; §2.4 `validate` signature with `base_dir` and the validation rules table, `load_config` handling of unreadable files, UTF-8 BOM accepted, pathological TOML set aside, huge integers, rename collisions, `newer_version` key; §2 status; §1 implemented modules; §10 unit tests |
 | 2026-12-04 | M1 S8: §2, §2.3, §2.4 implemented (`save_config`: validated, normalized, only non-default keys, atomic write; `ConfigStore` with `read_only` and normalized `update`; `ConfigSaveFailed`; UTF-8 encodability rule in `validate`; tomli-w); §2.3 example without default values; §9.1 `ConfigError`; §1 implemented modules; §10 unit tests, §10.2 `fake_platform`, §10.3 `FakePlatform` |
+| 2026-12-04 | M1 S9: §4 in progress; §4.1 implemented (opening order with a read-only pre-check of existing files against hot-WAL checkpoints, read-only URI for drive and UNC paths, `trusted_schema=OFF`, WAL only for writable connections after the checks, `transaction`); §4.3 DDL moved from HLD §5, meta keys, `statements`/`utc_now`/`app_version`, canonical and bounded `schema_version`, `Migration` (`foreign_keys_off`)/`MIGRATIONS`/`migrate` (version re-read per step, steps that end the transaction rejected); §4.6 `create_backup` (`journal_mode=DELETE` copy, local-time stamp, `KEEP_BACKUPS`, `atomic_replace`, orphan cleanup); §4.7 errors raised by `open_db`; §1 implemented modules; §10 unit tests and layout |

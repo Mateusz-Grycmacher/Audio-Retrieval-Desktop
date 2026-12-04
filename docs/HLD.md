@@ -3,8 +3,8 @@
 
 | | |
 |---|---|
-| Version | 0.20 (draft) |
-| Date | 2026-12-03 |
+| Version | 0.21 (draft) |
+| Date | 2026-12-04 |
 | Platform | One application, **Audio Retrieval Desktop (ARD)**, **installed on Linux x64 and Windows 10/11 x64** (equal target platforms). Development happens on Linux first, then the Windows version is verified and polished (§13). Machines: Linux (dev: indexing + tests) and Windows (client: mainly search). Both machines: Lenovo Legion, RTX 3060 Laptop 6 GB, different NVIDIA driver versions; CPU fallback |
 
 > Language: all documentation is in English. Only the GUI is in Polish (R10). Polish GUI labels are quoted as they appear in the app, with an English gloss where useful.
@@ -234,78 +234,14 @@ device      = "auto"        # auto | cuda | cpu
 
 ## 5. Data model (SQLite)
 
-```sql
--- database metadata; checked on open and import
-CREATE TABLE meta (
-  key   TEXT PRIMARY KEY,
-  value TEXT
-);
--- keys: db_id (UUID of the database instance), host_name, schema_version,
---       embedding_model, embedding_model_revision, embedding_dim,
---       chunking_version, created_at, updated_at
+One SQLite file holds everything. The full DDL, the `meta` keys and the migration rules are in LLD §4.3.
 
-CREATE TABLE sessions (
-  id       INTEGER PRIMARY KEY,
-  name     TEXT NOT NULL UNIQUE          -- subfolder name
-);
-
-CREATE TABLE recordings (
-  id            INTEGER PRIMARY KEY,
-  session_id    INTEGER NOT NULL REFERENCES sessions(id),
-  rel_path      TEXT NOT NULL UNIQUE,    -- relative to root-folder
-  file_size     INTEGER NOT NULL,
-  file_mtime    REAL NOT NULL,
-  fingerprint   TEXT NOT NULL,           -- sha1(size + 3 samples of 1 MB: start/middle/end)
-  duration_s    REAL,                    -- from decoded audio, not from the header
-  container     TEXT,                    -- e.g. avi
-  video_codec   TEXT,                    -- e.g. mpeg4 (Xvid)
-  audio_codec   TEXT,                    -- e.g. mp3
-  seek_warning  INTEGER DEFAULT 0,       -- 1 = missing AVI index / duration mismatch
-  status        TEXT NOT NULL,           -- pending | transcribed | done | error
-  error_msg     TEXT,
-  asr_model     TEXT,
-  glossary_hash TEXT,                    -- which materials supported the transcription
-  processed_at  TEXT,                    -- UTC ISO-8601; resolves conflicts when merging
-  origin_host   TEXT,                    -- computer that processed the recording
-  origin_db_id  TEXT                     -- meta.db_id of the source database
-);
-
--- full transcript (context view in the GUI)
-CREATE TABLE segments (
-  id            INTEGER PRIMARY KEY,
-  recording_id  INTEGER NOT NULL REFERENCES recordings(id) ON DELETE CASCADE,
-  idx           INTEGER NOT NULL,
-  start_s       REAL NOT NULL,
-  end_s         REAL NOT NULL,
-  text          TEXT NOT NULL,
-  words_json    TEXT                     -- [[word, start, end, prob], ...]
-);
-CREATE INDEX ix_segments_rec ON segments(recording_id, idx);
-
--- search units
-CREATE TABLE chunks (
-  id            INTEGER PRIMARY KEY,
-  recording_id  INTEGER NOT NULL REFERENCES recordings(id) ON DELETE CASCADE,
-  idx           INTEGER NOT NULL,
-  start_s       REAL NOT NULL,
-  end_s         REAL NOT NULL,
-  seg_from      INTEGER NOT NULL,        -- segment range
-  seg_to        INTEGER NOT NULL,
-  text          TEXT NOT NULL,
-  text_stem     TEXT NOT NULL            -- normalized and stemmed text
-);
-CREATE INDEX ix_chunks_rec ON chunks(recording_id);
-
-CREATE VIRTUAL TABLE chunks_fts USING fts5(
-  text_stem, content='chunks', content_rowid='id',
-  tokenize = 'unicode61 remove_diacritics 0'
-);
-
-CREATE VIRTUAL TABLE chunks_vec USING vec0(
-  chunk_id INTEGER PRIMARY KEY,
-  embedding float[1024] distance_metric=cosine
-);
-```
+- `meta`: key/value metadata, checked on open and import: the database identity (`db_id`, `host_name`), `schema_version`, the embedding model with revision and dimension, `chunking_version`, timestamps and the app version that last wrote the database (`app_version`).
+- `sessions`: one row per first-level folder (session name).
+- `recordings`: one row per recording, by `rel_path` relative to the root folder, with size, mtime and a `fingerprint` (sha1 of the size and three 1 MB samples), the duration from decoded audio, codecs, `seek_warning`, the `status` (`pending | transcribed | done | error`) and the provenance used when merging (`processed_at`, `origin_host`, `origin_db_id`).
+- `segments`: the full transcript per recording, with word timestamps (context view in the GUI).
+- `chunks`: the search units, with the segment range, the text and the normalized, stemmed text.
+- `chunks_fts` (FTS5 over the stemmed text) and `chunks_vec` (`sqlite-vec`, 1024-dim cosine vectors with the session as a filter column).
 
 **Consistency:** indexing has two stages (§2.1, §6.1), and each is written transactionally per recording. Stage A writes the segments and the status `transcribed`. Stage B writes chunks, FTS and vectors plus the status `done` in a single transaction. An interruption leaves no partial data: the interrupted recording returns to its previous state (`pending` or `transcribed`), and the next run resumes from the right stage, so the costly transcription is never repeated. Search sees only `done` recordings.
 
