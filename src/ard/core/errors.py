@@ -22,6 +22,9 @@ class ArdError(Exception):
         return self.detail or getattr(self, "code", type(self).__name__)
 
 
+class ConfigError(ArdError): ...
+
+
 class PathError(ArdError): ...
 
 
@@ -38,6 +41,13 @@ class ModeError(ArdError): ...
 
 
 class IngestError(ArdError): ...
+
+
+# --- configuration (LLD §2.4) ------------------------------------------------
+
+
+class ConfigSaveFailed(ConfigError):
+    code = "config.save_failed"
 
 
 # --- paths (LLD §3.1) ---------------------------------------------------------

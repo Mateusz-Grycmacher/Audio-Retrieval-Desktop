@@ -13,6 +13,7 @@ from ard.core.errors import ArdError
 ERROR_GENERIC = "Wystąpił błąd. Szczegóły są w dzienniku aplikacji."
 
 ERROR_MESSAGES: dict[str, str] = {
+    "config.save_failed": "Nie udało się zapisać ustawień w pliku {path}.",
     "path.invalid": "Nieprawidłowa ścieżka nagrania.",
     "path.outside_root": "Plik leży poza folderem źródłowym.",
     "platform.cuda_libs": "Nie udało się wczytać bibliotek CUDA. Aplikacja działa w trybie CPU.",

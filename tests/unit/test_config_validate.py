@@ -562,3 +562,32 @@ def test_validate_selected_sessions_with_separator_is_invalid(name: str) -> None
     cfg, issues = validate({"ui": {"selected_sessions": ["Session_A", name]}})
     assert cfg.ui.selected_sessions == ()
     assert [(i.kind, i.key) for i in issues] == [("invalid_value", "ui.selected_sessions")]
+
+
+# --- strings must be encodable as UTF-8 (lone surrogates; protects save_config) -------
+
+_SURROGATE = "\udcff"  # e.g. a Linux file name byte decoded with surrogateescape
+
+SURROGATE_CASES: list[tuple[dict[str, Any], str]] = [
+    ({"root_folder": "/x/" + _SURROGATE}, "root_folder"),
+    ({"db_path": "/x/" + _SURROGATE + ".db"}, "db_path"),
+    ({"models_dir": _SURROGATE}, "models_dir"),
+    ({"ui": {"last_export_dir": "/x/" + _SURROGATE}}, "ui.last_export_dir"),
+    ({"ui": {"window_geometry": "Adn" + _SURROGATE}}, "ui.window_geometry"),
+    ({"ui": {"last_seen_version": "1.0" + _SURROGATE}}, "ui.last_seen_version"),
+    ({"ui": {"selected_sessions": ["Session_A", "Session_" + _SURROGATE]}}, "ui.selected_sessions"),
+    ({"ingest": {"extensions": [".avi", ".m" + _SURROGATE]}}, "ingest.extensions"),
+]
+
+
+@pytest.mark.parametrize(("raw", "key"), SURROGATE_CASES, ids=[c[1] for c in SURROGATE_CASES])
+def test_validate_lone_surrogate_string_is_invalid_value(raw: dict[str, Any], key: str) -> None:
+    cfg, issues = validate(raw)
+    assert cfg == Config()
+    assert _kinds_and_keys(issues) == [("invalid_value", key)]
+
+
+def test_validate_lone_surrogate_does_not_affect_other_keys() -> None:
+    cfg, issues = validate({"root_folder": _SURROGATE, "top_n": 7})
+    assert cfg == Config(top_n=7)
+    assert _kinds_and_keys(issues) == [("invalid_value", "root_folder")]

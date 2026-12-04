@@ -21,7 +21,7 @@ Conventions:
 
 ## 1. Package structure `[in progress]`
 
-The skeleton exists (M0): every module below is present, with a docstring only unless its section is marked `[implemented]` or `[in progress]` (M1 so far: `core/errors.py`, §9.1; `core/appdirs.py`, §2.1; the data model, validation and loading in `core/config.py`, §2.2–§2.4; the relative paths, root folder and name validation in `core/paths.py`, §3.1–§3.3; the platform layer in `core/platform/`, §3.4; the error messages in `ui/strings.py`, §9.2). `__main__.py` parses the commands and reports them as not implemented. The import directions are enforced by `lint-imports` (contracts in `pyproject.toml`).
+The skeleton exists (M0): every module below is present, with a docstring only unless its section is marked `[implemented]` or `[in progress]` (M1 so far: `core/errors.py`, §9.1; `core/appdirs.py`, §2.1; the data model, validation, loading and saving in `core/config.py`, §2.2–§2.4; the relative paths, root folder and name validation in `core/paths.py`, §3.1–§3.3; the platform layer in `core/platform/`, §3.4; the error messages in `ui/strings.py`, §9.2). `__main__.py` parses the commands and reports them as not implemented. The import directions are enforced by `lint-imports` (contracts in `pyproject.toml`).
 
 ```
 src/ard/
@@ -52,9 +52,7 @@ ui ──► retrieval ──► core
 
 `ingest` and `retrieval` do not import each other. `core` imports nothing from the other packages.
 
-## 2. Configuration (`ard.core.appdirs`, `ard.core.config`) `[in progress]`
-
-Implemented: §2.1, §2.2, §2.3 reading, and from §2.4 `validate` and `load_config` (M1 S7). Missing: `save_config` and `ConfigStore` (§2.4, M1 S8).
+## 2. Configuration (`ard.core.appdirs`, `ard.core.config`) `[implemented]`
 
 Neither module imports Qt: both are also used by the worker process and the CLI.
 
@@ -131,9 +129,7 @@ class Config:
 - `selected_sessions` stores session **names**, not database IDs. IDs change after an import (merge renumbers them, HLD §6.6), but names are stable.
 - Values that are not user settings (ASR language `pl`, VAD parameters, hallucination thresholds, chunking parameters) are **not** in the configuration. They are constants in their modules, because changing them affects data compatibility (`meta.chunking_version`) or quality, which is controlled by evaluation (HLD §10).
 
-### 2.3 File format `[in progress]`
-
-Reading is implemented; writing comes with `save_config` (M1 S8).
+### 2.3 File format `[implemented]`
 
 `config_dir() / "config.toml"`, UTF-8. Default values are not written, so the file only contains what the user changed.
 
@@ -141,8 +137,7 @@ Reading is implemented; writing comes with `save_config` (M1 S8).
 version = 1
 root_folder = "D:/Recordings"
 db_path = "D:/Recordings-index/index.db"
-device = "auto"
-top_n = 10
+device = "cpu"
 
 [asr]
 batch_size = 1
@@ -152,11 +147,9 @@ selected_sessions = ["Session_2026-01-15"]
 ```
 
 - Paths are written with `/` (`Path.as_posix()`) and read back with `Path(...)`, so a file edited on Windows stays readable. A relative path in the file is joined (not resolved) to the directory of the file, which is `config_dir()` for the default location (`base_dir` in §2.4). The configuration is per machine, so a Windows drive path read on Linux is simply a relative name.
-- Reading uses `tomllib` (standard library); writing uses `tomli-w` (to be added to the dependencies in M1).
+- Reading uses `tomllib` (standard library); writing uses `tomli-w`.
 
-### 2.4 Loading, validation and saving `[in progress]`
-
-Implemented: `ConfigIssue`, `LoadResult`, `CONFIG_VERSION`, `validate`, `load_config`. Missing: `save_config`, `ConfigStore` (M1 S8).
+### 2.4 Loading, validation and saving `[implemented]`
 
 ```python
 @dataclass(frozen=True)
@@ -182,7 +175,12 @@ class ConfigStore:
     def config(self) -> Config: ...
     @property
     def issues(self) -> tuple[ConfigIssue, ...]: ...           # from the initial load
+    @property
+    def read_only(self) -> bool: ...                           # True: changes are kept in memory only
     def update(self, **changes: Any) -> Config: ...            # validate, save atomically, return new config
+
+# ard.core.errors (§9.1)
+class ConfigSaveFailed(ConfigError): ...                       # code "config.save_failed"; param path
 ```
 
 **Loading never fails.** A broken configuration must not prevent the app from starting:
@@ -191,15 +189,18 @@ class ConfigStore:
 |---|---|
 | No file | Defaults, no issues (first start) |
 | TOML syntax error | File renamed to `config.toml.broken-<YYYYMMDD-HHMMSS>`, defaults, issue `parse_error` |
-| `version` greater than supported | File left untouched, defaults in memory, issue `newer_version`; `ConfigStore.update` refuses to save (so an older app never overwrites a newer file) |
+| `version` greater than supported | File left untouched, defaults in memory, issue `newer_version`; the `ConfigStore` is `read_only`: `update` keeps changes in memory only (so an older app never overwrites a newer file) |
 | Unknown key | Ignored, issue `unknown_key` |
 | Wrong type or out of range | That key uses its default, issue `invalid_value`; the other keys load normally |
 | `root_folder` points to a missing directory | Loaded as is. Checking existence is the job of the UI and `paths` (HLD §7.4), not of the configuration |
 
 - The GUI maps issues to Polish messages through `ard.ui.strings` (by `kind`) and shows them once after startup. The log always gets the English `detail`.
-- `ConfigStore.update(**changes)` takes top-level fields. Nested sections are passed as whole objects: `store.update(asr=replace(store.config.asr, batch_size=1))`. An invalid value raises `ValueError` and nothing is saved.
-- **Atomic save:** write to `config.toml.tmp` in the same directory, `flush` + `os.fsync`, then `platform.atomic_replace` (§3.4). Never leaves a half-written file, also on Windows.
-- Validation lives in one function `validate(raw: Mapping[str, Any], *, base_dir: Path | None = None) -> tuple[Config, list[ConfigIssue]]`, used by both loading and `update`, so the rules cannot drift apart. It never raises, whatever `raw` contains. `base_dir` (default `appdirs.config_dir()`; `load_config` passes the directory of the file) resolves relative paths.
+- `ConfigStore.update(**changes)` takes top-level fields. Nested sections are passed as whole objects: `store.update(asr=replace(store.config.asr, batch_size=1))`. An unknown field, a section of the wrong type or an invalid value raises `ValueError`; nothing is saved and `config` is unchanged. Otherwise the stored and returned config is the **normalized** one (as `load_config` would read it back: extensions lowercased with a dot, sessions NFC and deduplicated, relative paths joined to the directory of the file).
+- **Read-only store.** `read_only` is `True` when the initial load gave `newer_version`, or gave `parse_error` and a file (or directory) is still at the path (it could not be read, decoded or set aside). Then `update` validates and changes `config` in memory, but never writes, so an older app or a transient read error never overwrites the user's file. A file that was set aside as `.broken-…` leaves the path free, so the store is writable.
+- **Save failure.** An `OSError` while writing gives `ConfigSaveFailed` (`config.save_failed`, param `path`); the temporary file is removed, the old file stays as it was, and `ConfigStore.config` keeps the previous value.
+- **`save_config(config, path)`** (default `appdirs.config_dir() / "config.toml"`) converts the config to TOML data and runs it through `validate` with `base_dir = path.parent`, so a value `load_config` would reject is never written: any issue, or an object that is not a `Config`, raises `ValueError` and nothing is written. It writes the normalized result: `version` always, every other key only when it differs from its default, a section table only when it has such a key; `None` is omitted for the optional keys (default `None`; TOML has no null), and is an invalid value for any other key; paths as `Path.as_posix()`; tuples as arrays. A missing parent directory is created. Unknown keys and invalid values from the file are not carried over: the first save of a writable store drops them (they were reported as issues at startup). Saving and loading round-trips: `load_config(path).config` equals the normalized config.
+- **Atomic save:** write the UTF-8 bytes to `config.toml.tmp` in the same directory, `flush` + `os.fsync`, then `platform.current().atomic_replace` (§3.4). Never leaves a half-written file, also on Windows. A stale `.tmp` (also a symlink) is removed first and the new one is created with `O_EXCL`, so a link is never followed. On any failure or interruption before the replace (any exception, not only `OSError`) the `.tmp` is removed. A `config.toml` that is a symlink is written through: the link stays and its target (resolved with `os.path.realpath`, also when dangling) is replaced, with the `.tmp` next to the target.
+- Validation lives in one function `validate(raw: Mapping[str, Any], *, base_dir: Path | None = None) -> tuple[Config, list[ConfigIssue]]`, used by loading and by saving (`save_config` and `ConfigStore.update`), so the rules cannot drift apart. It never raises, whatever `raw` contains. `base_dir` (default `appdirs.config_dir()`; `load_config` passes the directory of the file) resolves relative paths.
 
 **Validation rules** (`validate`). A value that breaks its rule keeps the default and gives one `invalid_value` issue with the dotted key; issues are ordered as the keys appear in `raw`.
 
@@ -218,6 +219,7 @@ class ConfigStore:
 | `ui.selected_sessions` | list of non-empty `str` without `/`, `\` or NUL; NFC-normalized (like `rel_path`, §3.1), duplicates dropped, first occurrence kept; any other element makes the whole list invalid |
 | `ui.window_geometry`, `ui.last_seen_version` | `str` |
 
+- Every string (also path values, list elements and extensions) must be encodable as UTF-8: a lone surrogate (e.g. a Linux file name with invalid bytes, decoded with `surrogateescape`) is `invalid_value`. `load_config` never produces one; the rule protects `save_config`.
 - `bool` is never accepted where an `int` or `float` is expected (TOML `true` is not `1`).
 - Integers of any size are handled: one too large for a `float` is out of range, and issue details describe a value too long to print instead of formatting it.
 - A section (`asr`, `ingest`, `retrieval`, `ui`) that is not a table is one `invalid_value` issue for the section key; the whole section keeps its defaults.
@@ -876,6 +878,7 @@ All classes are defined in `ard.core.errors`; modules that raise them re-export 
 
 | Base | Subclasses (`code`) | Defined in |
 |---|---|---|
+| `ConfigError` | `ConfigSaveFailed` (`config.save_failed`; `path`) | §2.4 |
 | `PathError` | `InvalidRelPath` (`path.invalid`), `PathOutsideRoot` (`path.outside_root`) | §3.1 |
 | `PlatformError` | `CudaLibsUnavailable` (`platform.cuda_libs`) | §3.4 |
 | `DbError` | `NotAnArdDatabase` (`db.not_ard`), `SchemaTooNew` (`db.schema_too_new`; `found`, `supported`), `EmbeddingMismatch` (`db.embedding_mismatch`; `local`, `other`), `CorruptDatabase` (`db.corrupt`), `DbLocked` (`db.locked`; `path`), `StalePlan` (`db.stale_plan`) | §4.7 |
@@ -958,7 +961,7 @@ The „Pełna weryfikacja modeli” (*Full model verification*) button runs `reg
 
 ## 10. Tests `[in progress]`
 
-Exists: the directory layout, the pytest configuration (§10.1), the `ard_home` fixture, the platform-marker hook, unit tests from M1 (`tests/unit/test_errors.py`, `test_appdirs.py`, `test_paths_rel.py` and `test_paths_names.py` (both with Hypothesis property tests), `test_paths_root.py`, `test_paths_structure.py`, `test_platform.py`, `test_config_validate.py` (with a Hypothesis property test that `validate` never raises), `test_config_load.py` (with a Hypothesis property test that `load_config` never raises on arbitrary file content)) and the CI workflow (§10.6). Missing: the other fixtures (§10.2), the fakes (§10.3), the media manifest (§10.5) and the release workflows (§10.7).
+Exists: the directory layout, the pytest configuration (§10.1), the `ard_home` fixture, the platform-marker hook, unit tests from M1 (`tests/unit/test_errors.py`, `test_appdirs.py`, `test_paths_rel.py` and `test_paths_names.py` (both with Hypothesis property tests), `test_paths_root.py`, `test_paths_structure.py`, `test_platform.py`, `test_config_validate.py` (with a Hypothesis property test that `validate` never raises), `test_config_load.py` (with a Hypothesis property test that `load_config` never raises on arbitrary file content), `test_config_save.py` (with a Hypothesis property test that `save_config` then `load_config` round-trips valid configs), `test_config_store.py`), the `fake_platform` fixture and `FakePlatform` (§10.2, §10.3) and the CI workflow (§10.6). Missing: the other fixtures (§10.2), the other fakes (§10.3), the media manifest (§10.5) and the release workflows (§10.7).
 
 Tests cover the meaningful parts of the project (ADR-0012): pure logic, the DB layer, the cross-cutting invariants, GUI state mapping, security-relevant input handling and bug fixes. Those parts follow **TDD**: test first, then implementation. Scaffolding, thin library wrappers, widget layout, spikes, packaging and `tools/` have no tests. The process is described by the skill `.claude/skills/tdd/SKILL.md`.
 
@@ -1031,7 +1034,7 @@ markers = [
 | `db` | A freshly created database (`open_db(create=True)`) with `meta` filled for `FakeEmbedder` (dimension 1024) |
 | `make_root(tmp_path, layout)` | Builds a source folder from a dict, e.g. `{"Session_1": ["a.avi", "sub/b.mp4"], "loose.avi": None}`. Files are created by `media.py`, so they are valid media unless marked `"broken"` |
 | `media.tone(path, seconds, codec)` | Short generated media via PyAV (a few kB); also `silence`, `avi_mpeg4_mp3_vbr`, `avi_without_index`, `avi_pcm`, `truncated` |
-| `fake_platform` | A `Platform` implementation that records calls (for `ModeManager`, config and import tests) |
+| `fake_platform` | A `FakePlatform` (§10.3) set as `platform._instance`, so `platform.current()` returns it; the previous instance is restored afterwards. Used by the config tests (`atomic_replace`), later by `ModeManager` and import tests |
 | `fake_clock` | A controllable `Clock` for timeouts in `ModeManager` (no real waiting) |
 | `schema_fixture(version)` | Loads `tests/fixtures/db/schema_v<N>.sql` into a new database (the `db-migration` skill) |
 
@@ -1046,6 +1049,7 @@ Generated media are created in `tmp_path` (or a session-scoped cache directory) 
 | `FakeReranker` | Scores by the share of query stems present in the passage |
 | `FakeModelLoader` | Implements `RetrievalLoader` and the worker's model loading. It records every load and unload with a timestamp and mode, and exposes `loaded_now()` and `max_concurrent()`. Tests assert that it never holds an ingestion model and a retrieval model at the same time, and never Whisper and the embedding model together |
 | `FakeVram` | Scriptable `free_vram_mb()` / `wait_for_vram()` (low-VRAM prompt, VRAM-not-released warning) |
+| `FakePlatform` | Implements `Platform` (§3.4). `atomic_replace` records a `ReplaceCall(src, dst, src_bytes)` (the content of `src` at call time) in `replace_calls`, then raises `fail_with` if set, or else really replaces `dst` with `src`. `prepare_cuda_libs` returns an empty report, `system_dirs` returns `()`; `lock_file` is not scripted yet (`NotImplementedError`). Defined in `tests/fakes.py`, imported as `from fakes import …` (`tests/` has no `__init__.py`, so pytest puts it on `sys.path`) |
 | `stubborn_worker` | A worker entry point that ignores `cancel_event` and sleeps in a loop. It tests the `terminate()` / `kill()` path |
 
 ### 10.4 Interruption and timing
@@ -1284,3 +1288,4 @@ queries:
 | 2026-12-03 | M1 S6: §3.4 in progress (`current`, `prepare_cuda_libs` report, order and failure handling, `atomic_replace` retry, `lock_file` error mapping, `system_dirs` for ADR-0022, injectable constructors); §1 implemented modules; §10 unit tests and `tests/platform/` note; §11.0 CUDA preload |
 | 2026-12-03 | M1 S5a: §3.2 source folder structure rules (ADR-0022): `DEFAULT_EXTENSIONS`, `FolderProblem`, `RootFolder.problems`/`recordings`, sessions need a recording, skipped folders at every level, `lost+found`/`found.NNN`; location checked on the literal path and its realpath, home exempt from OS folders, mount points skipped, real folders before links; §3.3 `outside_session` and `info` removed; §3.4 `/run` dropped from Linux `system_dirs`; §10 unit tests |
 | 2026-12-03 | M1 S7: §2.2 implemented (`IngestConfig.extensions` = `DEFAULT_EXTENSIONS`); §2.3 reading; §2.4 `validate` signature with `base_dir` and the validation rules table, `load_config` handling of unreadable files, UTF-8 BOM accepted, pathological TOML set aside, huge integers, rename collisions, `newer_version` key; §2 status; §1 implemented modules; §10 unit tests |
+| 2026-12-04 | M1 S8: §2, §2.3, §2.4 implemented (`save_config`: validated, normalized, only non-default keys, atomic write; `ConfigStore` with `read_only` and normalized `update`; `ConfigSaveFailed`; UTF-8 encodability rule in `validate`; tomli-w); §2.3 example without default values; §9.1 `ConfigError`; §1 implemented modules; §10 unit tests, §10.2 `fake_platform`, §10.3 `FakePlatform` |

@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import os
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 from hypothesis import settings
+
+from ard.core import platform
+from fakes import FakePlatform
 
 # Deterministic property tests in CI (LLD §10.1).
 settings.register_profile("ci", derandomize=True, deadline=None)
@@ -29,3 +33,15 @@ def ard_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     home = tmp_path / "ard_home"
     monkeypatch.setenv("ARD_HOME", str(home))
     return home
+
+
+@pytest.fixture
+def fake_platform() -> Iterator[FakePlatform]:
+    """Injects a recording `FakePlatform` as `platform.current()`; restores the previous one."""
+    previous = platform._instance
+    fake = FakePlatform()
+    platform._instance = fake
+    try:
+        yield fake
+    finally:
+        platform._instance = previous

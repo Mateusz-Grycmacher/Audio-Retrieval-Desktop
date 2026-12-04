@@ -1,21 +1,27 @@
-"""User configuration: data model, validation and loading of config.toml (LLD §2.2-§2.4).
+"""User configuration: data model, validation, loading and saving of config.toml (LLD §2.2-§2.4).
 
 Loading never fails: a broken file gives defaults plus a list of issues that the GUI
-shows once. ``validate`` is the single place with the rules for every key.
+shows once. ``validate`` is the single place with the rules for every key; saving runs
+the config through it too, so nothing is written that loading would reject.
 """
 
 from __future__ import annotations
 
+import contextlib
 import math
+import os
 import tomllib
 import unicodedata
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields, replace
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Any, Literal, get_args
 
-from ard.core import appdirs
+import tomli_w
+
+from ard.core import appdirs, platform
+from ard.core.errors import ConfigSaveFailed
 from ard.core.paths import DEFAULT_EXTENSIONS
 
 __all__ = [
@@ -24,12 +30,15 @@ __all__ = [
     "AsrModel",
     "Config",
     "ConfigIssue",
+    "ConfigSaveFailed",
+    "ConfigStore",
     "Device",
     "IngestConfig",
     "LoadResult",
     "RetrievalConfig",
     "UiConfig",
     "load_config",
+    "save_config",
     "validate",
 ]
 
@@ -149,15 +158,24 @@ def _bool(value: Any) -> bool:
     return value
 
 
+def _encodable(value: str) -> bool:
+    """False for a lone surrogate (e.g. a file name decoded with surrogateescape)."""
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _str(value: Any) -> str:
-    if not isinstance(value, str):
-        raise _Invalid(f"expected a string, got {_show(value)}")
+    if not isinstance(value, str) or not _encodable(value):
+        raise _Invalid(f"expected a UTF-8 string, got {_show(value)}")
     return value
 
 
 def _str_list(value: Any) -> list[str]:
-    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
-        raise _Invalid(f"expected a list of strings, got {_show(value)}")
+    if not isinstance(value, list) or not all(isinstance(v, str) and _encodable(v) for v in value):
+        raise _Invalid(f"expected a list of UTF-8 strings, got {_show(value)}")
     return value
 
 
@@ -189,7 +207,7 @@ def _sessions(value: Any) -> tuple[str, ...]:
 
 def _path(base_dir: Path) -> Callable[[Any], Path]:
     def check(value: Any) -> Path:
-        if not isinstance(value, str) or not value or "\0" in value:
+        if not isinstance(value, str) or not value or "\0" in value or not _encodable(value):
             raise _Invalid(f"expected a non-empty path, got {_show(value)}")
         return base_dir / value  # an absolute value replaces base_dir
 
@@ -313,3 +331,127 @@ def load_config(path: Path | None = None) -> LoadResult:
         return LoadResult(Config(), (ConfigIssue("", "parse_error", detail),))
     config, issues = validate(raw, base_dir=path.parent)
     return LoadResult(config, tuple(issues))
+
+
+# --- saving (LLD §2.4) -----------------------------------------------------------------
+
+
+def _plain(value: Any) -> Any:
+    """A config value as TOML data: paths as posix strings, tuples as arrays."""
+    if isinstance(value, PurePath):
+        return value.as_posix()
+    if isinstance(value, tuple | list):
+        return [_plain(v) for v in value]
+    return value
+
+
+def _to_raw(obj: Any, defaults: Any = None) -> dict[str, Any]:
+    """TOML data for a Config or a section; with ``defaults``, only keys that differ."""
+    out: dict[str, Any] = {}
+    for f in fields(obj):
+        value = getattr(obj, f.name)
+        if f.name in _SECTIONS and isinstance(obj, Config):
+            cls = _SECTIONS[f.name]
+            if type(value) is not cls:
+                raise ValueError(f"{f.name} must be {cls.__name__}, got {_show(value)}")
+            table = _to_raw(value, None if defaults is None else getattr(defaults, f.name))
+            if table:
+                out[f.name] = table
+        elif value is None and f.default is None:
+            continue  # TOML has no null; elsewhere None reaches validate and is rejected
+        elif defaults is None or f.name == "version" or value != getattr(defaults, f.name):
+            out[f.name] = _plain(value)
+    return out
+
+
+def _prepare(config: Config, path: Path) -> tuple[Config, bytes]:
+    """Validate and normalize ``config`` as ``load_config(path)`` would; the bytes to write."""
+    if type(config) is not Config:
+        raise ValueError(f"expected a Config, got {_show(config)}")
+    normalized, issues = validate(_to_raw(config), base_dir=path.parent)
+    if issues:
+        raise ValueError(
+            "invalid configuration: " + "; ".join(f"{i.key}: {i.detail}" for i in issues)
+        )
+    return normalized, tomli_w.dumps(_to_raw(normalized, Config())).encode("utf-8")
+
+
+def _write_atomic(path: Path, data: bytes) -> None:
+    """Write ``<name>.tmp`` next to the file, fsync, then replace; never a half-written file.
+
+    A symlinked config file is written through: the link stays, its target is replaced.
+    """
+    if path.is_symlink():
+        path = Path(os.path.realpath(path))
+    tmp = path.with_name(path.name + ".tmp")
+    replaced = False
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp.unlink(missing_ok=True)  # a stale tmp, or a link that must not be followed
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+        with os.fdopen(os.open(tmp, flags, 0o666), "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        platform.current().atomic_replace(tmp, path)
+        replaced = True
+    except OSError as exc:
+        raise ConfigSaveFailed(f"cannot save {path}: {exc}", path=str(path)) from exc
+    finally:
+        if not replaced:
+            with contextlib.suppress(OSError):
+                tmp.unlink(missing_ok=True)
+
+
+def save_config(config: Config, path: Path | None = None) -> None:
+    """Validate, normalize and atomically write config.toml (LLD §2.4).
+
+    Raises ValueError for a config that ``load_config`` would not read back as is
+    (nothing is written), ConfigSaveFailed when writing fails.
+    """
+    if path is None:
+        path = appdirs.config_dir() / _CONFIG_FILE
+    _, data = _prepare(config, path)
+    _write_atomic(path, data)
+
+
+class ConfigStore:
+    """The loaded configuration plus validated, atomically saved updates (LLD §2.4).
+
+    Read-only when the file at the path must not be overwritten: it is from a newer
+    version, or it could not be read or set aside. Updates then stay in memory.
+    """
+
+    def __init__(self, path: Path | None = None) -> None:
+        self._path = path if path is not None else appdirs.config_dir() / _CONFIG_FILE
+        result = load_config(self._path)
+        self._config = result.config
+        self._issues = result.issues
+        kinds = {issue.kind for issue in result.issues}
+        self._read_only = "newer_version" in kinds or (
+            "parse_error" in kinds and os.path.lexists(self._path)
+        )
+
+    @property
+    def config(self) -> Config:
+        return self._config
+
+    @property
+    def issues(self) -> tuple[ConfigIssue, ...]:
+        return self._issues
+
+    @property
+    def read_only(self) -> bool:
+        return self._read_only
+
+    def update(self, **changes: Any) -> Config:
+        """Apply top-level field changes; ValueError if invalid, ConfigSaveFailed if not saved."""
+        try:
+            candidate = replace(self._config, **changes)
+        except TypeError as exc:  # unknown field name
+            raise ValueError(str(exc)) from exc
+        normalized, data = _prepare(candidate, self._path)
+        if not self._read_only:
+            _write_atomic(self._path, data)
+        self._config = normalized
+        return normalized

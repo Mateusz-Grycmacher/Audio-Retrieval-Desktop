@@ -17,6 +17,7 @@ CODE_RE = re.compile(r"^[a-z]+\.[a-z_]+$")
 
 # (leaf class name, category base name, code, allowed message placeholders)
 LEAF_TABLE: list[tuple[str, str, str, frozenset[str]]] = [
+    ("ConfigSaveFailed", "ConfigError", "config.save_failed", frozenset({"path"})),
     ("InvalidRelPath", "PathError", "path.invalid", frozenset()),
     ("PathOutsideRoot", "PathError", "path.outside_root", frozenset()),
     ("CudaLibsUnavailable", "PlatformError", "platform.cuda_libs", frozenset()),
@@ -36,11 +37,20 @@ LEAF_TABLE: list[tuple[str, str, str, frozenset[str]]] = [
     ("GpuFailure", "IngestError", "ingest.gpu_failure", frozenset()),
 ]
 
-CATEGORY_NAMES = ["PathError", "PlatformError", "DbError", "ModelError", "ModeError", "IngestError"]
+CATEGORY_NAMES = [
+    "ConfigError",
+    "PathError",
+    "PlatformError",
+    "DbError",
+    "ModelError",
+    "ModeError",
+    "IngestError",
+]
 
 
 def _all_subclasses(cls: type) -> list[type]:
     found: list[type] = []
+    sub: type
     for sub in cls.__subclasses__():
         found.append(sub)
         found.extend(_all_subclasses(sub))

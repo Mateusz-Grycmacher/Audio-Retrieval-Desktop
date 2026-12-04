@@ -32,6 +32,8 @@ dependencies = [
   "rapidfuzz>=3.10",
   # Platform
   "platformdirs>=4.3",
+  # Configuration writing (tomllib only reads)
+  "tomli-w>=1.0",
 ]
 
 [project.scripts]
