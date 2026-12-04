@@ -21,7 +21,7 @@ Conventions:
 
 ## 1. Package structure `[in progress]`
 
-The skeleton exists (M0): every module below is present, with a docstring only unless its section is marked `[implemented]` or `[in progress]` (M1 so far: `core/errors.py`, §9.1; `core/appdirs.py`, §2.1; the data model, validation, loading and saving in `core/config.py`, §2.2–§2.4; the relative paths, root folder and name validation in `core/paths.py`, §3.1–§3.3; the platform layer in `core/platform/`, §3.4; the database connections, schema, migrations and backups in `core/db/connection.py`, `schema.py`, `migrations/` and `backups.py`, §4.1, §4.3, §4.6; the error messages in `ui/strings.py`, §9.2). `__main__.py` parses the commands and reports them as not implemented. The import directions are enforced by `lint-imports` (contracts in `pyproject.toml`).
+The skeleton exists (M0): every module below is present, with a docstring only unless its section is marked `[implemented]` or `[in progress]` (M1 so far: `core/errors.py`, §9.1; `core/appdirs.py`, §2.1; the data model, validation, loading and saving in `core/config.py`, §2.2–§2.4; the relative paths, root folder and name validation in `core/paths.py`, §3.1–§3.3; the platform layer in `core/platform/`, §3.4; the database connections, lock, schema, migrations and backups in `core/db/connection.py`, `lock.py`, `schema.py`, `migrations/` and `backups.py`, §4.1–§4.3, §4.6; the error messages in `ui/strings.py`, §9.2). `__main__.py` parses the commands and reports them as not implemented. The import directions are enforced by `lint-imports` (contracts in `pyproject.toml`).
 
 ```
 src/ard/
@@ -34,7 +34,7 @@ src/ard/
 │   ├── config.py        # Config (dataclass) ↔ config.toml
 │   ├── paths.py         # RelPath, RootFolder, locate, name validation
 │   ├── platform/        # __init__.py (implementation selection), linux.py, windows.py
-│   ├── db/              # connection.py, schema.py, migrations/, backups.py, repo.py, transfer.py
+│   ├── db/              # connection.py, lock.py, schema.py, migrations/, backups.py, repo.py, transfer.py
 │   ├── text/            # normalize.py, stem.py, highlight.py
 │   └── models/          # registry.py, mode_manager.py, onnx.py, device.py (no Qt)
 ├── ingest/              # scan.py, audio.py, asr.py, glossary.py, chunking.py, pipeline.py, worker.py
@@ -429,7 +429,7 @@ The constructor parameters exist for tests: `None` means the real roots, `ctypes
 
 Plain `sqlite3` from the standard library, no ORM. Vectors are stored and searched with the `sqlite-vec` extension from the start (Python package `sqlite-vec`, loaded per connection).
 
-Implemented (M1 S9): connections and transactions (§4.1), the schema, meta and migrations (§4.3), `create_backup` (§4.6). Missing: the database lock (§4.2), repositories (§4.4), export/import (§4.5), `list_backups`/`restore_backup` (§4.6) and the embedding meta check (§4.3).
+Implemented (M1 S9–S10): connections and transactions (§4.1), the database lock (§4.2), the schema, meta and migrations (§4.3), `create_backup` (§4.6). Missing: repositories (§4.4), export/import (§4.5), `list_backups`/`restore_backup` (§4.6) and the embedding meta check (§4.3).
 
 ### 4.1 Connections (`connection.py`) `[implemented]`
 
@@ -458,11 +458,21 @@ def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]: ...  
 - `integrity_check` is not run on open (seconds for a large file); it is part of import and restore (§4.5, §4.6).
 - `transaction(conn)`: `BEGIN IMMEDIATE`, then `COMMIT` when the block ends normally, `ROLLBACK` on any exception (also `KeyboardInterrupt`), which is re-raised. A `transaction` inside another one raises `RuntimeError` (SQLite has no nested `BEGIN`; there are no savepoints in the design).
 
-### 4.2 Database lock and single instance
+### 4.2 Database lock and single instance (`lock.py`) `[implemented]`
+
+```python
+def lock_path(db_path: Path) -> Path: ...   # <real path of the database>.lock
+def lock_db(db_path: Path, *, create: bool = False) -> FileLock: ...  # DbLocked(path=str(db_path)) when held elsewhere
+```
 
 - Only **one instance of the application** runs per user (ADR-0003, HLD R13). See §8.1.
-- In addition, the GUI process holds an OS-level lock on `<db>.lock` while the database is open (`platform.lock_file`: `fcntl.flock` on Linux, `msvcrt.locking` on Windows). A second process that tries to open the same database for writing gets `DbLocked`. This also covers a second user on a shared disk.
-- The worker process is started by the lock owner and opens the database without taking the lock.
+- In addition, the GUI process holds an OS-level lock on `<db>.lock` while the database is open (`platform.lock_file`, §3.4: `fcntl.flock` on Linux, `msvcrt.locking` on Windows). It takes the lock with `lock_db` **before** `open_db` (which may back up and migrate) and closes it after the last connection. A second process that tries to take the lock gets `DbLocked`, also when it runs as another user on the same machine. Across machines the lock is best-effort: `flock` and `msvcrt.locking` do not see each other through Samba, and NFS emulates `flock` with per-process locks. A live database on a network share is not supported anyway (WAL needs shared memory on one host); shares are only for `.ardb` transfer (HLD §6.6).
+- `lock_path` resolves the database path first (`os.path.realpath`, also for a file that does not exist yet), so two paths to the same database (a symlink, `..`, on Windows also another case, `/` separators, an 8.3 short name, a junction, `subst` or a mapped drive) lock the same file. Hard links to one file get different lock files (not handled). The lock file sits beside the database file and is never deleted: deleting it while another process waits to open it would let two processes lock different files.
+- `create` mirrors `open_db`: without it, a database file that does not exist (e.g. on an unplugged drive) raises `FileNotFoundError(ENOENT, …, str(db_path))` and nothing is created; with it, a missing parent directory is created. Then `lock_db` calls `platform.current().lock_file(lock_path(db_path))`. A `DbLocked` from the platform is re-raised with `path=str(db_path)` (the path the user knows, not the `.lock` file) and the original as its cause. Other `OSError`s propagate.
+- The lock is per open handle: a second `lock_db` for the same database in the same process also raises `DbLocked`.
+- The lock is released on `FileLock.close()` or when the process exits, also after a hard kill. On Windows the release after a kill may take a moment (§3.4), so a caller that has just killed the holder retries briefly.
+- The worker process is started by the lock owner and opens the database without taking the lock. Read-only opens (`.ardb` files, backups) take no lock.
+- The callers (GUI startup §8, CLI §8.1, worker §6.1) do not exist yet.
 
 ### 4.3 Schema (`schema.py`, `migrations/`) `[in progress]`
 
@@ -904,6 +914,7 @@ class RetrievalModels:
 | `GpuFailure` | `recording_id`, `error` (after the batch reduction ran out, ADR-0004) |
 | `StageFinished` | `stage`, `interrupted: bool` |
 
+- The worker exits when its parent is gone (the GUI crashed or was killed and released the lock, §4.2): every `cancel_event` checkpoint also checks `multiprocessing.parent_process().is_alive()`, so an orphaned worker never writes alongside a new instance (to be implemented with the worker).
 - Interruption: `cancel_event` (cooperative), then `terminate()` after 5 s, then `kill()` after another 2 s (HLD §2.2). `stop_after_current` (a second `Event`) ends the stage after the current recording (§5.3).
 - **CUDA out-of-memory in the worker (ADR-0004):** the current recording is retried with half the batch size, down to 1, with a `BatchReduced` message each time. Any other CUDA error, or an out-of-memory error at batch size 1, ends the stage with `GpuFailure`; the recording returns to its previous status.
 - TODO: serialization format, exception handling and process exit codes.
@@ -1066,13 +1077,13 @@ The „Pełna weryfikacja modeli” (*Full model verification*) button runs `reg
 
 ## 10. Tests `[in progress]`
 
-Exists: the directory layout, the pytest configuration (§10.1), the `ard_home` fixture, the platform-marker hook, unit tests from M1 (`tests/unit/test_errors.py`, `test_appdirs.py`, `test_paths_rel.py` and `test_paths_names.py` (both with Hypothesis property tests), `test_paths_root.py`, `test_paths_structure.py`, `test_platform.py`, `test_config_validate.py` (with a Hypothesis property test that `validate` never raises), `test_config_load.py` (with a Hypothesis property test that `load_config` never raises on arbitrary file content), `test_config_save.py` (with a Hypothesis property test that `save_config` then `load_config` round-trips valid configs), `test_config_store.py`, `test_db_open.py`, `test_db_schema.py`, `test_db_migrations.py` (migrations injected with monkeypatch, since `MIGRATIONS` is empty), `test_db_transaction.py`, `test_db_backups.py`), the `fake_platform` fixture and `FakePlatform` (§10.2, §10.3) and the CI workflow (§10.6). Missing: the other fixtures (§10.2, including `db` and `schema_fixture`), the other fakes (§10.3), the media manifest (§10.5) and the release workflows (§10.7).
+Exists: the directory layout, the pytest configuration (§10.1), the `ard_home` fixture, the platform-marker hook, unit tests from M1 (`tests/unit/test_errors.py`, `test_appdirs.py`, `test_paths_rel.py` and `test_paths_names.py` (both with Hypothesis property tests), `test_paths_root.py`, `test_paths_structure.py`, `test_platform.py`, `test_config_validate.py` (with a Hypothesis property test that `validate` never raises), `test_config_load.py` (with a Hypothesis property test that `load_config` never raises on arbitrary file content), `test_config_save.py` (with a Hypothesis property test that `save_config` then `load_config` round-trips valid configs), `test_config_store.py`, `test_db_open.py`, `test_db_schema.py`, `test_db_migrations.py` (migrations injected with monkeypatch, since `MIGRATIONS` is empty), `test_db_transaction.py`, `test_db_backups.py`, `test_db_lock.py` (real OS locks via `platform.current()`; symlink cases skip where symlinks are unavailable)), the first integration test `tests/integration/test_db_lock_processes.py` (a spawned child holds `lock_db`; the parent gets `DbLocked` with the database path, and can lock again after the child closes the lock or is killed, retrying for up to 5 s because Windows releases a killed holder late), the `fake_platform` fixture and `FakePlatform` (§10.2, §10.3) and the CI workflow (§10.6). Missing: the other fixtures (§10.2, including `db` and `schema_fixture`), the other fakes (§10.3), the media manifest (§10.5) and the release workflows (§10.7).
 
 Tests cover the meaningful parts of the project (ADR-0012): pure logic, the DB layer, the cross-cutting invariants, GUI state mapping, security-relevant input handling and bug fixes. Those parts follow **TDD**: test first, then implementation. Scaffolding, thin library wrappers, widget layout, spikes, packaging and `tools/` have no tests. The process is described by the skill `.claude/skills/tdd/SKILL.md`.
 
 - **Layout:**
   - `tests/unit/` (pure logic, and single-module tests on real files in `tmp_path`, e.g. the DB layer);
-  - `tests/integration/` (pipeline stages with fakes, multi-module DB flows, worker process + IPC, export/import, CLI);
+  - `tests/integration/` (pipeline stages with fakes, multi-module DB flows, cross-process locking, worker process + IPC, export/import, CLI);
   - `tests/gpu/` (real models);
   - `tests/platform/` (platform tests that need the real OS; the pure logic and the native lock tests of `ard.core.platform` are in `tests/unit/test_platform.py`);
   - `tests/fixtures/` (small assets; larger media generated with PyAV).
@@ -1089,7 +1100,7 @@ Tests cover the meaningful parts of the project (ADR-0012): pure logic, the DB l
   - `FakeEmbedder`: deterministic vectors from tokens;
   - `FakeReranker`: token overlap;
   - `FakeModelLoader`: records load/unload and verifies mode exclusivity.
-- **Rules:** real SQLite in `tmp_path` (no mocking of the database or file system), no network (`pytest-socket --disable-socket`), determinism (seeds, no `sleep`).
+- **Rules:** real SQLite in `tmp_path` (no mocking of the database or file system), no network (`pytest-socket --disable-socket`), determinism (seeds, no `sleep` for synchronization; cross-process tests may poll with a short interval up to a fixed deadline).
 - **Invariant tests:**
   - mode exclusivity (HLD §2.1);
   - interruption at every checkpoint + the "chaos" test (HLD §2.2);
@@ -1139,7 +1150,7 @@ markers = [
 | `db` | A freshly created database (`open_db(create=True)`) with `meta` filled for `FakeEmbedder` (dimension 1024) |
 | `make_root(tmp_path, layout)` | Builds a source folder from a dict, e.g. `{"Session_1": ["a.avi", "sub/b.mp4"], "loose.avi": None}`. Files are created by `media.py`, so they are valid media unless marked `"broken"` |
 | `media.tone(path, seconds, codec)` | Short generated media via PyAV (a few kB); also `silence`, `avi_mpeg4_mp3_vbr`, `avi_without_index`, `avi_pcm`, `truncated` |
-| `fake_platform` | A `FakePlatform` (§10.3) set as `platform._instance`, so `platform.current()` returns it; the previous instance is restored afterwards. Used by the config tests (`atomic_replace`), later by `ModeManager` and import tests |
+| `fake_platform` | A `FakePlatform` (§10.3) set as `platform._instance`, so `platform.current()` returns it; the previous instance is restored afterwards. Used by the config tests (`atomic_replace`) and the DB lock tests (`lock_file`), later by `ModeManager` and import tests |
 | `fake_clock` | A controllable `Clock` for timeouts in `ModeManager` (no real waiting) |
 | `schema_fixture(version)` | Loads `tests/fixtures/db/schema_v<N>.sql` into a new database (the `db-migration` skill) |
 
@@ -1154,7 +1165,7 @@ Generated media are created in `tmp_path` (or a session-scoped cache directory) 
 | `FakeReranker` | Scores by the share of query stems present in the passage |
 | `FakeModelLoader` | Implements `RetrievalLoader` and the worker's model loading. It records every load and unload with a timestamp and mode, and exposes `loaded_now()` and `max_concurrent()`. Tests assert that it never holds an ingestion model and a retrieval model at the same time, and never Whisper and the embedding model together |
 | `FakeVram` | Scriptable `free_vram_mb()` / `wait_for_vram()` (low-VRAM prompt, VRAM-not-released warning) |
-| `FakePlatform` | Implements `Platform` (§3.4). `atomic_replace` records a `ReplaceCall(src, dst, src_bytes)` (the content of `src` at call time) in `replace_calls`, then raises `fail_with` if set, or else really replaces `dst` with `src`. `prepare_cuda_libs` returns an empty report, `system_dirs` returns `()`; `lock_file` is not scripted yet (`NotImplementedError`). Defined in `tests/fakes.py`, imported as `from fakes import …` (`tests/` has no `__init__.py`, so pytest puts it on `sys.path`) |
+| `FakePlatform` | Implements `Platform` (§3.4). `atomic_replace` records a `ReplaceCall(src, dst, src_bytes)` (the content of `src` at call time) in `replace_calls`, then raises `fail_with` if set, or else really replaces `dst` with `src`. `prepare_cuda_libs` returns an empty report, `system_dirs` returns `()`; `lock_file` appends the path to `lock_calls`, then raises `lock_fail_with` if set, or else opens (creating) the file and returns a `FileLock` on it without taking an OS lock. Defined in `tests/fakes.py`, imported as `from fakes import …` (`tests/` has no `__init__.py`, so pytest puts it on `sys.path`) |
 | `stubborn_worker` | A worker entry point that ignores `cancel_event` and sleeps in a loop. It tests the `terminate()` / `kill()` path |
 
 ### 10.4 Interruption and timing
@@ -1395,3 +1406,4 @@ queries:
 | 2026-12-03 | M1 S7: §2.2 implemented (`IngestConfig.extensions` = `DEFAULT_EXTENSIONS`); §2.3 reading; §2.4 `validate` signature with `base_dir` and the validation rules table, `load_config` handling of unreadable files, UTF-8 BOM accepted, pathological TOML set aside, huge integers, rename collisions, `newer_version` key; §2 status; §1 implemented modules; §10 unit tests |
 | 2026-12-04 | M1 S8: §2, §2.3, §2.4 implemented (`save_config`: validated, normalized, only non-default keys, atomic write; `ConfigStore` with `read_only` and normalized `update`; `ConfigSaveFailed`; UTF-8 encodability rule in `validate`; tomli-w); §2.3 example without default values; §9.1 `ConfigError`; §1 implemented modules; §10 unit tests, §10.2 `fake_platform`, §10.3 `FakePlatform` |
 | 2026-12-04 | M1 S9: §4 in progress; §4.1 implemented (opening order with a read-only pre-check of existing files against hot-WAL checkpoints, read-only URI for drive and UNC paths, `trusted_schema=OFF`, WAL only for writable connections after the checks, `transaction`); §4.3 DDL moved from HLD §5, meta keys, `statements`/`utc_now`/`app_version`, canonical and bounded `schema_version`, `Migration` (`foreign_keys_off`)/`MIGRATIONS`/`migrate` (version re-read per step, steps that end the transaction rejected); §4.6 `create_backup` (`journal_mode=DELETE` copy, local-time stamp, `KEEP_BACKUPS`, `atomic_replace`, orphan cleanup); §4.7 errors raised by `open_db`; §1 implemented modules; §10 unit tests and layout |
+| 2026-12-04 | M1 S10: §4.2 implemented (`lock_db(create=)` mirroring `open_db`, `lock_path` on the real path, lock file kept, `DbLocked` re-raised with the database path, per-handle lock, Windows release delay after a kill, lock taken before `open_db`, no lock for read-only opens, network shares best-effort); §6.1 worker exits when its parent is gone; §4 status; §1 implemented modules; §10 unit and first integration tests, polling rule; §10.2 `fake_platform`, §10.3 `FakePlatform.lock_file` |
