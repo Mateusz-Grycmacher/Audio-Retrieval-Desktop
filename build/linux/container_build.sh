@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Build the AppImage inside ubuntu:20.04 (glibc 2.31, HLD §8.3; LLD §11.2), then run its
+# self-test. Used by CI (job container) and locally through build/linux/docker_build.sh.
+# Usage (repository root, inside the container, uv on PATH): build/linux/container_build.sh <version>
+set -euo pipefail
+
+version="${1:?usage: container_build.sh <version>}"
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq
+# binutils: PyInstaller's library analysis; the Qt libraries: needed by the self-test.
+apt-get install -y -qq --no-install-recommends ca-certificates curl binutils file \
+  libegl1 libgl1 libxkbcommon0 libxkbcommon-x11-0 libfontconfig1 libdbus-1-3 >/dev/null
+
+uv sync --frozen --no-default-groups --group build
+rm -rf dist build/.work/pyinstaller
+uv run --frozen --no-default-groups --group build pyinstaller build/ard.spec --noconfirm \
+  --workpath build/.work/pyinstaller --distpath dist
+build/linux/build_appimage.sh "$version"
+QT_QPA_PLATFORM=offscreen "dist/ARD-$version-x86_64.AppImage" --appimage-extract-and-run selftest
