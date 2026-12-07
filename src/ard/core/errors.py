@@ -95,6 +95,10 @@ class StalePlan(DbError):
     code = "db.stale_plan"
 
 
+class InvalidTransition(DbError):
+    code = "db.invalid_transition"  # params: recording_id, status
+
+
 # --- models and modes (LLD §5) ------------------------------------------------
 
 

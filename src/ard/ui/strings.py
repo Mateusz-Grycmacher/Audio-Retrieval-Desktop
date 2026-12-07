@@ -28,6 +28,9 @@ ERROR_MESSAGES: dict[str, str] = {
     "db.corrupt": "Plik bazy danych jest uszkodzony.",
     "db.locked": "Baza danych {path} jest używana przez inny program.",
     "db.stale_plan": "Baza danych zmieniła się od przygotowania scalania. Przygotuj je ponownie.",
+    "db.invalid_transition": (
+        "Nagranie zmieniło stan w trakcie przetwarzania. Uruchom indeksowanie ponownie."
+    ),
     "model.missing": "Brakuje modelu „{role}”. Zainstaluj pakiet modeli ponownie.",
     "model.pack_invalid": "Pakiet modeli jest niekompletny lub uszkodzony.",
     "model.init_failed": "Nie udało się uruchomić modelu.",

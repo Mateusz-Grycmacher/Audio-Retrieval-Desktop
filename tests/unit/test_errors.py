@@ -27,6 +27,12 @@ LEAF_TABLE: list[tuple[str, str, str, frozenset[str]]] = [
     ("CorruptDatabase", "DbError", "db.corrupt", frozenset()),
     ("DbLocked", "DbError", "db.locked", frozenset({"path"})),
     ("StalePlan", "DbError", "db.stale_plan", frozenset()),
+    (
+        "InvalidTransition",
+        "DbError",
+        "db.invalid_transition",
+        frozenset({"recording_id", "status"}),
+    ),
     ("ModelMissing", "ModelError", "model.missing", frozenset({"role"})),
     ("PackInvalid", "ModelError", "model.pack_invalid", frozenset()),
     ("ModelInitFailed", "ModelError", "model.init_failed", frozenset()),
@@ -111,6 +117,20 @@ def test_errors_path_errors_are_value_errors(name: str) -> None:
 
 def test_errors_schema_too_new_is_db_error() -> None:
     assert issubclass(errors.SchemaTooNew, errors.DbError)
+
+
+def test_errors_invalid_transition_is_db_error_with_code() -> None:
+    cls = errors.InvalidTransition
+    assert issubclass(cls, errors.DbError)
+    assert cls.code == "db.invalid_transition"
+
+
+def test_errors_invalid_transition_pickles_with_params() -> None:
+    err = errors.InvalidTransition("recording 7 is done", recording_id=7, status="done")
+    back = pickle.loads(pickle.dumps(err))  # noqa: S301 (own object, round trip)
+    assert type(back) is errors.InvalidTransition
+    assert back.detail == "recording 7 is done"
+    assert back.params == {"recording_id": 7, "status": "done"}
 
 
 # --- instance attributes and str() -------------------------------------------
