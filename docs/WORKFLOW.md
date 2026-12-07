@@ -61,7 +61,7 @@ A release is prepared on `dev` with the `release` skill. Merging the release PR 
 
 ### 4.1 Preparation on `dev`
 
-1. **Preview the version:** `uv run --only-group release semantic-release --noop version --print`. No output means there are only non-releasing commits, so there is no release.
+1. **Preview the version:** on a temporary local branch named `main` created from `dev` (`git switch -C main dev`; python-semantic-release only versions `main`), run `uv run --only-group release semantic-release --noop version --print`, then `git switch dev`. No output means there are only non-releasing commits, so there is no release.
 2. **Checks on the dev machine:**
    - the fast suite and `uv run pytest -m "gpu or models or media or slow"`;
    - `tools/eval` compared with `tools/eval/baseline.json`;

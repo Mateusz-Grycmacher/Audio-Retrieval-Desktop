@@ -21,7 +21,7 @@ So **never** bump the version, edit released `docs/CHANGELOG.md` sections, creat
 - The milestone being released is closed (`milestone` skill), or the user accepts a release in the middle of a milestone.
 
 ## 2. Preview the version
-- Run `uv run --only-group release semantic-release --noop version --print` on `dev`. If there is no tag yet, PSR starts from `0.1.0`.
+- Run `uv run --only-group release semantic-release --noop version --print` on a temporary local branch named `main` created from `dev` (`git switch -C main dev`, then `git switch dev`); PSR only versions the branch named `main`. If there is no tag yet, PSR starts from `0.1.0`.
 - **Before 1.0.0** (`major_on_zero = false`): a breaking change bumps the minor version, `feat` bumps the minor, `fix`/`perf` bump the patch.
 - If only `docs`/`test`/`refactor`/`build`/`ci`/`chore` commits are pending, PSR will not release. Tell the user.
 - The HLD milestones name the targets "1.0-linux" (M7) and "1.0" (M9). How these map to SemVer is **confirmed with the user** at the first such release (e.g. a manual `workflow_dispatch` run with `--as-prerelease` or `--major`). Do not guess.
