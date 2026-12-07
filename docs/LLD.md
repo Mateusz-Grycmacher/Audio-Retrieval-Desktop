@@ -25,7 +25,8 @@ The skeleton exists (M0): every module below is present, with a docstring only u
 
 ```
 src/ard/
-├── __main__.py          # argument parsing: GUI (default) | ingest | search | export | import
+├── __main__.py          # argument parsing: GUI (default) | ingest | search | export | import | selftest; --version
+├── selftest.py          # build self-test (§11.3)
 ├── core/
 │   ├── appdirs.py       # application directories (platformdirs, ARD_HOME)
 │   ├── errors.py        # ArdError hierarchy
@@ -1183,6 +1184,7 @@ Steps, in order: `normalize` → `bm25_candidates` and `dense_candidates` in par
 - `SearchTab`, `IngestTab`, `PlayerWidget` (QMediaPlayer + synchronized transcript).
 - `strings.py`: all GUI texts, in Polish; error messages by `ArdError.code` (§9.2).
 - TODO: mapping `ModeManager` states to widget states, handling of the `ard://` scheme.
+- Until M5 (M1a): `ard` / `ard gui` opens a placeholder `MainWindow` (`ui/main_window.py`) with the title „Audio Retrieval Desktop” and the text `strings.PLACEHOLDER` (the version and a note that the app is under construction), so an installed build shows something.
 
 ## 9. Error handling and logging (`ard.core.errors`, `ard.core.logs`, `ard.core.diagnostics`) `[in progress]`
 
@@ -1423,20 +1425,23 @@ Exists: `FakePlatform` (with `ReplaceCall`), `FakeGpuProbe`, `FakeClock`. Missin
 - The uv cache is enabled. Timeouts: 30 min for `test`, 15 min for `coverage` and `portable-db`.
 - `uv sync --frozen` also installs the CUDA wheels (no GPU is used); they are kept in the uv cache.
 
-### 10.7 Release workflows (ADR-0009) `[design]`
+### 10.7 Release workflows (ADR-0009, ADR-0020) `[design]`
 
-| Workflow / job | Trigger | Steps |
+| Workflow | Trigger | Steps |
 |---|---|---|
-| `release-preview` | PR with base `main` | 1. `semantic-release --noop version --print` gives the next version (empty = no release).<br>2. If a release is due, fail when `src/ard/ui/whats_new/<version>.md` is missing.<br>3. Build test installers with the version `<next>.dev0+pr<N>.<sha7>` (PEP 440 local version): AppImage in an `ubuntu:20.04` container, Inno Setup installer on `windows-latest`.<br>4. Upload them as workflow artifacts (retention 14 days) |
-| `release` | push to `main` | 1. `semantic-release version`: bump, `docs/CHANGELOG.md`, commit `chore: release vX.Y.Z`, tag, push (with `RELEASE_TOKEN`).<br>2. `semantic-release publish`: GitHub Release with the changelog section.<br>3. Build the final installers from the tag and attach them to the release.<br>4. Sync `dev`: `git merge --ff-only main`, falling back to a merge commit `chore: release vX.Y.Z merged into dev`; on a conflict the job fails |
+| `build-installers.yml` | `workflow_call` (inputs `version`, `ref`); `push` to any branch that changes `build/**`, `src/ard/__main__.py`, `src/ard/selftest.py`, `pyproject.toml`, `uv.lock` or the workflow itself (version `<current>.dev0+g<sha7>`) | Two jobs, `appimage` and `windows`, each: checkout of `ref`; the version is written with `uv version --frozen <version>`; `uv sync --frozen --group build`; PyInstaller with `build/ard.spec`; the package (§11.2); **smoke test**: `ard selftest` on the built package (§11.3); **size guard**: fail when the file is over 2 GiB (the GitHub Release asset limit); upload as an artifact (14 days). `appimage` runs in an `ubuntu:20.04` container (glibc 2.31, HLD §8.3) and runs the AppImage with `--appimage-extract-and-run` (no FUSE in the container). `windows` runs on `windows-latest`: silent per-user install (`/VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER`), `ard-cli.exe selftest` from the install folder, silent uninstall, then checks that a marker file placed in `%LOCALAPPDATA%\AudioRetrieval` before the install still exists |
+| `release-preview.yml` | PR with base `main` | 1. `preview`: the PR head is checked out as a local branch named `main` (python-semantic-release only versions `main`), then `semantic-release --noop version --print` gives the next version (empty = no release).<br>2. If a release is due, fail when `src/ard/ui/whats_new/<version>.md` is missing.<br>3. `build-installers.yml` with the version `<next>.dev0+pr<N>.g<sha7>` (PEP 440 local version; `<current>` when no release is due) |
+| `release.yml` | push to `main` | 1. `release`: checkout with `RELEASE_TOKEN`, full history; `semantic-release version`: bump, `docs/CHANGELOG.md`, commit `chore: release vX.Y.Z`, tag, push; `semantic-release publish`: GitHub Release with the changelog section. Outputs `released`, `tag`, `version`.<br>2. If released: `build-installers.yml` with `ref` = the tag and `version` = `X.Y.Z`.<br>3. `attach`: `gh release upload` of both installers.<br>4. `sync-dev`: `git merge --ff-only main` into `dev`, falling back to a merge commit `chore: release vX.Y.Z merged into dev`; on a conflict the job fails. Pushed with `RELEASE_TOKEN` |
 
 - If no release is due (only non-releasing commit types), `release` stops after step 1 and nothing is built.
+- Permissions: `contents: read` everywhere except `release.yml` (`contents: write`); third-party actions pinned to commit SHAs; downloaded build tools (`appimagetool`) pinned by version and SHA-256.
+- `release.yml` is not run before the first real release (M1a ends with the test installers, see `docs/milestones/M1a.md`).
 - **Repository settings:**
   - the **default branch is `dev`**: clones, new branches and new PRs target `dev` by default; only the release PR targets `main` explicitly (`--base main`);
   - `main` is protected (PR required, `test` + `release-preview` required, no direct pushes except the release token);
   - only "merge commit" is allowed for PRs into `main`;
   - `dev` requires `test`.
-- `.github/pull_request_template.md` contains the release checklist from the `release` skill (§3 and §6 there).
+- `.github/PULL_REQUEST_TEMPLATE/release.md` contains the release checklist from the `release` skill (§3 and §6 there); the release PR is opened with `--body-file` pointing at it. Other PRs get no template.
 
 python-semantic-release configuration in `pyproject.toml`:
 
@@ -1466,7 +1471,7 @@ parse_squash_commits = false
 
 ## 11. Build and packaging `[in progress]`
 
-Exists: the project, dependencies and tool configuration (§11.0). Missing: `ard/compat.py` and „Co nowego” (§11.1), packaging (§11.2).
+Exists: the project, dependencies and tool configuration (§11.0). Missing: `ard/compat.py` and „Co nowego” (§11.1), packaging (§11.2), the self-test (§11.3).
 
 ### 11.0 Project and dependencies `[implemented]`
 
@@ -1487,13 +1492,50 @@ Exists: the project, dependencies and tool configuration (§11.0). Missing: `ard
 - **What's new:** Polish texts in `src/ard/ui/whats_new/<version>.md` (GUI content, R10), bundled into the package.
   - On start, if `ui.last_seen_version` (§2.2) is older than the running version, `WhatsNewDialog` shows every release text newer than `last_seen_version`, then stores the current version.
   - A first install (no `last_seen_version`) shows nothing.
-- **Inno Setup:** a fixed `AppId` (a GUID, never changed), `UsePreviousAppDir=yes`, and `CloseApplications=yes` so a running instance is closed before files are replaced. User data directories are never touched by the installer or the uninstaller.
+- **Inno Setup:** a fixed `AppId` (`{65DEB03A-A761-4F3F-A3D2-F609F27719A9}`, never changed), `UsePreviousAppDir=yes`, and `CloseApplications=yes` so a running instance is closed before files are replaced. User data directories are never touched by the installer or the uninstaller.
 
 ### 11.2 Packaging `[design]`
 
-- TODO: `ard.spec`, AppImage, Inno Setup, model pack build (Gemma terms, NOTICE and modification note for the reranker, ADR-0015).
-- M0 findings for `ard.spec`: `collect_dynamic_libs` does not find the `nvidia-*-cu12` namespace packages, and `sqlite_vec/vec0.*` is not collected automatically; both are added explicitly (`spikes/m0/smoke.spec`).
+PyInstaller `onedir` builds on each OS, then one package per OS. Build tools are in the `build` dependency group (`pyinstaller`), never bundled.
 
+- **`build/ard.spec`** (shared, per-OS branches; entry script `build/ard_entry.py` calls `ard.__main__.main()`):
+  - binaries added explicitly, as found in M0: the `lib/` (Linux) or `bin/` (Windows) folders of the `nvidia-*-cu12` namespace packages (`cuda_runtime`, `nvjitlink`, `cublas`, `cufft`, `curand`, `cuda_nvrtc`, `cudnn`), `collect_dynamic_libs` of `ctranslate2` and `onnxruntime`, `sqlite_vec/vec0.*`;
+  - `copy_metadata("ard")`, so `importlib.metadata.version("ard")` works frozen (§11.1); `collect_data_files("faster_whisper")`;
+  - `excludes`: `torch`, `transformers`, `onnx`, `mlflow`, `tkinter`, `scipy`, `pyarrow`, `numba`, `pandas`, `matplotlib`, Qt modules the app does not use (`QtWebEngine*`, `Qt3D*`, `QtQuick3D`, `QtPdf*`, `QtCharts`, `QtDataVisualization`, `QtGraphs`);
+  - Linux: one executable `ard`. Windows: two executables in one folder, `ARD.exe` (windowed, no console; the GUI) and `ard-cli.exe` (console; `selftest` and the CLI), sharing the same libraries.
+- **AppImage** (`build/linux/`): `build_appimage.sh <version>` copies the `onedir` output into `AppDir/usr/lib/ard/`, adds `AppRun` (runs `usr/lib/ard/ard "$@"`), `ard.desktop` and `ard.png` (256×256), and runs `appimagetool` (pinned version and SHA-256; static runtime, so no `libfuse2` is needed). Output `ARD-<version>-x86_64.AppImage`. Built in an `ubuntu:20.04` container (glibc 2.31). Desktop integration on first start is M7.
+- **Inno Setup** (`build/windows/ard.iss`, `ISCC /DAppVersion=<version>`): per-user install (`PrivilegesRequired=lowest`, ADR-0023) into `{localappdata}\Programs\Audio Retrieval Desktop` (`DefaultDirName={autopf}\…` resolves there for a per-user install); the fixed `AppId` and the update settings of §11.1; Polish installer language (`Polish.isl`); Start menu shortcut to `ARD.exe`; uninstaller removes only `{app}`; `Compression=lzma2`, `SolidCompression=yes`, `ArchitecturesAllowed=x64compatible`. Output `ARD-Setup-<version>.exe`. Not code-signed (ADR-0021).
+- **Model pack:** TODO (M7): `tools/build_model_pack.py` (Gemma terms, NOTICE and modification note for the reranker, ADR-0015).
+
+### 11.3 Self-test (`ard.selftest`) `[design]`
+
+`ard selftest` checks that a build can run its components. CI runs it on every built package (§10.7); on a user's machine it also helps diagnose a broken install. It is outside the layer contract (like `__main__.py`) and imports Qt and `ard.core` lazily, inside the checks.
+
+```python
+@dataclass(frozen=True)
+class CheckResult:
+    name: str
+    ok: bool
+    detail: str                          # English, one line
+
+Check = Callable[[], str]                # returns the detail; raises on failure
+
+def run_checks(checks: Sequence[tuple[str, Check]]) -> list[CheckResult]: ...
+def default_checks(work_dir: Path) -> list[tuple[str, Check]]: ...
+def main(argv: Sequence[str] | None = None) -> int: ...  # 0 = all passed, 1 = a check failed
+```
+
+- `run_checks` runs every check in order; an exception (any `Exception`) marks that check failed with `<type>: <message>` and the next check still runs.
+- `main` prints one line per check, `ok   <name>: <detail>` or `FAIL <name>: <detail>`, then `selftest passed` or `selftest failed (<n> of <m>)`, to stdout; it uses a fresh temporary `work_dir` and removes it.
+- Default checks, in order:
+  - `version`: `importlib.metadata.version("ard")`;
+  - `qt`: `QT_QPA_PLATFORM=offscreen` when unset, a `QApplication`, `QtMultimedia` importable, `QMediaPlayer` created;
+  - `av`: PyAV importable, its FFmpeg version;
+  - `database`: `open_db(work_dir / "selftest.db", create=True)` (§4.1) and `vec_version()`;
+  - `onnxruntime`: the available execution providers;
+  - `ctranslate2`: the CUDA device count;
+  - `device`: `detect_device` with the default config (§5.1); never fails, the detail is `cuda` or `cpu (<fallback>)`, so a machine without a GPU passes.
+- `ard --version` prints `ard <version>` and exits 0.
 
 ## 12. Evaluation tooling (`tools/eval`) `[design]`
 
@@ -1633,3 +1675,4 @@ queries:
 | 2026-12-07 | M1 S14: §5.2 in progress (manifest `format` 1 with `dim` for the embedding model; `parse_manifest` validating the untrusted manifest, safe relative paths included; `ModelRegistry.check` with per-role `PackProblem`s, the user's choice, quick and full checks, `progress` and `cancel`, a cancelled check not stored; `model` raising `PackInvalid` or `ModelMissing(role=)`; `install_pack` and the supported-pack range check (§11.1) still design); §1 and §10 list the registry and its tests. |
 | 2026-12-07 | M1 S15: §10 and §10.6: the cross-OS database check (`tests/portable_db.py`, `tests/integration/test_db_portable.py`, the `portable-db` CI job on Windows opening a database built on Linux). |
 | 2026-12-07 | M1 close audit: status markers on §4.5, §4.7, §5.3–§5.5, §9.1–§9.5, §10.1–§10.5, §10.7, §11.0–§11.2; §4.4 stage-write wording; §9.1 `CudaLibsUnavailable` and `ModelInitFailed` references; §10.2, §10.3 existing vs missing fixtures and fakes; §10.6 coverage threshold also on `ard.core.models.registry` and `device`; §11.0 CUDA preload caller; version 0.3. |
+| 2026-12-07 | M1a design: §10.7 rewritten (`build-installers.yml`, `release-preview.yml`, `release.yml`, release PR template), §11.1 Inno Setup `AppId`, §11.2 packaging (`ard.spec`, AppImage, Inno Setup per-user install, ADR-0023), new §11.3 self-test, §8.2 placeholder window, §1 `selftest.py` |

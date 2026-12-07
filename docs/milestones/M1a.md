@@ -1,0 +1,46 @@
+# M1a — Release pipeline
+
+Status: in progress · Branch: milestone/m1a-release-pipeline · Start: 2026-12-07
+
+## Scope (HLD §13)
+
+Release pipeline (ADR-0020): `release` workflow (ADR-0009), `build/ard.spec`, AppImage on Ubuntu and Inno Setup installer on Windows built in GitHub Actions, test installers for pull requests into `main`.
+
+Outcome: every release carries both installers.
+
+Decisions taken when planning (2026-12-07):
+- The packaged app opens a placeholder window and has `ard --version` and `ard selftest`; CI runs the self-test on every built package (LLD §11.3).
+- The Windows installer installs per user, without administrator rights (ADR-0023).
+- M1a ends with the test installers. `release.yml` is written but runs for the first time with the first real release; the repository settings and `RELEASE_TOKEN` are created by the user before then.
+
+## Done criteria
+
+- [ ] `ard --version` and `ard selftest` work from source; the self-test logic is covered by tests.
+- [ ] `build-installers.yml` builds the AppImage (in `ubuntu:20.04`) and the Windows installer, and `ard selftest` passes on both built packages in CI (Windows: after a silent per-user install; the uninstall keeps user data).
+- [ ] Both packages are under 2 GiB (the GitHub Release asset limit), enforced in CI; sizes recorded in Notes.
+- [ ] `release-preview.yml` computes the next version, checks „Co nowego” and builds both test installers for a PR into `main`.
+- [ ] `release.yml` and the release PR template exist and match LLD §10.7 (static checks only; first run at the first release).
+- [ ] Manual check on the dev machine: the AppImage starts, shows the window, and `selftest` reports `device: cuda`.
+- [ ] Manual check in the Windows VM: the test installer installs without a UAC prompt, the Start menu shortcut opens the window, `ard-cli.exe selftest` passes (CPU and, with GPU passthrough, CUDA), the uninstall keeps `%LOCALAPPDATA%\AudioRetrieval`.
+- [ ] LLD §10.7, §11.1–§11.3 and `docs/WORKFLOW.md` match the files.
+
+## Slices
+
+- [ ] S1 — `ard --version` and `ard selftest`: check runner, report format, exit codes, default checks (LLD §11.3; invariants: offline, portability)
+- [ ] S2 — placeholder `MainWindow` opened by `ard` / `ard gui`, text in `ui/strings.py` (LLD §8.2; depends on S1 for the version lookup)
+- [ ] S3 — `build/ard.spec` + `build/ard_entry.py`, `build` dependency group; local Linux `onedir` build passes `selftest`; size recorded (LLD §11.2; invariants: portability)
+- [ ] S4 — AppImage: `build/linux/` (`build_appimage.sh`, `AppRun`, `ard.desktop`, icon), built locally in `ubuntu:20.04` with Docker, `selftest` via `--appimage-extract-and-run` (LLD §11.2)
+- [ ] S5 — Inno Setup script `build/windows/ard.iss` (per-user, fixed `AppId`, Polish, shortcut) (LLD §11.1–§11.2; ADR-0023)
+- [ ] S6 — `build-installers.yml`: both builds, smoke tests, size guard, artifacts; green in CI (LLD §10.7; depends on S3–S5)
+- [ ] S7 — `release-preview.yml`, `release.yml`, `.github/PULL_REQUEST_TEMPLATE/release.md`; `docs/WORKFLOW.md` and the `release` skill updated (LLD §10.7)
+- [ ] S8 — manual installer checks on the dev machine and in the Windows VM (done criteria above)
+
+## Deferred / out of scope
+
+- Model pack build and install, first-run wizard, desktop integration of the AppImage, clean-system tests: M7/M8 (ADR-0020).
+- First run of `release.yml` (first real release); repository protection rules and `RELEASE_TOKEN` (the user).
+- `ard/compat.py` and the „Co nowego” dialog (LLD §11.1): with the first release that has user-facing content.
+
+## Notes
+
+- Risk: the M0 smoke package was 3.5 GB unpacked with dev-only libraries included. If a compressed package exceeds 2 GiB, the release asset upload fails; S3 measures it first.
