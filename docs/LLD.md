@@ -21,7 +21,7 @@ Conventions:
 
 ## 1. Package structure `[in progress]`
 
-The skeleton exists (M0): every module below is present, with a docstring only unless its section is marked `[implemented]` or `[in progress]` (M1 so far: `core/errors.py`, §9.1; `core/appdirs.py`, §2.1; the data model, validation, loading and saving in `core/config.py`, §2.2–§2.4; the relative paths, root folder and name validation in `core/paths.py`, §3.1–§3.3; the platform layer in `core/platform/`, §3.4; the database connections, lock, schema, migrations, backups and repositories in `core/db/connection.py`, `lock.py`, `schema.py`, `migrations/`, `backups.py`, `types.py` and `repo.py`, §4.1–§4.4, §4.6; the error messages in `ui/strings.py`, §9.2). `__main__.py` parses the commands and reports them as not implemented. The import directions are enforced by `lint-imports` (contracts in `pyproject.toml`).
+The skeleton exists (M0): every module below is present, with a docstring only unless its section is marked `[implemented]` or `[in progress]` (M1 so far: `core/errors.py`, §9.1; `core/appdirs.py`, §2.1; the data model, validation, loading and saving in `core/config.py`, §2.2–§2.4; the relative paths, root folder and name validation in `core/paths.py`, §3.1–§3.3; the platform layer in `core/platform/`, §3.4; the database connections, lock, schema, migrations, backups and repositories in `core/db/connection.py`, `lock.py`, `schema.py`, `migrations/`, `backups.py`, `types.py` and `repo.py`, §4.1–§4.4, §4.6; device detection in `core/models/device.py`, §5.1; the error messages in `ui/strings.py`, §9.2). `__main__.py` parses the commands and reports them as not implemented. The import directions are enforced by `lint-imports` (contracts in `pyproject.toml`).
 
 ```
 src/ard/
@@ -816,19 +816,22 @@ All errors derive from `DbError` and are defined in `ard.core.errors` (§9.1), w
 
 The UI maps each error type to a Polish message through `ard.ui.strings`.
 
-## 5. Models and modes (`ard.core.models`) `[design]`
+## 5. Models and modes (`ard.core.models`) `[in progress]`
+
+Implemented: device detection (§5.1). Still design: the model registry (§5.2), `ModeManager` (§5.3), the retrieval models (§5.4) and the Qt adapter (§5.5).
 
 `ard.core.models` is pure Python and does not import Qt. The GUI uses it through a thin Qt adapter in `ard.ui` (§5.5). The CLI and the tests use it directly.
 
-### 5.1 Device detection (`device.py`)
+### 5.1 Device detection (`device.py`) `[implemented]`
 
 ```python
-MIN_DRIVER = {"linux": (525, 60), "windows": (528, 33)}   # HLD §8.1
+MIN_DRIVER: dict[str, tuple[int, int]] = {"linux": (525, 60), "windows": (528, 33)}   # HLD §8.1
+Fallback = Literal["requested_cpu", "no_gpu", "old_driver", "cuda_libs"]
 
 @dataclass(frozen=True)
 class GpuInfo:
     name: str
-    driver_version: str
+    driver_version: str                   # as NVML reports it, e.g. "595.99" or "525.60.13"
     total_mb: int
     free_mb: int
 
@@ -836,22 +839,42 @@ class GpuInfo:
 class DeviceReport:
     requested: Device                     # from the configuration
     chosen: Literal["cuda", "cpu"]
-    reason: str                           # e.g. "driver 510.47 < 525.60"; English, for the log and Diagnostics
+    fallback: Fallback | None             # why "cpu" was chosen; None when chosen == "cuda"
+    reason: str                           # English, for the log and Diagnostics, e.g. "driver 510.47 < 525.60"
+    min_driver: str                       # "525.60" / "528.33", for the CPU-mode message
     gpu: GpuInfo | None
-    cuda_libs: CudaLibsReport             # from platform.prepare_cuda_libs() (§3.4)
+    cuda_libs: CudaLibsReport | None      # None when the CUDA libraries were not loaded
 
-def detect_device(requested: Device) -> DeviceReport: ...
-def free_vram_mb() -> int | None: ...    # None without an NVIDIA GPU / pynvml
-def wait_for_vram(target_free_mb: int, timeout_s: float = 5.0, poll_s: float = 0.2) -> bool: ...
+class GpuProbe(Protocol):                 # never raises
+    def gpu_info(self) -> GpuInfo | None: ...
+    def free_mb(self) -> int | None: ...
+
+class NvmlProbe: ...                      # pynvml, GPU index 0; None on any failure
+
+class Clock(Protocol):
+    def monotonic(self) -> float: ...
+    def sleep(self, seconds: float) -> None: ...
+
+class SystemClock: ...                    # time.monotonic / time.sleep
+
+def parse_driver_version(text: str) -> tuple[int, int] | None: ...
+def detect_device(requested: Device, *, probe: GpuProbe | None = None) -> DeviceReport: ...
+def free_vram_mb(*, probe: GpuProbe | None = None) -> int | None: ...
+def wait_for_vram(target_free_mb: int, timeout_s: float = 5.0, poll_s: float = 0.2, *,
+                  probe: GpuProbe | None = None, clock: Clock | None = None) -> bool: ...
 ```
 
-- **`auto`** chooses `cuda` only if:
-  - `pynvml` sees a GPU;
-  - the driver meets `MIN_DRIVER`;
-  - `prepare_cuda_libs` loaded everything.
+- **The probe** defaults to `NvmlProbe()`: `nvmlInit`, GPU index 0, then `nvmlShutdown` (its errors ignored) once `nvmlInit` has succeeded; memory in MiB (bytes `// 2**20`). Any exception (pynvml not importable, an `NVMLError` for no driver or no GPU, a ctypes failure) gives `None`. `detect_device`, `free_vram_mb` and `wait_for_vram` also treat a probe that raises as `None`, so none of them raises because of the probe. GPU index 0 is NVML (PCI bus) order, which can differ from CUDA's default order on machines with several NVIDIA GPUs; the target laptops have one. pynvml is imported inside the probe; nothing touches the network (offline invariant).
+- **`detect_device` decides in this order**; the first rule that matches sets `fallback` and `reason`:
+  1. `requested == "cpu"` → `requested_cpu`. The GPU is still probed, for Diagnostics.
+  2. The probe returns no GPU → `no_gpu`.
+  3. `parse_driver_version` fails or gives less than `MIN_DRIVER[platform.current().name]` → `old_driver`, with a reason like `"driver 510.47 < 525.60"` (an unreadable version: `"driver '<text>' unreadable, need >= 525.60"`).
+  4. `platform.current().prepare_cuda_libs()` reports a missing package or an error → `cuda_libs`, with the missing packages or the error text in the reason.
+  5. Otherwise `chosen = "cuda"`, `fallback = None`.
 
-  Otherwise it chooses `cpu`, with the reason.
-- **`cuda`** requested explicitly but not available: the app falls back to `cpu` the same way, and the status bar shows the CPU-mode message (HLD §8.1).
+  The CUDA libraries are loaded only in step 4, so CPU mode never loads them. `requested == "cuda"` behaves like `auto`: an unavailable GPU falls back to `cpu` the same way, and the status bar shows the CPU-mode message (HLD §8.1). The GUI picks the Polish message by `fallback`; `min_driver` fills in the version for `old_driver`.
+- **`parse_driver_version`** strips surrounding whitespace and takes the first two dot-separated parts as non-negative ASCII integers (`"525.60.13"` → `(525, 60)`); anything else gives `None`.
+- **`wait_for_vram`** polls `free_mb()` every `poll_s` until it is at least `target_free_mb` (returns `True`) or `timeout_s` passes (returns `False`). It checks once more at the deadline, and it never sleeps past it; the bound does not include the time the probe calls themselves take (`nvmlInit` can be slow), so the caller runs it off the GUI thread. A zero or negative `timeout_s` checks once. `poll_s` must be positive and finite and `timeout_s` finite, else `ValueError`. `None` (no GPU, NVML failure) counts as not freed, so "could not measure" never looks like "freed": callers skip the check when there is no GPU (§5.3).
 - Whether the models really initialize on the GPU is confirmed only when they are first loaded (§5.3). An initialization error there also leads to `cpu`.
 
 ### 5.2 Model registry (`registry.py`)
@@ -949,7 +972,7 @@ class ModeManager:
   - Public methods are called from one thread (the GUI thread).
   - Loading, releasing and waiting run on a single internal worker thread, so the GUI never blocks. A method called in a state that does not allow it raises `WrongMode`.
   - Events (`StateChanged`, `Progress`, `PromptRequired`, `Error`, plus everything forwarded from the worker's IPC messages, §6.1) are delivered to the listeners **from the internal thread**. The Qt adapter re-emits them as queued signals.
-- **Dependency injection** (`RetrievalLoader`, `WorkerLauncher`, `Clock`, and the VRAM probe taken from `device.py`) keeps the state machine testable with `FakeModelLoader` and without a GPU (LLD §10).
+- **Dependency injection** (`RetrievalLoader`, `WorkerLauncher`, `Clock`, and the `GpuProbe` from `device.py` (§5.1)) keeps the state machine testable with `FakeModelLoader` and without a GPU (LLD §10).
 - **Pre-flight of `start_ingestion`:** it is refused (`PreflightFailed`) when:
   - the state is not `RETRIEVAL`;
   - the job contains no recording;
@@ -977,7 +1000,7 @@ class ModeManager:
 
     In both cases „Przerwij teraz” stays available.
 - **VRAM release check between modes:**
-  - The baseline `free_vram_mb()` is recorded at startup, before any model is loaded.
+  - The baseline `free_vram_mb()` is recorded at startup, before any model is loaded. With no baseline (`None`: CPU mode or no NVML) the release check is skipped.
   - After the retrieval models are released, or after the worker exits, `wait_for_vram(baseline − 200 MB)` must succeed within 5 s. The margin covers the CUDA context that stays in the GUI process after its ONNX sessions are dropped (~130 MB in M0, constant over repeated cycles).
   - When it does not, the transition continues with a warning in the log and the Diagnostics report. This is only possible for the retrieval models: the worker process exit always frees its memory.
 
@@ -1184,7 +1207,7 @@ The „Pełna weryfikacja modeli” (*Full model verification*) button runs `reg
 
 ## 10. Tests `[in progress]`
 
-Exists: the directory layout, the pytest configuration (§10.1), the `ard_home` fixture, the platform-marker hook, unit tests from M1 (`tests/unit/test_errors.py`, `test_appdirs.py`, `test_paths_rel.py` and `test_paths_names.py` (both with Hypothesis property tests), `test_paths_root.py`, `test_paths_structure.py`, `test_platform.py`, `test_config_validate.py` (with a Hypothesis property test that `validate` never raises), `test_config_load.py` (with a Hypothesis property test that `load_config` never raises on arbitrary file content), `test_config_save.py` (with a Hypothesis property test that `save_config` then `load_config` round-trips valid configs), `test_config_store.py`, `test_db_open.py`, `test_db_schema.py`, `test_db_migrations.py` (migrations injected with monkeypatch, since `MIGRATIONS` is empty), `test_db_transaction.py`, `test_db_backups.py`, `test_db_lock.py` (real OS locks via `platform.current()`; symlink cases skip where symlinks are unavailable), `test_db_repo_reads.py`, `test_db_repo_writes.py` and `test_db_repo_index.py` (a real database; KNN through `chunks_vec`; stage B rows inserted by raw SQL through `tests/dbdata.py`; every transition, nothing written on `InvalidTransition`, `ValueError` or a failure injected by a trigger)), the first integration test `tests/integration/test_db_lock_processes.py` (a spawned child holds `lock_db`; the parent gets `DbLocked` with the database path, and can lock again after the child closes the lock or is killed, retrying for up to 5 s because Windows releases a killed holder late), the `fake_platform` fixture and `FakePlatform` (§10.2, §10.3), the `tests/dbdata.py` helpers (§10.2) and the CI workflow (§10.6). Missing: the other fixtures (§10.2, including `db` and `schema_fixture`), the other fakes (§10.3), the media manifest (§10.5) and the release workflows (§10.7).
+Exists: the directory layout, the pytest configuration (§10.1), the `ard_home` fixture, the platform-marker hook, unit tests from M1 (`tests/unit/test_errors.py`, `test_appdirs.py`, `test_paths_rel.py` and `test_paths_names.py` (both with Hypothesis property tests), `test_paths_root.py`, `test_paths_structure.py`, `test_platform.py`, `test_config_validate.py` (with a Hypothesis property test that `validate` never raises), `test_config_load.py` (with a Hypothesis property test that `load_config` never raises on arbitrary file content), `test_config_save.py` (with a Hypothesis property test that `save_config` then `load_config` round-trips valid configs), `test_config_store.py`, `test_db_open.py`, `test_db_schema.py`, `test_db_migrations.py` (migrations injected with monkeypatch, since `MIGRATIONS` is empty), `test_db_transaction.py`, `test_db_backups.py`, `test_db_lock.py` (real OS locks via `platform.current()`; symlink cases skip where symlinks are unavailable), `test_db_repo_reads.py`, `test_db_repo_writes.py` and `test_db_repo_index.py` (a real database; KNN through `chunks_vec`; stage B rows inserted by raw SQL through `tests/dbdata.py`; every transition, nothing written on `InvalidTransition`, `ValueError` or a failure injected by a trigger), `test_models_device.py` (`FakeGpuProbe`, `FakeClock` and `FakePlatform.cuda_report`; the `NvmlProbe` tests replace the pynvml functions, so no real NVML call is made)), the first integration test `tests/integration/test_db_lock_processes.py` (a spawned child holds `lock_db`; the parent gets `DbLocked` with the database path, and can lock again after the child closes the lock or is killed, retrying for up to 5 s because Windows releases a killed holder late), the `fake_platform` fixture, `FakePlatform`, `FakeGpuProbe` and `FakeClock` (§10.2, §10.3), the `tests/dbdata.py` helpers (§10.2) and the CI workflow (§10.6). Missing: the other fixtures (§10.2, including `db`, `schema_fixture` and `fake_clock`), the other fakes (§10.3), the media manifest (§10.5) and the release workflows (§10.7).
 
 Tests cover the meaningful parts of the project (ADR-0012): pure logic, the DB layer, the cross-cutting invariants, GUI state mapping, security-relevant input handling and bug fixes. Those parts follow **TDD**: test first, then implementation. Scaffolding, thin library wrappers, widget layout, spikes, packaging and `tools/` have no tests. The process is described by the skill `.claude/skills/tdd/SKILL.md`.
 
@@ -1259,7 +1282,7 @@ markers = [
 | `media.tone(path, seconds, codec)` | Short generated media via PyAV (a few kB); also `silence`, `avi_mpeg4_mp3_vbr`, `avi_without_index`, `avi_pcm`, `truncated` |
 | `fake_platform` | A `FakePlatform` (§10.3) set as `platform._instance`, so `platform.current()` returns it; the previous instance is restored afterwards. Used by the config tests (`atomic_replace`) and the DB lock tests (`lock_file`), later by `ModeManager` and import tests |
 | `dbdata` (`tests/dbdata.py`) | Raw-SQL helpers for database tests: `insert_chunks` (chunks, FTS rows and 1024-dim vectors without the repository), `unit_vectors`, `write_index_meta`, `meta_rows`, `insert_segments`, `force_status`, `fill_stage_results`, counts, `check_fts_integrity` (`INSERT INTO chunks_fts(chunks_fts, rank) VALUES('integrity-check', 1)`: the form that compares an external-content index with `chunks`) and a `snapshot` of every table except `meta`. The repository tests use a local `conn` fixture until `db` exists |
-| `fake_clock` | A controllable `Clock` for timeouts in `ModeManager` (no real waiting) |
+| `fake_clock` | A `FakeClock` (§10.3) for timeouts in `ModeManager` (no real waiting) |
 | `schema_fixture(version)` | Loads `tests/fixtures/db/schema_v<N>.sql` into a new database (the `db-migration` skill) |
 
 Generated media are created in `tmp_path` (or a session-scoped cache directory) and **never committed** (`.gitignore` allows only explicit tiny assets in `tests/fixtures/`).
@@ -1272,8 +1295,9 @@ Generated media are created in `tmp_path` (or a session-scoped cache directory) 
 | `FakeEmbedder` | `embed_query` / `embed_passages` return L2-normalized 1024-dim vectors: the sum of hashed one-hot vectors of normalized tokens, so texts sharing words are similar. Fully deterministic |
 | `FakeReranker` | Scores by the share of query stems present in the passage |
 | `FakeModelLoader` | Implements `RetrievalLoader` and the worker's model loading. It records every load and unload with a timestamp and mode, and exposes `loaded_now()` and `max_concurrent()`. Tests assert that it never holds an ingestion model and a retrieval model at the same time, and never Whisper and the embedding model together |
-| `FakeVram` | Scriptable `free_vram_mb()` / `wait_for_vram()` (low-VRAM prompt, VRAM-not-released warning) |
-| `FakePlatform` | Implements `Platform` (§3.4). `atomic_replace` records a `ReplaceCall(src, dst, src_bytes)` (the content of `src` at call time) in `replace_calls`, then raises `fail_with` if set, or else really replaces `dst` with `src`. `prepare_cuda_libs` returns an empty report, `system_dirs` returns `()`; `lock_file` appends the path to `lock_calls`, then raises `lock_fail_with` if set, or else opens (creating) the file and returns a `FileLock` on it without taking an OS lock. Defined in `tests/fakes.py`, imported as `from fakes import …` (`tests/` has no `__init__.py`, so pytest puts it on `sys.path`) |
+| `FakeGpuProbe` | Implements `GpuProbe` (§5.1). `gpu_info()` returns the configured `info`; `free_mb()` steps through `free_values` (the last one repeats; an empty list gives `None`). Counts `gpu_info_calls` and `free_calls`; with a `clock`, records the virtual time of each `free_mb()` call in `free_call_times`. Also drives `free_vram_mb()` / `wait_for_vram()` for the low-VRAM prompt and the VRAM-not-released warning |
+| `FakeClock` | Implements `Clock` (§5.1): `monotonic()` returns the virtual `now`; `sleep(s)` adds `s` to `now` and appends it to `sleeps`. No real waiting |
+| `FakePlatform` | Implements `Platform` (§3.4). `atomic_replace` records a `ReplaceCall(src, dst, src_bytes)` (the content of `src` at call time) in `replace_calls`, then raises `fail_with` if set, or else really replaces `dst` with `src`. `prepare_cuda_libs` increments `cuda_calls` and returns `cuda_report` (default: an empty successful report), `system_dirs` returns `()`; `lock_file` appends the path to `lock_calls`, then raises `lock_fail_with` if set, or else opens (creating) the file and returns a `FileLock` on it without taking an OS lock. Defined in `tests/fakes.py`, imported as `from fakes import …` (`tests/` has no `__init__.py`, so pytest puts it on `sys.path`) |
 | `stubborn_worker` | A worker entry point that ignores `cancel_event` and sleeps in a loop. It tests the `terminate()` / `kill()` path |
 
 ### 10.4 Interruption and timing
@@ -1517,3 +1541,4 @@ queries:
 | 2026-12-04 | M1 S10: §4.2 implemented (`lock_db(create=)` mirroring `open_db`, `lock_path` on the real path, lock file kept, `DbLocked` re-raised with the database path, per-handle lock, Windows release delay after a kill, lock taken before `open_db`, no lock for read-only opens, network shares best-effort); §6.1 worker exits when its parent is gone; §4 status; §1 implemented modules; §10 unit and first integration tests, polling rule; §10.2 `fake_platform`, §10.3 `FakePlatform.lock_file` |
 | 2026-12-07 | M1 S11: §4.4 in progress (module functions instead of repository classes; `ard.core.db.types`; one transaction per write; strict status transitions with `InvalidTransition`, stage writes also checked against the job's `fingerprint`; `rel` arguments checked with `normalize_rel`; `reset_to_pending`, `reset_to_transcribed`, `move_recording` with session and vector `session_id` update, `delete_recording`, empty sessions pruned; explicit FTS deletes; `commit_transcription` with `MediaInfo` and validation; `mark_error` with `ERROR_MSG_MAX`); §4, §4.7, §9.1 `InvalidTransition` (and its handling in the worker); §1 implemented modules; §10 unit tests, §10.2 `dbdata` |
 | 2026-12-07 | M1 S12: §4.4 implemented (`commit_index` with the fingerprint guard, validation of vectors and chunks, FTS rows and vectors with the session id; `IndexInfo`, `ChunkIn`, `VEC_DIM`; index `meta` keys written by `commit_index` when the database has no chunks, `EmbeddingMismatch` otherwise and for chunks without index keys; `read_index_info`, `check_embedding`); §4, §4.3 implemented (meta keys; damaged or partial index keys count as unknown), §4.7; §10 unit tests, §10.2 `dbdata` |
+| 2026-12-07 | M1 S13: §5 in progress; §5.1 implemented (`detect_device` with ordered rules and a `fallback` code, CUDA libraries loaded only when the GPU and driver qualify, `min_driver` for the CPU-mode message; `GpuProbe` / `NvmlProbe` that never raise; `Clock` / `SystemClock`; `wait_for_vram` that never sleeps past the deadline, counts `None` as not freed and rejects a bad `poll_s` / `timeout_s`; probe exceptions treated as no GPU; `parse_driver_version`); §1, §10, §10.3 (`FakeGpuProbe` replacing `FakeVram`, `FakeClock`, `FakePlatform.cuda_report`) |
