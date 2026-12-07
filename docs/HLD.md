@@ -3,7 +3,7 @@
 
 | | |
 |---|---|
-| Version | 0.22 (draft) |
+| Version | 0.23 (draft) |
 | Date | 2026-12-07 |
 | Platform | One application, **Audio Retrieval Desktop (ARD)**, **installed on Linux x64 and Windows 10/11 x64** (equal target platforms). Development happens on Linux first, then the Windows version is verified and polished (§13). Machines: Linux (dev: indexing + tests) and Windows (client: mainly search). Both machines: Lenovo Legion, RTX 3060 Laptop 6 GB, different NVIDIA driver versions; CPU fallback |
 
@@ -500,9 +500,9 @@ Both platforms are built from the same code and the same `ard.spec`. Only the la
 | System integration | On first start the app offers „Dodaj do menu aplikacji” (*Add to application menu*): `~/.local/share/applications/ard.desktop`, icon, `ard://` registration via `xdg-mime` | Start menu shortcut, entry in "Apps & features", `ard://` registration in the registry |
 | Uninstall | „Usuń integrację” (*Remove integration*) in the app menu, then delete the AppImage | Standard uninstaller |
 | Model pack | Chosen in the first-run wizard (detected automatically next to the AppImage) | Detected by the installer next to `Setup.exe` or chosen in the wizard |
-| System requirements | glibc ≥ 2.31 (Ubuntu 20.04+, Debian 11+, Fedora 34+); `libfuse2` for AppImage, with the `--appimage-extract-and-run` fallback if missing | Windows 10 22H2 / 11, x64 |
+| System requirements | glibc ≥ 2.34 (Ubuntu 22.04+, Debian 12+, Fedora 35+; ADR-0024); no `libfuse2` needed (static AppImage runtime), `--appimage-extract-and-run` as the fallback where FUSE is unavailable | Windows 10 22H2 / 11, x64 |
 
-- The AppImage is built on the oldest supported system (container or VM with Ubuntu 20.04), so it runs on newer distributions.
+- The AppImage is built on the oldest supported system (an Ubuntu 22.04 container, ADR-0024), so it runs on newer distributions.
 - A `.deb` package / Flatpak is a possible extension (§14), but not required in v1.
 - **Models as an offline pack:**
   - One pack `ARD-models-<version>.zip` (~6.5 GB, all models), with a `manifest.json`: model name, source revision, SHA-256 of every file, pack version.
@@ -511,7 +511,7 @@ Both platforms are built from the same code and the same `ard.spec`. Only the la
   - Packs are built on the dev machine by `tools/build_model_pack.py`, which downloads the models (the only place in the project with network access), exports them to ONNX/CT2, quantizes and packs them. The pack is **identical for Linux and Windows** (ONNX/CT2 models are platform-independent).
   - At runtime the app sets `HF_HUB_OFFLINE=1` and loads models only from local paths, so **no network connection is ever made**.
   - Updating a model means a new pack with a new version. Changing the embedding model requires re-embedding the database (§12), which the app announces when the pack is imported.
-- **Requirements:** Linux x64 (glibc ≥ 2.31) or Windows 10/11 x64; an NVIDIA driver meeting the minimum from §8.1. Without a GPU the app runs on CPU (slower). Free space: ~12 GB (app ~3.4 GB + models ~6.5 GB + temporary space) plus the database. Nothing else should have to be installed; on Windows this is confirmed on a clean system in M8 (the M0 smoke package ran in a VM that already had Git, uv and Python).
+- **Requirements:** Linux x64 (glibc ≥ 2.34, ADR-0024) or Windows 10/11 x64; an NVIDIA driver meeting the minimum from §8.1. Without a GPU the app runs on CPU (slower). Free space: ~12 GB (app ~3.4 GB + models ~6.5 GB + temporary space) plus the database. Nothing else should have to be installed; on Windows this is confirmed on a clean system in M8 (the M0 smoke package ran in a VM that already had Git, uv and Python).
 
 ### 8.1 NVIDIA driver compatibility
 
@@ -669,7 +669,7 @@ Decisions about models and parameters (embedding, reranker, chunk size, overlap,
 | Polish inflection in BM25 | Lower recall for lexical queries | `pystempel` stemming; hybrid with dense; evaluation; if needed, switch to a lemmatizer (Morfeusz 2) |
 | Packaging CUDA/cuDNN with PyInstaller | GPU startup failure | Bundled libraries from the pip `nvidia-*` wheels (`.so` in the AppImage, `.dll` on Windows), test on a clean system (VM + physical laptop), automatic CPU fallback with a message |
 | The Windows port pushes problems to the end of the project | Delayed delivery to the client | Portability rules from the start (§8.4), Windows CI from M1, an early smoke test of the Windows package in M0 (done in a VM with developer tools: starts, CPU fallback, AVI playback; a system without developer tools is still untested), and Windows CUDA in a VM with the GPU passed through (ADR-0018: ONNX Runtime and Whisper on CUDA in the frozen package) |
-| AppImage: missing `libfuse2` on newer distributions / glibc differences | The app does not start on Linux | Build on the oldest supported distribution, `--appimage-extract-and-run` fallback, note in the documentation |
+| AppImage: missing FUSE / glibc differences | The app does not start on Linux | Static AppImage runtime (no `libfuse2`), build on the oldest supported distribution (ADR-0024), `--appimage-extract-and-run` fallback, note in the documentation |
 | Different / older NVIDIA drivers (on the client side, outside our control) | No GPU acceleration or a startup error | Bundled CUDA 12 runtime for the widest driver range (ADR-0016), `pynvml` diagnostics, CPU fallback with the same results (§8.1, ADR-0014) |
 | Linux ↔ Windows path differences (case, Unicode, forbidden characters) | Results that cannot be played on the client | NFC normalization, name validation during the scan, case-insensitive matching (§4.2) |
 | GPU passthrough to the Windows VM not working on the laptop | The Windows CUDA path stays untested until the client's machine | Works since M0 (ADR-0018); if it stops working, a new decision; diagnostics and CPU fallback limit the impact; GPU checklist on the client's laptop before release (§8.3) |
