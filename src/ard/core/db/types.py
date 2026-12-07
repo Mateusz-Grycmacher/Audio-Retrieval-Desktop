@@ -8,7 +8,9 @@ from typing import Literal
 from ard.core.paths import RelPath
 
 __all__ = [
+    "ChunkIn",
     "FileInfo",
+    "IndexInfo",
     "MediaInfo",
     "RecordingRow",
     "SegmentIn",
@@ -72,6 +74,28 @@ class SegmentRow:
 class SessionRow:
     id: int
     name: str
+
+
+@dataclass(frozen=True)
+class ChunkIn:
+    """A chunk from stage B; ``seg_from``..``seg_to`` is an inclusive segment idx range."""
+
+    start_s: float
+    end_s: float
+    seg_from: int
+    seg_to: int
+    text: str
+    text_stem: str
+
+
+@dataclass(frozen=True)
+class IndexInfo:
+    """What the vectors and chunks of a database were made with (index ``meta`` keys)."""
+
+    embedding_model: str
+    embedding_model_revision: str
+    embedding_dim: int
+    chunking_version: int
 
 
 @dataclass(frozen=True)

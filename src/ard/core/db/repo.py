@@ -8,13 +8,21 @@ from __future__ import annotations
 
 import json
 import math
+import platform
+import re
 import sqlite3
 from collections.abc import Collection, Iterable, Sequence
 from typing import Any, cast
 
+import numpy as np
+import numpy.typing as npt
+
 from ard.core.db.connection import transaction
+from ard.core.db.schema import read_meta, utc_now
 from ard.core.db.types import (
+    ChunkIn,
     FileInfo,
+    IndexInfo,
     MediaInfo,
     RecordingRow,
     SegmentIn,
@@ -23,12 +31,15 @@ from ard.core.db.types import (
     Status,
     Word,
 )
-from ard.core.errors import InvalidRelPath, InvalidTransition
+from ard.core.errors import EmbeddingMismatch, InvalidRelPath, InvalidTransition
 from ard.core.paths import RelPath, normalize_rel, session_of
 
 __all__ = [
     "ERROR_MSG_MAX",
+    "VEC_DIM",
     "add_recording",
+    "check_embedding",
+    "commit_index",
     "commit_transcription",
     "delete_recording",
     "find_recording",
@@ -38,11 +49,15 @@ __all__ = [
     "list_sessions",
     "mark_error",
     "move_recording",
+    "read_index_info",
     "reset_to_pending",
     "reset_to_transcribed",
 ]
 
 ERROR_MSG_MAX = 2000
+VEC_DIM = 1024  # fixed by chunks_vec in the schema
+
+_INDEX_KEYS = ("embedding_model", "embedding_model_revision", "embedding_dim", "chunking_version")
 
 _ANY: frozenset[Status] = frozenset({"pending", "transcribed", "done", "error"})
 
@@ -344,4 +359,154 @@ def mark_error(
         conn.execute(
             "UPDATE recordings SET status = 'error', error_msg = ? WHERE id = ?",
             (message[:ERROR_MSG_MAX], recording_id),
+        )
+
+
+# --- stage B and the index meta keys ----------------------------------------------------
+
+
+_POSITIVE_INT = re.compile(r"[1-9][0-9]{0,8}")
+
+
+def read_index_info(conn: sqlite3.Connection) -> IndexInfo | None:
+    """The stored index keys; None when any is missing or a number is not canonical."""
+    meta = read_meta(conn)
+    if not all(key in meta for key in _INDEX_KEYS):
+        return None
+    if not all(_POSITIVE_INT.fullmatch(meta[k]) for k in ("embedding_dim", "chunking_version")):
+        return None
+    return IndexInfo(
+        embedding_model=meta["embedding_model"],
+        embedding_model_revision=meta["embedding_model_revision"],
+        embedding_dim=int(meta["embedding_dim"]),
+        chunking_version=int(meta["chunking_version"]),
+    )
+
+
+def _describe(info: IndexInfo | None, *, chunking: bool) -> str:
+    if info is None:
+        return "unknown"
+    text = f"{info.embedding_model}@{info.embedding_model_revision} ({info.embedding_dim})"
+    return f"{text}, chunking v{info.chunking_version}" if chunking else text
+
+
+def _has_chunks(conn: sqlite3.Connection) -> bool:
+    return bool(conn.execute("SELECT EXISTS (SELECT 1 FROM chunks)").fetchone()[0])
+
+
+def check_embedding(conn: sqlite3.Connection, local: IndexInfo) -> None:
+    """EmbeddingMismatch when chunks exist and their embedding differs from ``local`` or is
+    unknown (no valid index keys)."""
+    if not _has_chunks(conn):
+        return
+    stored = read_index_info(conn)
+
+    def key(info: IndexInfo) -> tuple[str, str, int]:
+        return (info.embedding_model, info.embedding_model_revision, info.embedding_dim)
+
+    if stored is None or key(stored) != key(local):
+        raise EmbeddingMismatch(
+            "database vectors come from another embedding model",
+            local=_describe(local, chunking=False),
+            other=_describe(stored, chunking=False),
+        )
+
+
+def _validate_index(
+    chunks: Sequence[ChunkIn], vectors: npt.NDArray[Any], index: IndexInfo
+) -> npt.NDArray[np.float32]:
+    if index.embedding_dim != VEC_DIM:
+        raise ValueError(f"embedding_dim {index.embedding_dim} != {VEC_DIM} (schema)")
+    if vectors.ndim != 2 or vectors.shape != (len(chunks), VEC_DIM):
+        raise ValueError(f"vectors shape {vectors.shape} != ({len(chunks)}, {VEC_DIM})")
+    if not np.issubdtype(vectors.dtype, np.floating):
+        raise ValueError(f"vectors must be a real floating-point array, got {vectors.dtype}")
+    limit = float(np.finfo(np.float32).max)
+    if not (np.isfinite(vectors).all() and (vectors.size == 0 or np.abs(vectors).max() <= limit)):
+        raise ValueError("vectors contain values that are not finite float32")
+    out = np.ascontiguousarray(vectors, dtype="<f4")
+    previous = 0.0
+    for i, chunk in enumerate(chunks):
+        _check_span(f"chunk {i}", chunk.start_s, chunk.end_s)
+        if chunk.start_s < previous:
+            raise ValueError(f"chunk {i}: start {chunk.start_s} before the previous {previous}")
+        previous = chunk.start_s
+        if not 0 <= chunk.seg_from <= chunk.seg_to:
+            raise ValueError(f"chunk {i}: needs 0 <= seg_from <= seg_to")
+    return out
+
+
+def _write_index_meta(conn: sqlite3.Connection, index: IndexInfo) -> None:
+    values = (
+        index.embedding_model,
+        index.embedding_model_revision,
+        str(index.embedding_dim),
+        str(index.chunking_version),
+    )
+    conn.executemany(
+        "INSERT INTO meta(key, value) VALUES (?, ?) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        list(zip(_INDEX_KEYS, values, strict=True)),
+    )
+
+
+def commit_index(
+    conn: sqlite3.Connection,
+    recording_id: int,
+    chunks: Sequence[ChunkIn],
+    vectors: npt.NDArray[Any],
+    *,
+    fingerprint: str,
+    index: IndexInfo,
+) -> None:
+    rows = _validate_index(chunks, vectors, index)
+    with transaction(conn):
+        _require(conn, recording_id, {"transcribed"}, fingerprint)
+        segment_count = conn.execute(
+            "SELECT count(*) FROM segments WHERE recording_id = ?", (recording_id,)
+        ).fetchone()[0]
+        for i, chunk in enumerate(chunks):
+            if chunk.seg_to >= segment_count:
+                raise ValueError(f"chunk {i}: seg_to {chunk.seg_to} >= {segment_count} segments")
+        _delete_chunks(conn, recording_id)
+        stored = read_index_info(conn)
+        if not _has_chunks(conn):
+            if stored != index:
+                _write_index_meta(conn, index)
+        elif stored != index:
+            raise EmbeddingMismatch(
+                "chunks of this database were made with another model or chunking",
+                local=_describe(index, chunking=True),
+                other=_describe(stored, chunking=True),
+            )
+        session_id = _session_of_recording(conn, recording_id)
+        for idx, (chunk, vector) in enumerate(zip(chunks, rows, strict=True)):
+            cur = conn.execute(
+                "INSERT INTO chunks(recording_id, idx, start_s, end_s, seg_from, seg_to, text, "
+                "text_stem) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    recording_id,
+                    idx,
+                    chunk.start_s,
+                    chunk.end_s,
+                    chunk.seg_from,
+                    chunk.seg_to,
+                    chunk.text,
+                    chunk.text_stem,
+                ),
+            )
+            chunk_id = cur.lastrowid
+            conn.execute(
+                "INSERT INTO chunks_fts(rowid, text_stem) VALUES (?, ?)",
+                (chunk_id, chunk.text_stem),
+            )
+            conn.execute(
+                "INSERT INTO chunks_vec(chunk_id, session_id, embedding) VALUES (?, ?, ?)",
+                (chunk_id, session_id, vector.tobytes()),
+            )
+        db_id = read_meta(conn).get("db_id")
+        conn.execute(
+            "UPDATE recordings SET status = 'done', processed_at = ?, origin_host = ?, "
+            "origin_db_id = ? WHERE id = ?",
+            (utc_now(), platform.node(), db_id, recording_id),
         )

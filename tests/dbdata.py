@@ -11,6 +11,8 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
+import numpy as np
+import numpy.typing as npt
 import sqlite_vec
 
 from ard.core.paths import RelPath, normalize_rel
@@ -141,3 +143,30 @@ def snapshot(conn: sqlite3.Connection) -> Snapshot:
         "vec": "SELECT chunk_id, session_id, embedding FROM chunks_vec ORDER BY chunk_id",
     }
     return {name: [tuple(r) for r in conn.execute(sql)] for name, sql in queries.items()}
+
+
+def unit_vectors(n: int, seed: int, dim: int = DIM) -> npt.NDArray[np.float32]:
+    """`n` seeded random unit vectors of shape (n, dim), float32 (synthetic embeddings)."""
+    rng = np.random.default_rng(seed)
+    raw = rng.standard_normal((n, dim))
+    norms = np.linalg.norm(raw, axis=1, keepdims=True)
+    out: npt.NDArray[np.float32] = (raw / np.where(norms == 0, 1.0, norms)).astype(np.float32)
+    return out
+
+
+def write_index_meta(
+    conn: sqlite3.Connection, model: str, revision: str, dim: int, chunking_version: int
+) -> None:
+    """The four index `meta` keys (LLD §4.3), as `commit_index` would store them (text)."""
+    for key, value in (
+        ("embedding_model", model),
+        ("embedding_model_revision", revision),
+        ("embedding_dim", str(dim)),
+        ("chunking_version", str(chunking_version)),
+    ):
+        conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (key, value))
+
+
+def meta_rows(conn: sqlite3.Connection) -> list[tuple[Any, ...]]:
+    """Every `meta` row, for "nothing was written" checks that include `meta`."""
+    return [tuple(r) for r in conn.execute("SELECT key, value FROM meta ORDER BY key")]

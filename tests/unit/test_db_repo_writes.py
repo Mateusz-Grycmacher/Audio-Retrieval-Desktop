@@ -16,7 +16,16 @@ import pytest
 
 from ard.core.db import repo
 from ard.core.db.connection import open_db, transaction
-from ard.core.db.types import FileInfo, MediaInfo, RecordingRow, SegmentIn, Status, Word
+from ard.core.db.types import (
+    ChunkIn,
+    FileInfo,
+    IndexInfo,
+    MediaInfo,
+    RecordingRow,
+    SegmentIn,
+    Status,
+    Word,
+)
 from ard.core.errors import DbError, InvalidRelPath, InvalidTransition
 from ard.core.paths import RelPath
 from dbdata import (
@@ -32,6 +41,7 @@ from dbdata import (
     session_id,
     session_names,
     snapshot,
+    unit_vectors,
     vec_sessions,
 )
 
@@ -344,6 +354,17 @@ def _op_commit(conn: sqlite3.Connection, rid: int) -> None:
     _commit(conn, rid)
 
 
+def _op_index(conn: sqlite3.Connection, rid: int) -> None:
+    repo.commit_index(
+        conn,
+        rid,
+        [ChunkIn(start_s=0.0, end_s=1.0, seg_from=0, seg_to=0, text="x", text_stem="x")],
+        unit_vectors(1, 0),
+        fingerprint=_fp(conn, rid),
+        index=IndexInfo("emb-1", "rev-1", 1024, 1),
+    )
+
+
 def _op_reset_to_transcribed(conn: sqlite3.Connection, rid: int) -> None:
     repo.reset_to_transcribed(conn, rid)
 
@@ -382,6 +403,7 @@ def test_reset_to_transcribed_from_non_done_raises_invalid_transition(
 
 MISSING_OPS: list[tuple[str, Op]] = [
     ("commit_transcription", _op_commit),
+    ("commit_index", _op_index),
     ("reset_to_transcribed", _op_reset_to_transcribed),
     ("reset_to_pending", _op_reset_to_pending),
     ("mark_error", _op_mark_error),
@@ -803,6 +825,7 @@ def _op_add(conn: sqlite3.Connection, rid: int) -> None:
 WRITE_OPS: list[tuple[str, Op, Status]] = [
     ("add_recording", _op_add, "pending"),
     ("commit_transcription", _op_commit, "pending"),
+    ("commit_index", _op_index, "transcribed"),
     ("reset_to_transcribed", _op_reset_to_transcribed, "done"),
     ("reset_to_pending", _op_reset_to_pending, "done"),
     ("mark_error", _op_mark_error, "done"),
@@ -841,6 +864,7 @@ _FAIL_RECORDINGS = (
 # (name, op, status) for the writes that change the `recordings` row
 ATOMIC_OPS: list[tuple[str, Op, Status]] = [
     ("commit_transcription", _op_commit, "pending"),
+    ("commit_index", _op_index, "transcribed"),
     ("reset_to_transcribed", _op_reset_to_transcribed, "done"),
     ("reset_to_pending", _op_reset_to_pending, "done"),
     ("mark_error", _op_mark_error, "done"),
