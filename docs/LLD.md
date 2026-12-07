@@ -21,7 +21,7 @@ Conventions:
 
 ## 1. Package structure `[in progress]`
 
-The skeleton exists (M0): every module below is present, with a docstring only unless its section is marked `[implemented]` or `[in progress]` (M1 so far: `core/errors.py`, §9.1; `core/appdirs.py`, §2.1; the data model, validation, loading and saving in `core/config.py`, §2.2–§2.4; the relative paths, root folder and name validation in `core/paths.py`, §3.1–§3.3; the platform layer in `core/platform/`, §3.4; the database connections, lock, schema, migrations, backups and repositories in `core/db/connection.py`, `lock.py`, `schema.py`, `migrations/`, `backups.py`, `types.py` and `repo.py`, §4.1–§4.4, §4.6; device detection in `core/models/device.py`, §5.1; the error messages in `ui/strings.py`, §9.2). `__main__.py` parses the commands and reports them as not implemented. The import directions are enforced by `lint-imports` (contracts in `pyproject.toml`).
+The skeleton exists (M0): every module below is present, with a docstring only unless its section is marked `[implemented]` or `[in progress]` (M1 so far: `core/errors.py`, §9.1; `core/appdirs.py`, §2.1; the data model, validation, loading and saving in `core/config.py`, §2.2–§2.4; the relative paths, root folder and name validation in `core/paths.py`, §3.1–§3.3; the platform layer in `core/platform/`, §3.4; the database connections, lock, schema, migrations, backups and repositories in `core/db/connection.py`, `lock.py`, `schema.py`, `migrations/`, `backups.py`, `types.py` and `repo.py`, §4.1–§4.4, §4.6; device detection and the model registry in `core/models/device.py` and `registry.py`, §5.1–§5.2; the error messages in `ui/strings.py`, §9.2). `__main__.py` parses the commands and reports them as not implemented. The import directions are enforced by `lint-imports` (contracts in `pyproject.toml`).
 
 ```
 src/ard/
@@ -818,7 +818,7 @@ The UI maps each error type to a Polish message through `ard.ui.strings`.
 
 ## 5. Models and modes (`ard.core.models`) `[in progress]`
 
-Implemented: device detection (§5.1). Still design: the model registry (§5.2), `ModeManager` (§5.3), the retrieval models (§5.4) and the Qt adapter (§5.5).
+Implemented: device detection (§5.1) and the model registry without `install_pack` (§5.2). Still design: `install_pack` (§5.2), `ModeManager` (§5.3), the retrieval models (§5.4) and the Qt adapter (§5.5).
 
 `ard.core.models` is pure Python and does not import Qt. The GUI uses it through a thin Qt adapter in `ard.ui` (§5.5). The CLI and the tests use it directly.
 
@@ -877,7 +877,9 @@ def wait_for_vram(target_free_mb: int, timeout_s: float = 5.0, poll_s: float = 0
 - **`wait_for_vram`** polls `free_mb()` every `poll_s` until it is at least `target_free_mb` (returns `True`) or `timeout_s` passes (returns `False`). It checks once more at the deadline, and it never sleeps past it; the bound does not include the time the probe calls themselves take (`nvmlInit` can be slow), so the caller runs it off the GUI thread. A zero or negative `timeout_s` checks once. `poll_s` must be positive and finite and `timeout_s` finite, else `ValueError`. `None` (no GPU, NVML failure) counts as not freed, so "could not measure" never looks like "freed": callers skip the check when there is no GPU (§5.3).
 - Whether the models really initialize on the GPU is confirmed only when they are first loaded (§5.3). An initialization error there also leads to `cpu`.
 
-### 5.2 Model registry (`registry.py`)
+### 5.2 Model registry (`registry.py`) `[in progress]`
+
+Implemented: the manifest, `ModelRegistry` with `check` and `model`. Still design: `install_pack` (M7, first-run wizard) and the check of `pack_version` against `SUPPORTED_PACK` (§11.1; `ard/compat.py` does not exist yet).
 
 The model pack is described by `manifest.json` at the root of the models directory:
 
@@ -895,33 +897,112 @@ The model pack is described by `manifest.json` at the root of the models directo
       "source": {"repo": "Systran/faster-whisper-large-v3", "revision": "<commit sha>"},
       "path": "whisper-large-v3",
       "files": [{"path": "model.bin", "size": 3087284237, "sha256": "…"}]
+    },
+    {
+      "role": "embedding",
+      "id": "mmlw-retrieval-roberta-large",
+      "kind": "onnx",
+      "precision": "float16",
+      "vram_mb": 1200,
+      "dim": 1024,
+      "source": {"repo": "…", "revision": "<commit sha>"},
+      "path": "embedding",
+      "files": [{"path": "model.onnx", "size": 0, "sha256": "…"}]
     }
   ]
 }
 ```
 
-- **Roles:**
+- **Roles** (`ModelRole`, `ROLES`):
   - `asr`: large-v3, fp16;
   - `asr_light`: large-v3-turbo. It is used both on the GPU (fp16, ADR-0004) and on the CPU (int8);
   - `embedding`;
   - `reranker`.
 - **`vram_mb`** is the measured peak VRAM of the model at the default batch size, used for the pre-check in §5.3. M0 values on the RTX 3060: `asr` large-v3 fp16 batch 2 ~4600, `embedding` fp16 ~1200, `reranker` fp16 ~1200.
+- **`dim`** is the vector dimension; required for `embedding`, optional elsewhere. With `id` and `source.revision` it is what `commit_index` and `check_embedding` compare with the database (`IndexInfo`, §4.4); `chunking_version` comes from the app, not the pack.
 
 ```python
+ModelRole = Literal["asr", "asr_light", "embedding", "reranker"]
+ROLES: tuple[ModelRole, ...]
+MANIFEST_NAME = "manifest.json"
+MANIFEST_FORMAT = 1
+MAX_MANIFEST_BYTES = 1 << 20
+
+@dataclass(frozen=True)
+class ModelFile:
+    path: str            # relative to the model directory, "/" separators
+    size: int
+    sha256: str          # 64 lowercase hex digits
+
+@dataclass(frozen=True)
+class ModelEntry:
+    role: ModelRole
+    id: str
+    kind: ModelKind      # Literal["ct2", "onnx"]
+    precision: str
+    vram_mb: int
+    source_repo: str
+    source_revision: str
+    dim: int | None
+    path: Path           # absolute: models_dir / manifest "path"
+    files: tuple[ModelFile, ...]
+
+ProblemKind = Literal["manifest_missing", "manifest_invalid", "role_missing",
+                      "file_missing", "size_mismatch", "hash_mismatch"]
+
+@dataclass(frozen=True)
+class PackProblem:
+    kind: ProblemKind
+    role: ModelRole | None   # None for the manifest problems
+    detail: str              # English, for the log and Diagnostics; file paths relative
+
+@dataclass(frozen=True)
+class RegistryReport:
+    pack_version: str | None   # None when the manifest is missing or invalid
+    full: bool
+    cancelled: bool
+    problems: tuple[PackProblem, ...]
+    @property
+    def ok(self) -> bool: ...                     # no problems
+    @property
+    def manifest_ok(self) -> bool: ...            # no manifest_missing / manifest_invalid
+    def usable(self, role: ModelRole) -> bool: ...  # manifest ok and no problem of that role
+
+def parse_manifest(data: bytes, models_dir: Path) -> tuple[str, dict[ModelRole, ModelEntry]]: ...  # PackInvalid
+
 class ModelRegistry:
     def __init__(self, models_dir: Path) -> None: ...
-    def check(self, *, full: bool = False) -> RegistryReport: ...   # full=False: presence + sizes; full=True: SHA-256
-    def model(self, role: ModelRole) -> ModelEntry: ...              # raises ModelMissing
+    def check(self, *, full: bool = False, progress: Callable[[float], None] | None = None,
+              cancel: threading.Event | None = None) -> RegistryReport: ...
     @property
-    def pack_version(self) -> str: ...
+    def last_report(self) -> RegistryReport | None: ...
+    def model(self, role: ModelRole) -> ModelEntry: ...   # PackInvalid / ModelMissing(role=...)
+    @property
+    def pack_version(self) -> str: ...                    # PackInvalid
 
 def install_pack(zip_path: Path, models_dir: Path, progress: Callable[[float], None],
-                 cancel: threading.Event) -> RegistryReport: ...
+                 cancel: threading.Event) -> RegistryReport: ...   # [design], M7
 ```
 
-- **`check(full=False)`** runs at every start: it checks presence and sizes, which is fast. **`check(full=True)`** runs after unpacking and from „Pomoc → Diagnostyka”.
-- **`install_pack`** unpacks into a temporary sibling directory, runs the full check, then swaps the directories (`platform.atomic_replace` on the directory, with the old one removed afterwards). A failed or cancelled install leaves the previous pack intact.
-- A pack whose `embedding` model (id, revision, dimension) differs from the database's `meta` is installed, but the app reports that the database needs re-embedding (HLD §6.6, §8).
+- **Per-role results** (the user's choice): a broken model makes only its own role unusable. `check` never raises for the pack's content; whether the app can start with a role missing (e.g. indexing without `asr_light`) is decided by `ModeManager` (§5.3, M6).
+- **`parse_manifest`** treats the manifest as untrusted input and raises `PackInvalid` (detail in English) when:
+  - it is larger than `MAX_MANIFEST_BYTES`, not UTF-8 JSON (too deep nesting included), or not an object;
+  - `format` is not exactly the integer `MANIFEST_FORMAT` (`1.0` and `true` rejected; a newer pack needs a newer app); `pack_version` is not a non-empty string;
+  - `models` is not a list, or an entry is not an object, has an unknown or repeated `role`, a `kind` other than `ct2`/`onnx`, an empty `id`, `precision`, `source.repo` or `source.revision`, a `vram_mb` or `dim` that is not a positive integer (`bool` rejected), or an `embedding` entry without `dim` (a `null` `dim` counts as absent);
+  - a model `path` or a file `path` is not a safe relative path: empty, absolute, a drive or UNC prefix, a `\`, an empty, `.` or `..` part, or a `:` (so it cannot leave the models directory or name an NTFS stream); a part that breaks the Windows name rules of §3.3 (`<>"|?*`, control characters, a reserved device name, a trailing dot or space; the rules are imported from `ard.core.paths`); a lone surrogate; two model paths that are equal or one inside the other, or a model listing a file twice, compared caselessly (the same key as the case collisions of §3.3), so a pack behaves the same on Linux and Windows;
+  - `files` is empty, a `size` is not a non-negative integer, or a `sha256` is not 64 lowercase hex digits.
+
+  Unknown keys are ignored. A role absent from `models` is not an error of the manifest; `check` reports it as `role_missing`.
+- **`check(full=False)`** runs at every start and is fast: it reads and parses the manifest, then for each file of each model checks that it is a regular file inside the models directory (its real path, so a symlink cannot point outside) and that its size matches. **`check(full=True)`** also computes SHA-256, in 1 MiB blocks; it runs after unpacking and from „Pomoc → Diagnostyka”, off the GUI thread. Problems:
+  - a missing manifest (also a missing models directory) gives `manifest_missing`, an unreadable one (also anything but a regular file in its place, so a FIFO cannot block the check) or an invalid one `manifest_invalid` (the `PackInvalid` detail); the report then holds only that one problem and no model is checked;
+  - each role of `ROLES` that the manifest lacks gives `role_missing`;
+  - per file, the first failing check gives `file_missing` (also: not a regular file, outside the models directory, unreadable, a path the OS rejects), `size_mismatch` or `hash_mismatch`. The containment test compares `normcase`d real paths; a file on another drive counts as outside.
+- **`progress`** gets the fraction of bytes checked (by manifest sizes; `1.0` when the pack has no bytes) in `[0, 1]`, non-decreasing, ending with `1.0` when the models were checked to the end; a manifest problem returns without calling `progress`. **`cancel`** is checked before each file and each block: a cancelled check returns at once with `cancelled=True` and the problems found so far, and does **not** replace `last_report`.
+- **State:** `check` stores a complete report and the parsed entries as one tuple (one attribute assignment), so `model` called from the GUI thread while a background check runs sees either the old or the new result. Checks are serialized by a lock: a second `check` waits for the running one, and `model` without a report waits for a running check and uses its result instead of starting a quick check that could overwrite a full check's `hash_mismatch`.
+- **`model(role)`** runs `check()` (quick) first when there is no `last_report`. A manifest problem raises `PackInvalid` with its detail; a role that is not `usable` raises `ModelMissing(role=role)` with the role's problems as detail; otherwise it returns the entry. **`pack_version`** works the same way and raises `PackInvalid`.
+- Nothing here touches the network (offline invariant); files are opened read-only; model files only inside the models directory (the manifest itself is read with the size cap and no containment check).
+- **`install_pack`** `[design]` (M7) unpacks into a temporary sibling directory, runs the full check, then swaps the directories (`platform.atomic_replace` on the directory, with the old one removed afterwards). A failed or cancelled install leaves the previous pack intact.
+- A pack whose `embedding` model (id, revision, dimension) differs from the database's `meta` is installed, but the app reports that the database needs re-embedding (HLD §6.6, §8; `check_embedding`, §4.4).
 
 ### 5.3 `ModeManager` (`mode_manager.py`)
 
@@ -1207,7 +1288,7 @@ The „Pełna weryfikacja modeli” (*Full model verification*) button runs `reg
 
 ## 10. Tests `[in progress]`
 
-Exists: the directory layout, the pytest configuration (§10.1), the `ard_home` fixture, the platform-marker hook, unit tests from M1 (`tests/unit/test_errors.py`, `test_appdirs.py`, `test_paths_rel.py` and `test_paths_names.py` (both with Hypothesis property tests), `test_paths_root.py`, `test_paths_structure.py`, `test_platform.py`, `test_config_validate.py` (with a Hypothesis property test that `validate` never raises), `test_config_load.py` (with a Hypothesis property test that `load_config` never raises on arbitrary file content), `test_config_save.py` (with a Hypothesis property test that `save_config` then `load_config` round-trips valid configs), `test_config_store.py`, `test_db_open.py`, `test_db_schema.py`, `test_db_migrations.py` (migrations injected with monkeypatch, since `MIGRATIONS` is empty), `test_db_transaction.py`, `test_db_backups.py`, `test_db_lock.py` (real OS locks via `platform.current()`; symlink cases skip where symlinks are unavailable), `test_db_repo_reads.py`, `test_db_repo_writes.py` and `test_db_repo_index.py` (a real database; KNN through `chunks_vec`; stage B rows inserted by raw SQL through `tests/dbdata.py`; every transition, nothing written on `InvalidTransition`, `ValueError` or a failure injected by a trigger), `test_models_device.py` (`FakeGpuProbe`, `FakeClock` and `FakePlatform.cuda_report`; the `NvmlProbe` tests replace the pynvml functions, so no real NVML call is made)), the first integration test `tests/integration/test_db_lock_processes.py` (a spawned child holds `lock_db`; the parent gets `DbLocked` with the database path, and can lock again after the child closes the lock or is killed, retrying for up to 5 s because Windows releases a killed holder late), the `fake_platform` fixture, `FakePlatform`, `FakeGpuProbe` and `FakeClock` (§10.2, §10.3), the `tests/dbdata.py` helpers (§10.2) and the CI workflow (§10.6). Missing: the other fixtures (§10.2, including `db`, `schema_fixture` and `fake_clock`), the other fakes (§10.3), the media manifest (§10.5) and the release workflows (§10.7).
+Exists: the directory layout, the pytest configuration (§10.1), the `ard_home` fixture, the platform-marker hook, unit tests from M1 (`tests/unit/test_errors.py`, `test_appdirs.py`, `test_paths_rel.py` and `test_paths_names.py` (both with Hypothesis property tests), `test_paths_root.py`, `test_paths_structure.py`, `test_platform.py`, `test_config_validate.py` (with a Hypothesis property test that `validate` never raises), `test_config_load.py` (with a Hypothesis property test that `load_config` never raises on arbitrary file content), `test_config_save.py` (with a Hypothesis property test that `save_config` then `load_config` round-trips valid configs), `test_config_store.py`, `test_db_open.py`, `test_db_schema.py`, `test_db_migrations.py` (migrations injected with monkeypatch, since `MIGRATIONS` is empty), `test_db_transaction.py`, `test_db_backups.py`, `test_db_lock.py` (real OS locks via `platform.current()`; symlink cases skip where symlinks are unavailable), `test_db_repo_reads.py`, `test_db_repo_writes.py` and `test_db_repo_index.py` (a real database; KNN through `chunks_vec`; stage B rows inserted by raw SQL through `tests/dbdata.py`; every transition, nothing written on `InvalidTransition`, `ValueError` or a failure injected by a trigger), `test_models_device.py` (`FakeGpuProbe`, `FakeClock` and `FakePlatform.cuda_report`; the `NvmlProbe` tests replace the pynvml functions, so no real NVML call is made), `test_models_registry.py` (synthetic packs in `tmp_path` with small files and their SHA-256; symlink cases skip where symlinks are unavailable)), the first integration test `tests/integration/test_db_lock_processes.py` (a spawned child holds `lock_db`; the parent gets `DbLocked` with the database path, and can lock again after the child closes the lock or is killed, retrying for up to 5 s because Windows releases a killed holder late), the `fake_platform` fixture, `FakePlatform`, `FakeGpuProbe` and `FakeClock` (§10.2, §10.3), the `tests/dbdata.py` helpers (§10.2) and the CI workflow (§10.6). Missing: the other fixtures (§10.2, including `db`, `schema_fixture` and `fake_clock`), the other fakes (§10.3), the media manifest (§10.5) and the release workflows (§10.7).
 
 Tests cover the meaningful parts of the project (ADR-0012): pure logic, the DB layer, the cross-cutting invariants, GUI state mapping, security-relevant input handling and bug fixes. Those parts follow **TDD**: test first, then implementation. Scaffolding, thin library wrappers, widget layout, spikes, packaging and `tools/` have no tests. The process is described by the skill `.claude/skills/tdd/SKILL.md`.
 
@@ -1542,3 +1623,4 @@ queries:
 | 2026-12-07 | M1 S11: §4.4 in progress (module functions instead of repository classes; `ard.core.db.types`; one transaction per write; strict status transitions with `InvalidTransition`, stage writes also checked against the job's `fingerprint`; `rel` arguments checked with `normalize_rel`; `reset_to_pending`, `reset_to_transcribed`, `move_recording` with session and vector `session_id` update, `delete_recording`, empty sessions pruned; explicit FTS deletes; `commit_transcription` with `MediaInfo` and validation; `mark_error` with `ERROR_MSG_MAX`); §4, §4.7, §9.1 `InvalidTransition` (and its handling in the worker); §1 implemented modules; §10 unit tests, §10.2 `dbdata` |
 | 2026-12-07 | M1 S12: §4.4 implemented (`commit_index` with the fingerprint guard, validation of vectors and chunks, FTS rows and vectors with the session id; `IndexInfo`, `ChunkIn`, `VEC_DIM`; index `meta` keys written by `commit_index` when the database has no chunks, `EmbeddingMismatch` otherwise and for chunks without index keys; `read_index_info`, `check_embedding`); §4, §4.3 implemented (meta keys; damaged or partial index keys count as unknown), §4.7; §10 unit tests, §10.2 `dbdata` |
 | 2026-12-07 | M1 S13: §5 in progress; §5.1 implemented (`detect_device` with ordered rules and a `fallback` code, CUDA libraries loaded only when the GPU and driver qualify, `min_driver` for the CPU-mode message; `GpuProbe` / `NvmlProbe` that never raise; `Clock` / `SystemClock`; `wait_for_vram` that never sleeps past the deadline, counts `None` as not freed and rejects a bad `poll_s` / `timeout_s`; probe exceptions treated as no GPU; `parse_driver_version`); §1, §10, §10.3 (`FakeGpuProbe` replacing `FakeVram`, `FakeClock`, `FakePlatform.cuda_report`) |
+| 2026-12-07 | M1 S14: §5.2 in progress (manifest `format` 1 with `dim` for the embedding model; `parse_manifest` validating the untrusted manifest, safe relative paths included; `ModelRegistry.check` with per-role `PackProblem`s, the user's choice, quick and full checks, `progress` and `cancel`, a cancelled check not stored; `model` raising `PackInvalid` or `ModelMissing(role=)`; `install_pack` and the supported-pack range check (§11.1) still design); §1 and §10 list the registry and its tests. |
