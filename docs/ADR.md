@@ -12,7 +12,7 @@ Rules:
 
 | ADR | Title | Status | Date |
 |---|---|---|---|
-| [ADR-0001](#adr-0001-every-folder-in-the-source-folder-is-a-session-no-global-materials) | Every folder in the source folder is a session; no global materials | Accepted | 2026-11-28 |
+| [ADR-0001](#adr-0001-every-folder-in-the-source-folder-is-a-session-no-global-materials) | Every folder in the source folder is a session; no global materials | Superseded by ADR-0022 | 2026-11-28 |
 | [ADR-0002](#adr-0002-windows-incompatible-names-block-indexing-of-the-selected-recordings) | Windows-incompatible names block indexing of the selected recordings | Accepted | 2026-11-28 |
 | [ADR-0003](#adr-0003-single-application-instance-per-user) | Single application instance per user | Accepted | 2026-11-28 |
 | [ADR-0004](#adr-0004-gpu-memory-shortage-and-gpu-errors-ask-the-user) | GPU memory shortage and GPU errors: ask the user | Accepted | 2026-11-28 |
@@ -30,12 +30,16 @@ Rules:
 | [ADR-0016](#adr-0016-cuda-12-runtime-for-the-widest-driver-range-without-a-per-machine-pin) | CUDA 12 runtime for the widest driver range, without a per-machine pin | Accepted | 2026-12-02 |
 | [ADR-0017](#adr-0017-checks-on-the-clients-real-recordings-deferred-from-m0) | Checks on the client's real recordings deferred from M0 | Accepted | 2026-12-02 |
 | [ADR-0018](#adr-0018-windows-gpu-tests-run-from-m0) | Windows GPU tests run from M0 | Accepted | 2026-12-02 |
+| [ADR-0019](#adr-0019-synthetic-polish-lecture-set-for-ci-client-data-tested-only-locally) | Synthetic Polish lecture set for CI; client data tested only locally | Accepted | 2026-12-03 |
+| [ADR-0020](#adr-0020-release-pipeline-built-between-m1-and-m2) | Release pipeline built between M1 and M2 | Accepted | 2026-12-03 |
+| [ADR-0021](#adr-0021-installers-are-not-code-signed) | Installers are not code-signed | Accepted | 2026-12-03 |
+| [ADR-0022](#adr-0022-enforced-source-folder-structure-recordings-by-extension-one-session-script) | Enforced source folder structure; recordings by extension, one session script | Accepted | 2026-12-03 |
 
 ---
 
 ## ADR-0001: Every folder in the source folder is a session; no global materials
 
-Status: Accepted · Date: 2026-11-28 · Supersedes: —
+Status: Superseded by ADR-0022 · Date: 2026-11-28 · Supersedes: —
 Affects: HLD §4, §11; requirements R5, R8
 
 ### Context
@@ -439,3 +443,94 @@ The Windows CUDA path is tested from M0 onwards, on a Windows VM on the dev mach
 - The feasibility is not proven: on 2026-12-02 the RTX 3060 was the only GPU visible to the host and drove its display. Its IOMMU group holds only the GPU and its audio function.
 - Passthrough needs the integrated GPU enabled in the firmware; the host cannot use the NVIDIA GPU while the VM holds it.
 - M0 is reopened. If passthrough proves impossible, a new decision is needed.
+
+## ADR-0019: Synthetic Polish lecture set for CI; client data tested only locally
+
+Status: Accepted · Date: 2026-12-03 · Supersedes: —
+Affects: HLD §8.3, §9, §10, §13 (M2); R15
+
+### Context
+CI tests only generated tones and silence. Real Polish speech with matching transcripts and PDF materials would let CI exercise decoding, chunking, the PDF glossary and retrieval with fake models. Freely licensed Polish lectures with human transcripts and PDFs are rare, the repository is public, and client recordings must never leave the dev machine (ADR-0011).
+
+### Decision
+A synthetic test set is built from scratch: short lectures in several specialist fields (e.g. medicine, electrical engineering, biology), with specialist terms and proper names, written by Claude; speech from a Polish text-to-speech model with added room noise; matching PDF materials; and queries with labelled time ranges. A generator in `tools/dataset/` builds it on the dev machine. The data is not committed to git: it is published as a versioned GitHub Release asset with SHA-256 checksums, and CI downloads it, verifies it and caches it. CI uses it for tests that need no GPU. Tests on client recordings run only on the dev machine.
+
+### Alternatives considered
+- Openly licensed recordings: few Polish lectures with human transcripts and PDFs exist, and every asset would need a licence check.
+- Committing the data: makes the public repository large.
+- Generating the set in CI: needs the text-to-speech model in CI and depends on its version.
+
+### Consequences
+- Synthetic speech is cleaner and more regular than real lectures: WER and retrieval metrics on it are not representative and do not replace the evaluation on client data (§10).
+- The text-to-speech model must allow redistribution of its output; it is chosen in M2.
+- The dataset needs a release tag outside the `v*` scheme of python-semantic-release, e.g. `testdata-v<N>`; how it is created is described in `docs/WORKFLOW.md` when the generator exists.
+- CI gains a download step: the only network access of the tests, with a pinned checksum.
+
+## ADR-0020: Release pipeline built between M1 and M2
+
+Status: Accepted · Date: 2026-12-03 · Supersedes: —
+Affects: HLD §9, §13 (new M1a, M7, M8)
+
+### Context
+ADR-0009 builds the installers in the release workflow, but HLD §13 scheduled the AppImage for M7 and the Windows installer for M8. Packaging problems (bundle size with the CUDA libraries, PyInstaller hooks, Inno Setup) would then show up only at the end.
+
+### Decision
+A milestone M1a between M1 and M2 builds the release pipeline on the application as it is: the `release` workflow of ADR-0009, `build/ard.spec`, the AppImage on Ubuntu and the Inno Setup installer on Windows, and test installers as CI artifacts for pull requests into `main`. From then on every release carries both installers. The offline model pack, the first-run wizard, desktop integration and the clean-system tests stay in M7 and M8.
+
+### Alternatives considered
+- Keep packaging in M7/M8: packaging risks are found late.
+- A slice inside M1: mixes the core library with build work in one milestone PR.
+
+### Consequences
+- M7 and M8 build on a working pipeline instead of creating it.
+- The repository secret `RELEASE_TOKEN` must exist before the first release (created by the user).
+- Code signing of the Windows installer is not decided; until it is, SmartScreen warns on install.
+
+## ADR-0021: Installers are not code-signed
+
+Status: Accepted · Date: 2026-12-03 · Supersedes: —
+Affects: HLD §3 (Windows installer), §9, §13 (M1a, M8)
+
+### Context
+ADR-0020 left code signing of the Windows installer open. Every signing option costs money (a certificate or a signing service), and a signature alone does not remove the SmartScreen warning: the publisher still has to build reputation, which a single-client application may never reach. The application itself does not need a signature to run.
+
+### Decision
+The installers and binaries are not code-signed. The Windows installer shows the SmartScreen warning, and the client starts it with „Więcej informacji” → „Uruchom mimo to”; the delivery notes (`AKTUALIZACJA.txt`) describe this step.
+
+### Alternatives considered
+- A paid signing service or an OV/EV certificate: recurring cost, and the warning stays until reputation builds up.
+- Submitting each installer to Microsoft as a false positive: per version and without a guarantee.
+
+### Consequences
+- No signing step and no signing secrets in CI.
+- The SmartScreen warning appears on every new version.
+- Revisited only if signing becomes free or the client requires it.
+
+## ADR-0022: Enforced source folder structure; recordings by extension, one session script
+
+Status: Accepted · Date: 2026-12-03 · Supersedes: ADR-0001
+Affects: HLD §4, §4.2, §6.5, §7.4, §11, §12; requirements R5, R5a, R8
+
+### Context
+ADR-0001 made every first-level folder a session and took materials from any PDF in the session folder. Implementing the root folder (M1 S5) showed that a whole drive chosen as the source folder turns system folders (`lost+found`, `found.000`, a recycle bin) into sessions, and that stray PDFs feed unrelated terms to Whisper. The source folder has a known shape: one folder per session, named after the session, holding the video files and one file describing the session.
+
+### Decision
+The source folder has a rough structure that the app enforces.
+- **Rejected with an error** (the folder is not accepted, or an existing one blocks the scan and indexing until fixed): the root of a drive or mount point, the user's home folder or an operating-system folder; no session folder with at least one recording; recordings lying directly in the source folder.
+- **Session** = a first-level folder (named after the session) that contains at least one recording. Hidden and system folders (names starting with `.` or `$`, `System Volume Information`, `lost+found`, `found.NNN`) are never sessions and are skipped at every level.
+- **Recordings** = files with a supported video or audio extension (configurable list, §4) anywhere inside the session folder, subfolders included. The file name does not matter.
+- **Materials** = one session script: a PDF, DOCX or TXT file whose name contains `skrypt` (case-insensitive), anywhere in the session folder; if there are several, the first by relative path is used and the others are reported as a warning. The optional `glossary.txt` at the top of the session folder stays. Other PDFs are not used.
+- Every other file is ignored silently.
+
+### Alternatives considered
+- Keep ADR-0001 and only add `lost+found`/`found.NNN` to the skipped folders: rejected, it still accepts a whole drive and every stray PDF.
+- Strict mode that fails on any unknown file or subfolder in a session: rejected, the user would have to clean up folders before every scan.
+- Recognize recordings by keywords in the file name: rejected, the extension is enough and naming varies.
+- Recordings only directly in the session folder: rejected, existing sessions may use subfolders.
+- Script only, without `glossary.txt`: rejected, the manual glossary is the user's way to fix terms.
+
+### Consequences
+- A drive root can no longer be the source folder; the user must point at the folder that holds the session folders.
+- Terms come from one script per session plus `glossary.txt`; a session without a script relies on `glossary.txt` or gets no hotwords.
+- DOCX text extraction needs a library; it is chosen with M4 (glossary), with the same untrusted-input rules as PDFs (R16).
+- Follow-ups: LLD §3.2 (`RootFolder` validation, skipped folders, session = folder with a recording), §3.3 (`outside_session` becomes a folder error), §6 (scan), §11 (script selection); a new M1 slice for the folder rules; the synthetic set (ADR-0019) names its PDFs as session scripts.

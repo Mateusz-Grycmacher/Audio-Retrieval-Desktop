@@ -3,8 +3,8 @@
 
 | | |
 |---|---|
-| Version | 0.15 (draft) |
-| Date | 2026-12-03 |
+| Version | 0.21 (draft) |
+| Date | 2026-12-04 |
 | Platform | One application, **Audio Retrieval Desktop (ARD)**, **installed on Linux x64 and Windows 10/11 x64** (equal target platforms). Development happens on Linux first, then the Windows version is verified and polished (§13). Machines: Linux (dev: indexing + tests) and Windows (client: mainly search). Both machines: Lenovo Legion, RTX 3060 Laptop 6 GB, different NVIDIA driver versions; CPU fallback |
 
 > Language: all documentation is in English. Only the GUI is in Polish (R10). Polish GUI labels are quoted as they appear in the app, with an English gloss where useful.
@@ -22,13 +22,13 @@ A desktop application for searching information spoken in Polish-language video 
 | R3 | Everything local, **zero network connections** at runtime; models are delivered as an **offline pack** (§8) |
 | R4 | Easy installation: **one application, one installer per OS**: `ARD-Setup-<version>.exe` (Windows) and `ARD-<version>-x86_64.AppImage` (Linux), containing both ingestion and retrieval; no Docker, no Python/CUDA installation by the user |
 | R4a | **Delivery order: Linux first.** All functionality is built and tested on Linux, then the Windows version is verified and polished. Code is portable from the start (§8.4), so the port does not require a rewrite |
-| R5 | Recordings and database on the local disk only; fixed layout `root-folder/<session>/<recording>`; every folder of `root-folder` is a session (ADR-0001) |
+| R5 | Recordings and database on the local disk only; fixed layout `root-folder/<session>/…/<recording>`; every first-level folder with a recording is a session, and the structure is enforced (ADR-0022) |
 | R6 | Ingestion and retrieval may run on **different computers**; the `root-folder` path is configured separately on each machine |
 | R6a | Ingestion can run on **either computer** (also on both, on different sessions): the app runs on Linux and Windows, and the database is portable between systems |
 | R6c | Typical setup: **Linux (dev) does ingestion and tests, Windows (client) does retrieval**. The app must not depend on a specific NVIDIA driver version (§8.1) |
 | R6b | **Fast database migration** between computers in both directions: full copy (replace) or merge without losing work done on the other machine (§6.6) |
 | R7 | Ingestion is started **manually** |
-| R8 | PDF materials related to the lectures, stored in the session folder, are used to improve transcription quality (ADR-0001) |
+| R8 | The session script (one PDF/DOCX/TXT file with `skrypt` in its name, inside the session folder) and the optional `glossary.txt` are used to improve transcription quality (ADR-0022) |
 | R9 | Search GUI: query field, result list, session filter, configurable N, built-in player, full transcript view |
 | R5a | `root-folder` is chosen in the GUI with a **„Wybierz folder źródłowy”** (*Choose source folder*) button (system folder dialog) and remembered in the configuration |
 | R11 | **Exclusive modes:** ingestion and retrieval never run at the same time, and memory (VRAM/RAM) only ever holds the models of one mode. Ingestion models are loaded only after clicking **„Uruchom indeksowanie”** (*Start indexing*), after the retrieval models have been released; when ingestion ends, the reverse happens (§2.1) |
@@ -36,7 +36,7 @@ A desktop application for searching information spoken in Polish-language video 
 | R13 | **Single instance:** only one instance of the application runs per user; starting it again brings the running window to the front and passes it any `ard://` link. The open database is protected by a lock file (ADR-0003) |
 | R14 | **Updates:** stable releases are delivered manually as a delivery folder (installer, Polish update note, model pack only when needed). Upgrading keeps configuration, database and models; the database is backed up before migration and can be restored from the app. A Polish „Co nowego” window shows the changes (§8.5, ADR-0008) |
 | R15 | **Client data confidentiality:** the client's recordings, transcripts, session materials and everything derived from them (databases, evaluation sets, real file and session names) stay on the machines they were given to and never enter the repository, tests, CI or external services. Tests use synthetic or open-licensed data. Project documents and commits contain no names, personal data, proper nouns or subject matter from client sources (§8.6, ADR-0011) |
-| R16 | **Secure development:** no secrets in the repository; SQL is always parameterized and full-text queries are escaped; imported databases, archives, PDFs and media are treated as untrusted input; tooling downloads only verified, pinned artifacts and talks to localhost only (§8.6, ADR-0011) |
+| R16 | **Secure development:** no secrets in the repository; SQL is always parameterized and full-text queries are escaped; imported databases, archives, PDF/DOCX documents and media are treated as untrusted input; tooling downloads only verified, pinned artifacts and talks to localhost only (§8.6, ADR-0011) |
 | R10 | GUI **in Polish only** (texts in a single resources module, so a translation remains possible later) |
 
 ### 1.2 Out of scope (v1)
@@ -56,7 +56,7 @@ One desktop application (one process, one installer) with two tabs: **„Wyszuki
 flowchart LR
     subgraph PC_A["Computer A (Linux, dev) — ARD, Indexing tab"]
         V[(root-folder/\nsession/*.avi)] --> I1[Audio extraction\nPyAV]
-        P[(PDF\nmaterials)] --> G[Term glossary\nbuilder]
+        P[(Session script\nglossary.txt)] --> G[Term glossary\nbuilder]
         I1 --> I2[ASR\nfaster-whisper large-v3]
         G --> I2
         I2 --> I3[Normalization +\nchunking]
@@ -79,7 +79,7 @@ flowchart LR
 | Component | Responsibility |
 |---|---|
 | `ard.core` | Database schema and access, configuration, **mode and model manager** (§2.1), GPU detection, text normalization/stemming, relative path handling, database export/import |
-| `ard.ingest` | Scan, audio extraction, ASR, PDF glossary, chunking, embedding, job queue in a worker |
+| `ard.ingest` | Scan, audio extraction, ASR, script glossary, chunking, embedding, job queue in a worker |
 | `ard.retrieval` | Hybrid search, RRF, reranking, moment localization |
 | `ard.ui` | Main window: shared bar (source folder, database, GPU status), „Wyszukiwanie” and „Indeksowanie” tabs, player, settings, diagnostics |
 
@@ -172,7 +172,7 @@ Indexing runs in a **separate worker process** (`multiprocessing`, `spawn` start
 | Fuzzy matching | `rapidfuzz` | Post-correction of terms (optional) |
 | Packaging (shared) | PyInstaller (onedir), one `ard.spec` file with per-OS sections | Same build process on both platforms |
 | Linux installer | AppImage (`appimagetool`) from the PyInstaller output | One file, works on most distributions without root; desktop integration on first start (§8) |
-| Windows installer | Inno Setup | Standard installer, Start menu shortcut, uninstaller |
+| Windows installer | Inno Setup, not code-signed (ADR-0021) | Standard installer, Start menu shortcut, uninstaller; SmartScreen warns on install |
 | Developer mode | `uv sync` + `uv run ard` (from source) | Day-to-day work on the dev machine |
 | CUDA | CUDA 12 runtime from the pip wheels `nvidia-cuda-runtime-cu12`, `nvidia-cublas-cu12`, `nvidia-cudnn-cu12` (cuDNN 9), `nvidia-cufft-cu12`, `nvidia-curand-cu12`, bundled in the package / venv | Independent of any CUDA Toolkit installed on the system; only a driver ≥ the minimum is required (§8.1); CUDA 12 keeps the widest driver range (ADR-0016); shared by CTranslate2 and ONNX Runtime |
 | Project management | `uv`, `pyproject.toml`, single package `ard` | |
@@ -181,19 +181,23 @@ Indexing runs in a **separate worker process** (`multiprocessing`, `spawn` start
 ## 4. On-disk data layout
 
 ```
-<root-folder>/                       # configured separately on each machine
-├── Session_2026-01-15/
-│   ├── lecture_01.mp4
-│   ├── lecture_02.mp4
-│   ├── materials.pdf                # (optional) PDFs for this session
-│   └── glossary.txt                 # (optional) manual term glossary for the session
+<root-folder>/                       # configured separately on each machine; never a drive root
+├── Session_2026-01-15/              # folder name = session name
+│   ├── lecture_01.avi               # any file with a supported extension is a recording
+│   ├── day_2/lecture_02.mp4         # subfolders are searched too
+│   ├── skrypt_sesji.pdf             # (optional) the session script: PDF/DOCX/TXT with "skrypt" in its name
+│   ├── glossary.txt                 # (optional) manual term glossary for the session
+│   └── notes.xlsx                   # any other file is ignored
 └── Session_2026-02-03/
     └── ...
 ```
 
-- **Session** = every first-level folder of `root-folder`, named after the session or its date. No folder name is reserved. Everything inside a session folder (recordings, PDFs, `glossary.txt`, subfolders) belongs to that session; the session is always the first path segment (ADR-0001).
-- Hidden and operating-system folders (names starting with `.` or `$`, `System Volume Information`) are not sessions.
-- Files lying directly in `root-folder` are not indexed; the „Indeksowanie” tab tells the user that recordings must be inside a session folder.
+The structure is enforced (ADR-0022):
+- **Session** = a first-level folder of `root-folder`, named after the session, that contains at least one recording. The session is always the first path segment.
+- **Recordings** = files with a supported extension (below) anywhere inside the session folder, subfolders included; the file name does not matter.
+- **Session script** = one PDF, DOCX or TXT file whose name contains `skrypt` (case-insensitive), anywhere in the session folder. If there are several, the first by relative path is used and the others are reported as a warning. Together with `glossary.txt` at the top of the session folder it is the only material for the term glossary (§11).
+- Hidden and system folders (names starting with `.` or `$`, `System Volume Information`, `lost+found`, `found.NNN`) are skipped at every level. Every other file is ignored silently.
+- **Errors:** a folder that is the root of a drive or mount point, the user's home folder or an operating-system folder is not accepted as `root-folder`; neither is one without any session. Recordings lying directly in `root-folder` are an error too. For a folder that was accepted earlier, such an error blocks the scan and indexing until it is fixed; search over the existing database still works.
 - The database stores **only paths relative** to `root-folder`, with `/` as separator (e.g. `Session_2026-01-15/lecture_01.mp4`). The full path is built at runtime: `config.root_folder / rel_path`.
 - **Primary recording format: AVI.** Also supported: `.mp4 .mkv .mov .wmv .webm .m4v` (configurable list) and audio files (`.mp3 .wav .m4a`). AVI handling details in §6.7.
 
@@ -215,7 +219,7 @@ Paths are determined by the `platformdirs` library:
 The database is produced on Linux and used on Windows, so `rel_path` must be identical on both systems:
 - The separator is always `/`. Conversion to an OS path happens only in `paths.py`.
 - Names are normalized to **Unicode NFC** (Polish characters can come in different forms, e.g. from macOS or through Samba).
-- Windows is case-insensitive, Linux is not. The scan **warns about collisions** between names that differ only in case, and search on Windows falls back to a case-insensitive match when a file is missing.
+- Windows is case-insensitive, Linux is not. The scan reports names of files or folders that differ only in case as **collisions** (they block indexing, see below), and on either system a missing file is looked up again with a case-insensitive match.
 - Names that are not allowed on Windows (the characters `<>:"\|?*`, reserved names `CON`, `NUL`…, a trailing dot or space) and case collisions **block indexing** when they occur among the recordings selected for processing. The „Indeksowanie” tab lists them with the reason, and the user renames the files; the app never renames them. Problems in recordings that are not selected are listed but do not block the run (ADR-0002).
 - `file_mtime` changes when files are copied between file systems, so file identity is decided by the `fingerprint` (§6.2).
 
@@ -230,78 +234,14 @@ device      = "auto"        # auto | cuda | cpu
 
 ## 5. Data model (SQLite)
 
-```sql
--- database metadata; checked on open and import
-CREATE TABLE meta (
-  key   TEXT PRIMARY KEY,
-  value TEXT
-);
--- keys: db_id (UUID of the database instance), host_name, schema_version,
---       embedding_model, embedding_model_revision, embedding_dim,
---       chunking_version, created_at, updated_at
+One SQLite file holds everything. The full DDL, the `meta` keys and the migration rules are in LLD §4.3.
 
-CREATE TABLE sessions (
-  id       INTEGER PRIMARY KEY,
-  name     TEXT NOT NULL UNIQUE          -- subfolder name
-);
-
-CREATE TABLE recordings (
-  id            INTEGER PRIMARY KEY,
-  session_id    INTEGER NOT NULL REFERENCES sessions(id),
-  rel_path      TEXT NOT NULL UNIQUE,    -- relative to root-folder
-  file_size     INTEGER NOT NULL,
-  file_mtime    REAL NOT NULL,
-  fingerprint   TEXT NOT NULL,           -- sha1(size + 3 samples of 1 MB: start/middle/end)
-  duration_s    REAL,                    -- from decoded audio, not from the header
-  container     TEXT,                    -- e.g. avi
-  video_codec   TEXT,                    -- e.g. mpeg4 (Xvid)
-  audio_codec   TEXT,                    -- e.g. mp3
-  seek_warning  INTEGER DEFAULT 0,       -- 1 = missing AVI index / duration mismatch
-  status        TEXT NOT NULL,           -- pending | transcribed | done | error
-  error_msg     TEXT,
-  asr_model     TEXT,
-  glossary_hash TEXT,                    -- which materials supported the transcription
-  processed_at  TEXT,                    -- UTC ISO-8601; resolves conflicts when merging
-  origin_host   TEXT,                    -- computer that processed the recording
-  origin_db_id  TEXT                     -- meta.db_id of the source database
-);
-
--- full transcript (context view in the GUI)
-CREATE TABLE segments (
-  id            INTEGER PRIMARY KEY,
-  recording_id  INTEGER NOT NULL REFERENCES recordings(id) ON DELETE CASCADE,
-  idx           INTEGER NOT NULL,
-  start_s       REAL NOT NULL,
-  end_s         REAL NOT NULL,
-  text          TEXT NOT NULL,
-  words_json    TEXT                     -- [[word, start, end, prob], ...]
-);
-CREATE INDEX ix_segments_rec ON segments(recording_id, idx);
-
--- search units
-CREATE TABLE chunks (
-  id            INTEGER PRIMARY KEY,
-  recording_id  INTEGER NOT NULL REFERENCES recordings(id) ON DELETE CASCADE,
-  idx           INTEGER NOT NULL,
-  start_s       REAL NOT NULL,
-  end_s         REAL NOT NULL,
-  seg_from      INTEGER NOT NULL,        -- segment range
-  seg_to        INTEGER NOT NULL,
-  text          TEXT NOT NULL,
-  text_stem     TEXT NOT NULL            -- normalized and stemmed text
-);
-CREATE INDEX ix_chunks_rec ON chunks(recording_id);
-
-CREATE VIRTUAL TABLE chunks_fts USING fts5(
-  text_stem, content='chunks', content_rowid='id',
-  tokenize = 'unicode61 remove_diacritics 0'
-);
-
-CREATE VIRTUAL TABLE chunks_vec USING vec0(
-  chunk_id INTEGER PRIMARY KEY,
-  embedding float[1024] distance_metric=cosine
-);
-```
+- `meta`: key/value metadata, checked on open and import: the database identity (`db_id`, `host_name`), `schema_version`, the embedding model with revision and dimension, `chunking_version`, timestamps and the app version that last wrote the database (`app_version`).
+- `sessions`: one row per first-level folder (session name).
+- `recordings`: one row per recording, by `rel_path` relative to the root folder, with size, mtime and a `fingerprint` (sha1 of the size and three 1 MB samples), the duration from decoded audio, codecs, `seek_warning`, the `status` (`pending | transcribed | done | error`) and the provenance used when merging (`processed_at`, `origin_host`, `origin_db_id`).
+- `segments`: the full transcript per recording, with word timestamps (context view in the GUI).
+- `chunks`: the search units, with the segment range, the text and the normalized, stemmed text.
+- `chunks_fts` (FTS5 over the stemmed text) and `chunks_vec` (`sqlite-vec`, 1024-dim cosine vectors with the session as a filter column).
 
 **Consistency:** indexing has two stages (§2.1, §6.1), and each is written transactionally per recording. Stage A writes the segments and the status `transcribed`. Stage B writes chunks, FTS and vectors plus the status `done` in a single transaction. An interruption leaves no partial data: the interrupted recording returns to its previous state (`pending` or `transcribed`), and the next run resumes from the right stage, so the costly transcription is never repeated. Search sees only `done` recordings.
 
@@ -320,7 +260,7 @@ CREATE VIRTUAL TABLE chunks_vec USING vec0(
 mode switch: release the retrieval models (§2.1)
 
 STAGE A: transcription (only Whisper loaded), for every `pending` recording:
-  1. Prepare the session's term glossary (cached by PDF hash)               §11
+  1. Prepare the session's term glossary (cached by script hash)            §11
   2. Audio extraction → WAV 16 kHz mono PCM (PyAV), AVI checks             ~30-60 s  §6.7
      (the next recording is extracted in the background while ASR runs on the current one)
   3. ASR faster-whisper (BatchedInferencePipeline, VAD, word_timestamps)    ~5-10 min / 1.5 h
@@ -362,7 +302,7 @@ segments, info = pipeline.transcribe(
     word_timestamps=True,
     beam_size=5,
     condition_on_previous_text=False,   # reduces loops/hallucinations in long recordings
-    hotwords=session_hotwords,          # terms from PDFs/glossary (§11)
+    hotwords=session_hotwords,          # terms from the script/glossary (§11)
     initial_prompt=session_prompt,
 )
 ```
@@ -401,8 +341,8 @@ The parameters are versioned (`meta.chunking_version`). A change requires re-chu
   - **„Przetwórz ponownie”** (*Reprocess*).
 - Before starting, a confirmation dialog shows the number of recordings, the estimated time, and a note that search will be unavailable until indexing ends.
 - Progress bar: stage (switching / A: transcription / B: embedding), current recording, whole queue, estimated time left; log panel; VRAM indicator.
-- Preview of the term glossary generated from PDFs, editable and savable to `glossary.txt`.
-- List of structure problems: Windows-incompatible names and case collisions (they block indexing of the selected recordings, §4.2), and files lying outside any session folder.
+- Preview of the term glossary generated from the session script, editable and savable to `glossary.txt`.
+- List of structure problems: Windows-incompatible names and case collisions (they block indexing of the selected recordings, §4.2), source folder errors (§4, ADR-0022) and extra session scripts.
 - **„Eksportuj bazę…”** (*Export database…*) / **„Importuj bazę…”** (*Import database…*) (§6.6); also in the „Plik” (*File*) menu. Import is unavailable during indexing.
 - Settings: device (auto/cuda/cpu), ASR model, batch size.
 
@@ -528,7 +468,7 @@ The mockup shows the GUI as the user sees it (in Polish):
 ```
 
 - **Source folder:**
-  - The „Wybierz folder źródłowy” button opens the system folder dialog, and the path is remembered.
+  - The „Wybierz folder źródłowy” button opens the system folder dialog, and the path is remembered. A folder that breaks the structure rules (a drive root, the home folder, a system folder, no session, recordings outside a session; §4, ADR-0022) is refused with a message naming the reason.
   - On first start (or when the folder no longer exists), the app asks for it and for the database file / import.
   - After a choice, it checks whether the database's files exist under the new path and shows e.g. „Znaleziono 212 z 215 nagrań” (*Found 212 of 215 recordings*).
 - **Session filter:** multi-select list with a search box, remembered between runs.
@@ -606,7 +546,7 @@ Document embeddings are computed on Linux and query embeddings on Windows, so bo
 - Text files always with `encoding="utf-8"`; file names normalized to NFC.
 - File locking: Windows does not allow deleting or replacing an open file. The „Zastąp” import closes all database connections before `os.replace`, and temporary WAV files are closed before deletion.
 - Concurrency via `QThread` / `concurrent.futures` with `spawn`-safe code (Windows has no `fork`). The entry point is guarded with `if __name__ == "__main__"` + `multiprocessing.freeze_support()` for PyInstaller.
-- Tests (`pytest`) run in CI on `ubuntu` **and** `windows` from the start (CPU, small test models), so incompatibilities show up continuously, not only at the port stage.
+- Tests (`pytest`) run in CI on `ubuntu` **and** `windows` from the start (CPU, fake models, generated media and the synthetic lecture set of ADR-0019), so incompatibilities show up continuously, not only at the port stage.
 
 ### 8.5 Updates and versions (ADR-0008)
 
@@ -656,7 +596,7 @@ Audio-Retrieval-Desktop/
 │   │   ├── scan.py
 │   │   ├── audio.py               # PyAV, AVI checks
 │   │   ├── asr.py                 # faster-whisper
-│   │   ├── glossary.py            # PDF → terms (§11)
+│   │   ├── glossary.py            # session script → terms (§11)
 │   │   ├── chunking.py
 │   │   ├── pipeline.py            # stages A/B, transactions, interruption points
 │   │   └── worker.py              # worker process (spawn), progress IPC, interruption handling
@@ -670,6 +610,7 @@ Audio-Retrieval-Desktop/
 ├── spikes/                        # technical spikes (dev machine only)
 ├── tools/
 │   ├── build_model_pack.py        # model download, export, quantization, packing
+│   ├── dataset/                   # generator of the synthetic lecture set (ADR-0019); the data is a release asset, not in git
 │   └── eval/                      # evaluation runner, test-set tools, baseline.json, docker-compose.yml (§10); the test set itself is git-ignored (ADR-0011)
 ├── build/
 │   ├── ard.spec                   # PyInstaller (shared, per-OS sections)
@@ -683,9 +624,10 @@ Audio-Retrieval-Desktop/
 Decisions about models and parameters (embedding, reranker, chunk size, overlap, hybrid weighting) are validated on **our own test set**:
 
 - **Data set:** 3–5 transcribed lectures and ~50–100 queries of different types (single terms, proper names, phrases, descriptive questions), each with the correct time ranges labelled. The set is built from client recordings, so it is client data: it is kept on the dev machine outside git and backed up separately (R15, ADR-0011).
+- **Synthetic set (ADR-0019):** short lectures in specialist fields written from scratch, read by a Polish text-to-speech model with room noise, with matching session scripts (PDF) and labelled queries. It is published as a release asset (not in git) and used by CI and for quick checks; its metrics are not representative of real lectures, so decisions rely on the client set above, which is evaluated only on the dev machine.
 - **Retrieval metrics:** Recall@10, MRR@10, nDCG@10. A result counts as a hit when its range overlaps the labelled fragment.
-- **ASR metrics:** WER on 2–3 manually corrected 10-minute fragments, plus a separate *Term Error Rate* for glossary terms (measures the effect of the PDFs, §11).
-- **Baseline comparisons:** BM25 vs dense vs hybrid vs hybrid + reranker; mmlw vs bge-m3; with and without PDFs.
+- **ASR metrics:** WER on 2–3 manually corrected 10-minute fragments, plus a separate *Term Error Rate* for glossary terms (measures the effect of the session script, §11).
+- **Baseline comparisons:** BM25 vs dense vs hybrid vs hybrid + reranker; mmlw vs bge-m3; with and without the session script.
 - **Performance:** query latency (p50/p95) on GPU and CPU, indexing throughput (audio hours per hour), peak VRAM per stage.
 - **Cross-platform consistency:** top-10 results for the same queries on Linux and Windows (§8.2).
 - The `tools/eval` script runs on every parameter change (quality regression).
@@ -697,21 +639,21 @@ Decisions about models and parameters (embedding, reranker, chunk size, overlap,
 - **Building the test set:** queries and labelled time ranges are written by the developer. A **local** LLM (Ollama in the same compose stack) suggests candidate queries for selected fragments, which are accepted, edited or rejected in a CLI tool. Client recordings and transcripts never leave the machine.
 - All evaluation tooling is a separate `eval` dependency group. The application never imports it, and it is not part of the installer. `tools/eval` may only talk to services on localhost; the application itself makes no network connections (R3).
 
-## 11. Using PDFs to improve transcription
+## 11. Using the session script to improve transcription
 
-**Sources:** PDFs anywhere inside the session folder, plus a manual `glossary.txt` file in the session folder (one term per line, always included with the highest priority). There are no global materials shared by all sessions (ADR-0001).
+**Sources:** the session script (one PDF, DOCX or TXT file with `skrypt` in its name, anywhere inside the session folder, §4), plus a manual `glossary.txt` file at the top of the session folder (one term per line, always included with the highest priority). Other PDFs are not used, and there are no global materials shared by all sessions (ADR-0022). The DOCX text extraction library is chosen in M4.
 
 **Term extraction (once per session, cached by file hash):**
-1. Text from the PDFs via `pypdfium2` (ADR-0006), with headers/footers that repeat across pages removed.
+1. Text from the script: PDF via `pypdfium2` (ADR-0006), with headers/footers that repeat across pages removed; DOCX and TXT as plain text.
 2. Candidates: words and 2–3-grams, including proper names (capital letter mid-sentence), acronyms (`[A-ZĄĆĘŁŃÓŚŹŻ]{2,}`), terms with digits/symbols (e.g. „ISO 27001", „art. 15").
-3. Scoring: frequency in the PDFs × rarity in general Polish (`wordfreq`; the rarer, the more important). Common words are dropped.
+3. Scoring: frequency in the script × rarity in general Polish (`wordfreq`; the rarer, the more important). Common words are dropped.
 4. Every term keeps all its **surface forms** (inflected variants) found in the materials, grouped by stem (ADR-0007).
 5. Result: a list of terms sorted by score, for preview and editing in the „Indeksowanie” tab. How to write `glossary.txt` is described in `docs/GLOSSARY.md`.
 
 **Use in ASR:**
 - `hotwords`: the top terms that fit Whisper's context limit (~224 prompt tokens). faster-whisper adds them to every decoding window, so they apply to the whole recording, not just its start.
 - `initial_prompt`: a short, natural sentence in the style of the lecture with the key terms, e.g. „Wykład o ochronie danych osobowych: RODO, administrator danych, art. 15…" (*A lecture on personal data protection: GDPR, data controller, art. 15…*). It also sets the punctuation style.
-- With many terms (>~40), the best ones per session are chosen. Optionally (v2): choosing terms per recording by matching the file name to PDF chapters.
+- With many terms (>~40), the best ones per session are chosen. Optionally (v2): choosing terms per recording by matching the file name to script chapters.
 
 **Post-correction (optional, enabled by default in conservative mode):**
 - Transcript words with a low `probability` (from word timestamps) are fuzzy-matched (`rapidfuzz`, normalized distance that accounts for Polish characters) against the glossary terms.
@@ -737,11 +679,11 @@ Decisions about models and parameters (embedding, reranker, chunk size, overlap,
 | Database mismatch after copying (different model / schema) | Wrong results | `meta` validation on open and import, schema migrations |
 | One machine's work overwritten by the other's database | Loss of indexing results | Default „Scal” mode at recording level, automatic backup before every import, summary before committing |
 | Different app versions on the two computers | Incompatible schema | `schema_version` and forward migrations; importing a database with a newer schema is blocked with a request to update |
-| A different `root-folder` on the client's machine | Results that cannot be played | Relative paths; validation at startup (checking that a sample of files exists) and a message asking to set the root folder |
+| A different `root-folder` on the client's machine | Results that cannot be played | Relative paths; validation at startup (checking that a sample of files exists) and a message asking to set the root folder; structure rules refuse a drive root or a folder without sessions (ADR-0022) |
 | Codec not supported by QMediaPlayer | No playback | Qt 6.5+ FFmpeg backend; "open externally" fallback |
 | AVI specifics (VBR MP3, missing index, sparse keyframes) | Timestamp drift, inaccurate seeking | Time from sample count, audio/video duration check, `seek_warning` flag, pre-roll; tested on generated AVI files of each kind in M0, the client's real files once a sample is available (§6.7, ADR-0017) |
 | Client data or identifying information committed to the repository or exposed in CI | Breach of the client's confidentiality; cannot be fully undone once pushed | Client data kept outside git (R15, §8.6); synthetic/open test data; `.gitignore` for media, databases and eval data; pre-commit checklist of the `security` skill; history rewrite and secret rotation if it happens |
-| A crafted imported database, PDF, archive or query | Code execution, path traversal, SQL/FTS5 injection or a crash | Parameterized SQL and escaped FTS5 queries, `trusted_schema` off and validation on import, path containment checks, no unsafe deserialization, parsing in the worker process (R16, §8.6) |
+| A crafted imported database, PDF/DOCX, archive or query | Code execution, path traversal, SQL/FTS5 injection or a crash | Parameterized SQL and escaped FTS5 queries, `trusted_schema` off and validation on import, path containment checks, no unsafe deserialization, parsing in the worker process (R16, §8.6) |
 | Updating the embedding model | Reindex required | Segments stay in the database, re-embedding without re-transcription (minutes instead of hours) |
 
 ## 13. Delivery plan (milestones)
@@ -751,14 +693,15 @@ Decisions about models and parameters (embedding, reranker, chunk size, overlap,
 | **Phase 1: Linux** | | |
 | M0 | Technical spike on Linux: PyAV + faster-whisper GPU + ONNX embedding + sqlite-vec + QMediaPlayer; tests on **generated AVI files** of the typical kinds (codecs, timestamp sync, seeking; the client's real files are deferred, ADR-0017); measuring VRAM and speed to fix the default parameters (ADR-0013); choosing the CUDA runtime (ADR-0016). Plus a short smoke test of the PyInstaller package in the Windows VM (start, CPU fallback, AVI playback, and **CUDA on the RTX 3060**, ADR-0018) to rule out blockers early | Confirmation that the stack works on the RTX 3060 and that there are no blockers for Windows |
 | M1 | `ard.core`: DB schema, configuration, paths, models, `platform` layer; CI `pytest` on Linux + Windows (CPU) | Library with tests on both systems |
-| M2 | Ingestion CLI (`ard ingest`): scan → audio → ASR → chunking → embedding → DB | Indexed test set |
+| M1a | Release pipeline (ADR-0020): `release` workflow (ADR-0009), `build/ard.spec`, AppImage on Ubuntu and Inno Setup installer on Windows built in GitHub Actions, test installers for pull requests into `main` | Every release carries both installers |
+| M2 | Ingestion CLI (`ard ingest`): scan → audio → ASR → chunking → embedding → DB; synthetic lecture set for CI (ADR-0019) | Indexed test set |
 | M3 | Retrieval CLI (`ard search`) + evaluation (§10), choice of models and parameters | Quality report, frozen parameters |
-| M4 | PDF glossary and hotwords; measuring the effect (Term Error Rate); comparing Whisper `int8_float16` (batch 8) with float16 (ADR-0013) | Decision on the default settings |
+| M4 | Session script glossary (PDF/DOCX/TXT, DOCX library chosen) and hotwords; measuring the effect (Term Error Rate); comparing Whisper `int8_float16` (batch 8) with float16 (ADR-0013) | Decision on the default settings |
 | M5 | Main window (shared bar, tabs) + „Wyszukiwanie” tab (results, filter, player, transcript) | Working search in the GUI |
 | M6 | „Indeksowanie” tab (tree, queue, progress, glossary editing), mode manager (retrieval ↔ ingestion switching, VRAM release verification) + database export/import (replace/merge) | Complete application, A↔B migration test |
-| M7 | Offline model pack, first-run wizard, AppImage + desktop integration, test on a clean Linux | **Version 1.0-linux** (complete, used on the dev machine) |
+| M7 | Offline model pack, first-run wizard, desktop integration of the AppImage (pipeline from M1a), test on a clean Linux | **Version 1.0-linux** (complete, used on the dev machine) |
 | **Phase 2: Windows** | | |
-| M8 | Windows build in GitHub Actions (PyInstaller + Inno Setup, ADR-0009), Windows-specific fixes (paths, file locks, CUDA DLLs, codecs), Inno Setup installer, tests on a clean Windows (VM snapshots) | `.exe` installer passing the tests in the VM (CPU mode and CUDA, ADR-0018) |
+| M8 | Windows build completed (pipeline from M1a, ADR-0020), Windows-specific fixes (paths, file locks, CUDA DLLs, codecs), Inno Setup installer, tests on a clean Windows (VM snapshots) | `.exe` installer passing the tests in the VM (CPU mode and CUDA, ADR-0018) |
 | M9 | Tests on the client's laptop: GPU/driver, importing the database from Linux, comparing Linux vs Windows results (§8.2), performance, AVI playback; checks on the client's real recordings if not done earlier (ADR-0017) | **Version 1.0** on both systems |
 
 ## 14. Possible extensions (v2+)

@@ -32,6 +32,8 @@ dependencies = [
   "rapidfuzz>=3.10",
   # Platform
   "platformdirs>=4.3",
+  # Configuration writing (tomllib only reads)
+  "tomli-w>=1.0",
 ]
 
 [project.scripts]
@@ -105,6 +107,14 @@ markers = [
   "windows_only",
   "linux_only",
 ]
+
+[tool.coverage.run]
+relative_files = true
+source = ["ard"]
+
+[tool.coverage.paths]
+# Linux and Windows runners report different absolute paths; map them to src/ard.
+ard = ["src/ard", "*/src/ard", "*\\src\\ard", "*/site-packages/ard", "*\\site-packages\\ard"]
 
 # --- Lint and types ---------------------------------------------------------
 

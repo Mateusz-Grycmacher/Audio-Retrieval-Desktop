@@ -128,21 +128,22 @@ The app detects this automatically, switches to CPU mode and shows a notice in t
 
 ## Organizing recordings
 
-All recordings live in one **source folder**. Every folder inside it is one **session**, usually named after the session or its date. Everything inside a session folder belongs to that session:
+All recordings live in one **source folder** (not a whole drive). Every folder inside it that holds recordings is one **session**, named after the session:
 
 ```
 Recordings/                        ← source folder („Wybierz folder źródłowy”)
 ├── Session_2026-01-15/
 │   ├── lecture_01.avi
-│   ├── lecture_02.avi
-│   ├── materials.pdf              ← (optional) materials for this session
+│   ├── day_2/lecture_02.avi       ← subfolders are searched too
+│   ├── skrypt_sesji.pdf           ← (optional) session script: PDF, DOCX or TXT with "skrypt" in its name
 │   └── glossary.txt               ← (optional) terms, one per line (see docs/GLOSSARY.md)
 └── Session_2026-02-03/
     └── ...
 ```
 
 - Supported formats: **AVI** (primary), MP4, MKV, MOV, WMV, WebM and M4V, plus MP3, WAV and M4A audio files.
-- Files lying directly in the source folder, outside any session folder, are not indexed.
+- Any file with one of these extensions inside a session folder is a recording. Other files are ignored.
+- The app refuses a source folder that is a whole drive, your home folder or a system folder, one without any session, or one with recordings lying directly in it, outside a session folder.
 - File names must also be valid on Windows (no `: ? * < > | "`, no names such as `CON`, no trailing dot). Otherwise indexing of the affected recordings is blocked until they are renamed.
 - The app **never modifies** your recordings.
 - The database stores paths relative to the source folder. The same folder layout can therefore live in a different location on each machine.

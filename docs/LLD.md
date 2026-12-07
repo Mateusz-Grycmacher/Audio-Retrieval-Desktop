@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| Version | 0.1 (skeleton) |
-| Date | 2026-12-02 |
+| Version | 0.3 (M1) |
+| Date | 2026-12-07 |
 | Related | [`HLD.md`](HLD.md): requirements and architecture decisions (referenced as "HLD §x") |
 
 This document describes the **implementation**: modules, classes, interfaces, data flows, formats and contracts between components. It must reflect the **current state of the code**. Every code change that changes anything described here requires an update of this file in the same commit.
@@ -21,7 +21,7 @@ Conventions:
 
 ## 1. Package structure `[in progress]`
 
-The skeleton exists (M0): every module below is present with a docstring only, and `__main__.py` parses the commands and reports them as not implemented. The import directions are enforced by `lint-imports` (contracts in `pyproject.toml`).
+The skeleton exists (M0): every module below is present, with a docstring only unless its section is marked `[implemented]` or `[in progress]` (M1 so far: `core/errors.py`, §9.1; `core/appdirs.py`, §2.1; the data model, validation, loading and saving in `core/config.py`, §2.2–§2.4; the relative paths, root folder and name validation in `core/paths.py`, §3.1–§3.3; the platform layer in `core/platform/`, §3.4; the database connections, lock, schema, migrations, backups and repositories in `core/db/connection.py`, `lock.py`, `schema.py`, `migrations/`, `backups.py`, `types.py` and `repo.py`, §4.1–§4.4, §4.6; device detection and the model registry in `core/models/device.py` and `registry.py`, §5.1–§5.2; the error messages in `ui/strings.py`, §9.2). `__main__.py` parses the commands and reports them as not implemented. The import directions are enforced by `lint-imports` (contracts in `pyproject.toml`).
 
 ```
 src/ard/
@@ -34,7 +34,7 @@ src/ard/
 │   ├── config.py        # Config (dataclass) ↔ config.toml
 │   ├── paths.py         # RelPath, RootFolder, locate, name validation
 │   ├── platform/        # __init__.py (implementation selection), linux.py, windows.py
-│   ├── db/              # connection.py, schema.py, migrations/, repo.py, transfer.py
+│   ├── db/              # connection.py, lock.py, schema.py, migrations/, backups.py, types.py, repo.py, transfer.py
 │   ├── text/            # normalize.py, stem.py, highlight.py
 │   └── models/          # registry.py, mode_manager.py, onnx.py, device.py (no Qt)
 ├── ingest/              # scan.py, audio.py, asr.py, glossary.py, chunking.py, pipeline.py, worker.py
@@ -52,11 +52,11 @@ ui ──► retrieval ──► core
 
 `ingest` and `retrieval` do not import each other. `core` imports nothing from the other packages.
 
-## 2. Configuration (`ard.core.appdirs`, `ard.core.config`) `[design]`
+## 2. Configuration (`ard.core.appdirs`, `ard.core.config`) `[implemented]`
 
 Neither module imports Qt: both are also used by the worker process and the CLI.
 
-### 2.1 Application directories (`ard.core.appdirs`)
+### 2.1 Application directories (`ard.core.appdirs`) `[implemented]`
 
 All locations from HLD §4.1 are resolved in one place. No other module computes application paths.
 
@@ -73,10 +73,11 @@ def default_db_path() -> Path: ...  # data_dir() / "index.db"
 ```
 
 - Implemented with `platformdirs`: `appauthor=False` (no vendor subfolder on Windows), `roaming=True` only for `config_dir()`.
-- **`ARD_HOME` environment variable:** when set, every directory is placed under it (`$ARD_HOME/config`, `/data`, `/state`, `/temp`). It is used by tests (with `tmp_path`, so they never touch the real home) and allows a portable setup.
+- **`ARD_HOME` environment variable:** when set and non-empty, the base directories are placed under it: `$ARD_HOME/config`, `/data`, `/state`, `/temp`. The derived ones follow them (`state/logs`, `data/models`, `data/index.db`). A relative value is made absolute against the current directory; an empty value counts as unset. The variable is read at every call. It is used by tests (with `tmp_path`, so they never touch the real home) and allows a portable setup.
+- Without `ARD_HOME`, `temp_dir()` is `Path(tempfile.gettempdir()) / APP_NAME`, computed at call time. On Windows `data_dir()` and `state_dir()` are the same folder (`%LOCALAPPDATA%\AudioRetrieval`), so `logs/`, `models/` and `index.db` are siblings there.
 - The functions only compute paths. Directories are created lazily, by the code that writes into them (`mkdir(parents=True, exist_ok=True)`).
 
-### 2.2 Data model
+### 2.2 Data model `[implemented]`
 
 Frozen dataclasses. A changed configuration is a new object, created with `dataclasses.replace`.
 
@@ -92,8 +93,7 @@ class AsrConfig:
 
 @dataclass(frozen=True)
 class IngestConfig:
-    extensions: tuple[str, ...] = (".avi", ".mp4", ".mkv", ".mov", ".wmv", ".webm", ".m4v",
-                                   ".mp3", ".wav", ".m4a")
+    extensions: tuple[str, ...] = DEFAULT_EXTENSIONS   # ard.core.paths (§3.2)
     term_post_correction: bool = True   # HLD §11
 
 @dataclass(frozen=True)
@@ -111,16 +111,16 @@ class UiConfig:
 
 @dataclass(frozen=True)
 class Config:
-    version: int = 1                    # config file format version
+    version: int = CONFIG_VERSION       # config file format version (§2.4)
     root_folder: Path | None = None     # None until chosen ("Wybierz folder źródłowy")
     db_path: Path | None = None         # None = appdirs.default_db_path()
     models_dir: Path | None = None      # None = appdirs.models_dir()
     device: Device = "auto"
     top_n: int = 10                     # 1..50
-    asr: AsrConfig = AsrConfig()
-    ingest: IngestConfig = IngestConfig()
-    retrieval: RetrievalConfig = RetrievalConfig()
-    ui: UiConfig = UiConfig()
+    asr: AsrConfig = field(default_factory=AsrConfig)
+    ingest: IngestConfig = field(default_factory=IngestConfig)
+    retrieval: RetrievalConfig = field(default_factory=RetrievalConfig)
+    ui: UiConfig = field(default_factory=UiConfig)
 
     def resolved_db_path(self) -> Path: ...
     def resolved_models_dir(self) -> Path: ...
@@ -129,7 +129,7 @@ class Config:
 - `selected_sessions` stores session **names**, not database IDs. IDs change after an import (merge renumbers them, HLD §6.6), but names are stable.
 - Values that are not user settings (ASR language `pl`, VAD parameters, hallucination thresholds, chunking parameters) are **not** in the configuration. They are constants in their modules, because changing them affects data compatibility (`meta.chunking_version`) or quality, which is controlled by evaluation (HLD §10).
 
-### 2.3 File format
+### 2.3 File format `[implemented]`
 
 `config_dir() / "config.toml"`, UTF-8. Default values are not written, so the file only contains what the user changed.
 
@@ -137,8 +137,7 @@ class Config:
 version = 1
 root_folder = "D:/Recordings"
 db_path = "D:/Recordings-index/index.db"
-device = "auto"
-top_n = 10
+device = "cpu"
 
 [asr]
 batch_size = 1
@@ -147,10 +146,10 @@ batch_size = 1
 selected_sessions = ["Session_2026-01-15"]
 ```
 
-- Paths are written with `/` (`Path.as_posix()`) and read back with `Path(...)`, so a file edited on Windows stays readable. Relative paths in the file are resolved against `config_dir()`.
-- Reading uses `tomllib` (standard library); writing uses `tomli-w` (to be added to the dependencies in M1).
+- Paths are written with `/` (`Path.as_posix()`) and read back with `Path(...)`, so a file edited on Windows stays readable. A relative path in the file is joined (not resolved) to the directory of the file, which is `config_dir()` for the default location (`base_dir` in §2.4). The configuration is per machine, so a Windows drive path read on Linux is simply a relative name.
+- Reading uses `tomllib` (standard library); writing uses `tomli-w`.
 
-### 2.4 Loading, validation and saving
+### 2.4 Loading, validation and saving `[implemented]`
 
 ```python
 @dataclass(frozen=True)
@@ -164,6 +163,9 @@ class LoadResult:
     config: Config
     issues: tuple[ConfigIssue, ...]
 
+CONFIG_VERSION = 1
+
+def validate(raw: Mapping[str, Any], *, base_dir: Path | None = None) -> tuple[Config, list[ConfigIssue]]: ...
 def load_config(path: Path | None = None) -> LoadResult: ...
 def save_config(config: Config, path: Path | None = None) -> None: ...
 
@@ -173,7 +175,12 @@ class ConfigStore:
     def config(self) -> Config: ...
     @property
     def issues(self) -> tuple[ConfigIssue, ...]: ...           # from the initial load
+    @property
+    def read_only(self) -> bool: ...                           # True: changes are kept in memory only
     def update(self, **changes: Any) -> Config: ...            # validate, save atomically, return new config
+
+# ard.core.errors (§9.1)
+class ConfigSaveFailed(ConfigError): ...                       # code "config.save_failed"; param path
 ```
 
 **Loading never fails.** A broken configuration must not prevent the app from starting:
@@ -182,28 +189,58 @@ class ConfigStore:
 |---|---|
 | No file | Defaults, no issues (first start) |
 | TOML syntax error | File renamed to `config.toml.broken-<YYYYMMDD-HHMMSS>`, defaults, issue `parse_error` |
-| `version` greater than supported | File left untouched, defaults in memory, issue `newer_version`; `ConfigStore.update` refuses to save (so an older app never overwrites a newer file) |
+| `version` greater than supported | File left untouched, defaults in memory, issue `newer_version`; the `ConfigStore` is `read_only`: `update` keeps changes in memory only (so an older app never overwrites a newer file) |
 | Unknown key | Ignored, issue `unknown_key` |
 | Wrong type or out of range | That key uses its default, issue `invalid_value`; the other keys load normally |
 | `root_folder` points to a missing directory | Loaded as is. Checking existence is the job of the UI and `paths` (HLD §7.4), not of the configuration |
 
 - The GUI maps issues to Polish messages through `ard.ui.strings` (by `kind`) and shows them once after startup. The log always gets the English `detail`.
-- `ConfigStore.update(**changes)` takes top-level fields. Nested sections are passed as whole objects: `store.update(asr=replace(store.config.asr, batch_size=1))`. An invalid value raises `ValueError` and nothing is saved.
-- **Atomic save:** write to `config.toml.tmp` in the same directory, `flush` + `os.fsync`, then `platform.atomic_replace` (§3.4). Never leaves a half-written file, also on Windows.
-- Validation lives in one function `validate(raw: dict) -> tuple[Config, list[ConfigIssue]]`, used by both loading and `update`, so the rules cannot drift apart.
+- `ConfigStore.update(**changes)` takes top-level fields. Nested sections are passed as whole objects: `store.update(asr=replace(store.config.asr, batch_size=1))`. An unknown field, a section of the wrong type or an invalid value raises `ValueError`; nothing is saved and `config` is unchanged. Otherwise the stored and returned config is the **normalized** one (as `load_config` would read it back: extensions lowercased with a dot, sessions NFC and deduplicated, relative paths joined to the directory of the file).
+- **Read-only store.** `read_only` is `True` when the initial load gave `newer_version`, or gave `parse_error` and a file (or directory) is still at the path (it could not be read, decoded or set aside). Then `update` validates and changes `config` in memory, but never writes, so an older app or a transient read error never overwrites the user's file. A file that was set aside as `.broken-…` leaves the path free, so the store is writable.
+- **Save failure.** An `OSError` while writing gives `ConfigSaveFailed` (`config.save_failed`, param `path`); the temporary file is removed, the old file stays as it was, and `ConfigStore.config` keeps the previous value.
+- **`save_config(config, path)`** (default `appdirs.config_dir() / "config.toml"`) converts the config to TOML data and runs it through `validate` with `base_dir = path.parent`, so a value `load_config` would reject is never written: any issue, or an object that is not a `Config`, raises `ValueError` and nothing is written. It writes the normalized result: `version` always, every other key only when it differs from its default, a section table only when it has such a key; `None` is omitted for the optional keys (default `None`; TOML has no null), and is an invalid value for any other key; paths as `Path.as_posix()`; tuples as arrays. A missing parent directory is created. Unknown keys and invalid values from the file are not carried over: the first save of a writable store drops them (they were reported as issues at startup). Saving and loading round-trips: `load_config(path).config` equals the normalized config.
+- **Atomic save:** write the UTF-8 bytes to `config.toml.tmp` in the same directory, `flush` + `os.fsync`, then `platform.current().atomic_replace` (§3.4). Never leaves a half-written file, also on Windows. A stale `.tmp` (also a symlink) is removed first and the new one is created with `O_EXCL`, so a link is never followed. On any failure or interruption before the replace (any exception, not only `OSError`) the `.tmp` is removed. A `config.toml` that is a symlink is written through: the link stays and its target (resolved with `os.path.realpath`, also when dangling) is replaced, with the `.tmp` next to the target.
+- Validation lives in one function `validate(raw: Mapping[str, Any], *, base_dir: Path | None = None) -> tuple[Config, list[ConfigIssue]]`, used by loading and by saving (`save_config` and `ConfigStore.update`), so the rules cannot drift apart. It never raises, whatever `raw` contains. `base_dir` (default `appdirs.config_dir()`; `load_config` passes the directory of the file) resolves relative paths.
+
+**Validation rules** (`validate`). A value that breaks its rule keeps the default and gives one `invalid_value` issue with the dotted key; issues are ordered as the keys appear in `raw`.
+
+| Key | Accepted |
+|---|---|
+| `version` | `int` ≥ 1 (missing = 1); anything else is `invalid_value` and the result keeps version 1. Greater than `CONFIG_VERSION` (= 1): the whole result is `Config()` and the only issue is `newer_version` with key `"version"`; nothing else is checked |
+| `root_folder`, `db_path`, `models_dir`, `ui.last_export_dir` | non-empty `str` without NUL. `/` and `\` both work as separators on Windows; a relative path is joined to `base_dir` (not resolved: no `resolve()`, symlinks kept; `~` is not expanded; on Windows a rooted `\x` or drive-relative `C:x` value follows `pathlib` joining). Existence is not checked |
+| `device` | `"auto"`, `"cuda"`, `"cpu"` |
+| `top_n` | `int` 1..50 |
+| `asr.model` | `"large-v3"`, `"large-v3-turbo"` |
+| `asr.batch_size`, `asr.beam_size` | `int` 1..32, 1..10 |
+| `ingest.extensions` | non-empty list of `str`; each is lowercased and gets a leading `.` if missing; a value that is empty after that, is only `.`, or contains `/`, `\` or NUL makes the whole list invalid; duplicates are dropped, first occurrence kept |
+| `ingest.term_post_correction` | `bool` |
+| `retrieval.candidates`, `retrieval.rrf_k` | `int` 10..200, 1..1000 |
+| `retrieval.preroll_s` | `int` or `float`, finite, 0..30; stored as `float` |
+| `ui.selected_sessions` | list of non-empty `str` without `/`, `\` or NUL; NFC-normalized (like `rel_path`, §3.1), duplicates dropped, first occurrence kept; any other element makes the whole list invalid |
+| `ui.window_geometry`, `ui.last_seen_version` | `str` |
+
+- Every string (also path values, list elements and extensions) must be encodable as UTF-8: a lone surrogate (e.g. a Linux file name with invalid bytes, decoded with `surrogateescape`) is `invalid_value`. `load_config` never produces one; the rule protects `save_config`.
+- `bool` is never accepted where an `int` or `float` is expected (TOML `true` is not `1`).
+- Integers of any size are handled: one too large for a `float` is out of range, and issue details describe a value too long to print instead of formatting it.
+- A section (`asr`, `ingest`, `retrieval`, `ui`) that is not a table is one `invalid_value` issue for the section key; the whole section keeps its defaults.
+- Unknown keys, at the top level (`"foo"`) or inside a section (`"asr.foo"`), give `unknown_key` and are ignored.
+- `load_config` decodes the file as UTF-8 and accepts a leading BOM (written by some Windows editors).
+- `load_config` treats a file it cannot read (`OSError`, e.g. a directory or no permission) or decode (not UTF-8) like a syntax error, but leaves it untouched: defaults, issue `parse_error`. Only a file that was read but is not valid TOML is renamed; this includes content on which `tomllib` raises `ValueError` (an integer beyond Python's digit limit) or `RecursionError` (very deep nesting). If the rename fails, the issue is still `parse_error` and the file stays. A name already taken by an earlier broken file gets a `-<n>` suffix.
+- `Config.resolved_db_path()` / `resolved_models_dir()` return the field, or `appdirs.default_db_path()` / `appdirs.models_dir()` when it is `None` (computed at call time, so `ARD_HOME` is respected).
 - Format migrations: `version` exists from the start. When the format changes, `load_config` upgrades older files in memory, and the next save writes the new version.
 
-## 3. Paths and platform (`ard.core.paths`, `ard.core.platform`) `[design]`
+## 3. Paths and platform (`ard.core.paths`, `ard.core.platform`) `[in progress]`
 
-### 3.1 Relative paths (`ard.core.paths`)
+Implemented: §3.1–§3.3. In progress: §3.4 (desktop integration still `[design]`).
+
+### 3.1 Relative paths (`ard.core.paths`) `[implemented]`
 
 A `RelPath` is the only form in which a recording's location is stored or passed between modules (HLD §4.2). It is portable: identical on Linux and Windows.
 
 ```python
 RelPath = NewType("RelPath", str)
 
-class InvalidRelPath(ValueError): ...
-class PathOutsideRoot(ValueError): ...
+# InvalidRelPath, PathOutsideRoot: defined in ard.core.errors (§9.1), re-exported here
 
 def normalize_rel(raw: str) -> RelPath: ...
 def to_rel(abs_path: Path, root: Path) -> RelPath: ...
@@ -214,27 +251,41 @@ def session_of(rel: RelPath) -> str: ...
 **`RelPath` invariants** (enforced by `normalize_rel`; every other constructor goes through it):
 - Unicode **NFC**.
 - Separator `/` only. `\` from Windows input is converted.
-- No leading `/`, no drive letter, no empty segments, no `.` or `..` segments, no trailing `/`.
+- No leading `/`, no drive letter (`C:/…`, `C:\…`, also drive-relative `C:x`), no UNC prefix, no control characters (`\x00`–`\x1f`), no empty segments, no `.` or `..` segments, no trailing `/`.
 - At least two segments: `<session>/<file>` (deeper nesting allowed).
 
-Violations raise `InvalidRelPath`.
+Violations raise `InvalidRelPath`. Leading or trailing spaces in a segment and Windows-forbidden names are not checked here; that is name validation (§3.3). `normalize_rel` is idempotent.
 
 **Functions:**
-- **`to_rel(abs_path, root)`:** makes both paths absolute **without resolving symlinks** (`os.path.abspath`), so a session folder that is a symlink stays inside the root. Raises `PathOutsideRoot` if `abs_path` is not under `root`, then applies `normalize_rel`.
-- **`to_abs(rel, root)`:** `root.joinpath(*rel.split("/"))`. Pure path arithmetic, no disk access.
+- **`to_rel(abs_path, root)`:** makes both paths absolute **without resolving symlinks** (`os.path.abspath`), so a session folder that is a symlink stays inside the root. `..` inside the input is collapsed first. Raises `PathOutsideRoot` if `abs_path` is not strictly under `root` (the root itself, a parent, or a sibling whose name only starts with the root's name); segments are compared after NFC and `os.path.normcase` (case-insensitive on Windows), so a root typed in NFC matches a path listed in NFD and the reverse. On POSIX a `\` inside a file or folder name raises `InvalidRelPath` instead of being turned into a separator (which would silently point at another file). The case of the remainder is taken from the input, so callers pass paths from directory enumeration, not typed by the user. Extended-length (`\\?\`) prefixes are not handled; inputs must not carry them. The remainder then goes through `normalize_rel`, so a file directly in the root raises `InvalidRelPath`. The file does not need to exist.
+- **`to_abs(rel, root)`:** `root.joinpath(*rel.split("/"))`. Pure path arithmetic, no disk access. Each segment must be a plain name in the flavour of `root` (not empty, `.` or `..`; no drive, no anchor, one part, checked via `root.with_segments(seg)`), otherwise `InvalidRelPath`. A RelPath read from an imported DB is untrusted, so `..` must never leave the root, and on Windows a segment such as `C:x`, legal on Linux, would point outside the root.
 - **`session_of(rel)`:** the first segment.
 
-### 3.2 Root folder and locating files on disk
+### 3.2 Root folder and locating files on disk `[implemented]`
 
 ```python
-NON_SESSION_DIRS = frozenset({"System Volume Information"})   # plus names starting with "." or "$" (ADR-0001)
+DEFAULT_EXTENSIONS: tuple[str, ...] = (".avi", ".mp4", ".mkv", ".mov", ".wmv", ".webm", ".m4v",
+                                       ".mp3", ".wav", ".m4a")   # default of IngestConfig.extensions (§2)
+NON_SESSION_DIRS = frozenset({"System Volume Information", "lost+found"})
+# plus names starting with "." or "$" and found.NNN (three digits), skipped at every level (ADR-0022)
+
+FolderProblemKind = Literal["missing", "drive_root", "home", "system_dir",
+                            "recordings_in_root", "no_sessions"]
+
+@dataclass(frozen=True)
+class FolderProblem:
+    kind: FolderProblemKind
+    paths: tuple[Path, ...] = ()     # recordings_in_root: the offending files, sorted by name (string order)
 
 class RootFolder:
-    def __init__(self, path: Path) -> None: ...
+    def __init__(self, path: Path, extensions: Iterable[str] = DEFAULT_EXTENSIONS, *,
+                 system_dirs: Iterable[Path] | None = None, home: Path | None = None) -> None: ...
     @property
     def path(self) -> Path: ...
     def exists(self) -> bool: ...
-    def session_dirs(self) -> list[Path]: ...        # every first-level dir, except hidden/OS dirs (ADR-0001)
+    def problems(self) -> list[FolderProblem]: ...   # empty = the folder is accepted (ADR-0022)
+    def session_dirs(self) -> list[Path]: ...        # first-level folders holding >= 1 recording
+    def recordings(self, session_dir: Path) -> list[Path]: ...
     def to_rel(self, abs_path: Path) -> RelPath: ...
     def to_abs(self, rel: RelPath) -> Path: ...
     def locate(self, rel: RelPath) -> LocateResult: ...
@@ -246,28 +297,41 @@ class LocateResult:
     match: Literal["exact", "normalized", "ambiguous", "missing"]
 
 @dataclass(frozen=True)
-class SampleCheck:               # "Znaleziono 212 z 215 nagrań" (HLD §7.4)
+class SampleCheck:               # counts of the sample, not the whole DB (HLD §7.4)
     checked: int
     found: int
 ```
 
-- **`locate`** first tries the exact path. If it does not exist, it walks segment by segment and compares directory entries by **`casefold(NFC(name))`**. This finds files whose case differs (a Windows copy) or whose names are stored in NFD (copied from macOS or through Samba). It runs on **both** systems.
-  - Exactly one candidate per segment: `normalized`.
-  - More than one: `ambiguous` and `path=None`. The UI then reports the conflict instead of guessing.
-  - Directory listings are cached per directory (LRU, 256 entries) for the lifetime of a `RootFolder`. The scan creates a new instance, so the cache never goes stale across scans.
-- **`check_sample`** checks a deterministic sample (every k-th path of the sorted list), so the startup check (HLD §7.4) stays fast for 500 h. The GUI shows the result and, when `found < checked`, suggests changing the folder.
-- Every first-level folder is a session; no name is reserved (ADR-0001). Folders whose names start with `.` or `$`, and those in `NON_SESSION_DIRS`, are skipped silently: they are created by the OS or by sync tools.
-- Files lying directly in the root are not recordings. The scan reports each of them as an issue of kind `outside_session` (§3.3), shown in the „Indeksowanie” tab; they never block indexing.
+**Structure rules (ADR-0022).**
+- **Skipped entries**, at every level (root, session, subfolders): folders whose name starts with `.` or `$`, matches `found.NNN` (three digits, case-insensitive) or is in `NON_SESSION_DIRS` (compared with `casefold`); files whose name starts with `.` (e.g. `._x.avi` resource forks from macOS). They are never sessions, never searched and never reported.
+- **Recording:** a file whose suffix, compared with `casefold`, is in `extensions` (normalized to lower case with a leading dot). The file name does not matter. `extensions` comes from `IngestConfig.extensions` (§2); `DEFAULT_EXTENSIONS` is its default.
+- **Session:** a first-level folder (not skipped) with at least one recording anywhere inside it, subfolders included. Other first-level folders are ignored silently.
+- **`problems()`** never raises and checks in this order:
+  1. `missing`: the path is not a directory (only this problem is returned).
+  2. Location (cheap, no listing; when any applies, the root is not scanned, so a whole drive is never walked): `drive_root` when `os.path.ismount(path)` or the path equals its anchor; `home` when the path equals the home folder or contains it (e.g. `/home`); `system_dir` when the path equals or lies inside one of `system_dirs`, unless it also lies inside the home folder (Fedora Silverblue keeps homes under `/var/home`). Both the literal path and its `os.path.realpath` are checked, so a link to a drive or an OS folder is refused too; paths are compared after `os.path.abspath` and `os.path.normcase`. Each applying kind is reported once. An error of `ismount` counts as "not a mount", and when `Path.home()` raises `RuntimeError` (no `HOME`/`USERPROFILE`) the home check is skipped.
+  3. Contents: `recordings_in_root` when recordings lie directly in the root (`paths` = those files); `no_sessions` when `session_dirs()` is empty. An `OSError` while listing the root gives `no_sessions`.
 
-### 3.3 Name validation (portability)
+  `system_dirs` defaults to `platform.current().system_dirs()` (§3.4), called on the first check, and `home` to `Path.home()`; tests inject both. The location result is computed once per instance. `problems()` lists folders (possibly on a network share), so the GUI calls it off the GUI thread.
+- **`session_dirs`** returns `root / name` for every session, sorted by name (plain string order), with names spelled as on disk (possibly NFD: compare with `session_of` via NFC or the caseless key). It returns `[]` when the location is refused (`drive_root`, `home`, `system_dir`) or the root cannot be listed. First-level folders that are mount points are skipped (choosing e.g. `/media/<user>` must not turn every drive into a session). A symlink to a directory counts; an entry whose type cannot be checked (`OSError`) is skipped on its own. Checking whether a first-level folder is a session stops at its first recording found.
+- **`recordings(session_dir)`** lists every recording inside `session_dir`, subfolders included, sorted by the path relative to `session_dir` (`/`-joined). Subfolders are visited in sorted name order, real folders before symlinked ones, and a folder already visited (same `os.path.realpath`) is not entered again: a recording reachable by several paths always gets the same path, the real one when it lies inside the session, and a link loop terminates. Subfolders (or link targets) that are mount points are not entered. Two session folders linked to the same target are both sessions with the same files; the fingerprint (§6) sees the duplicate. Unreadable folders and entries are skipped, and a missing `session_dir` gives `[]`; a first-level folder that cannot be listed is therefore not a session. This is the input of the scan (§6).
+- **`to_rel` / `to_abs`** delegate to the module functions (§3.1) with the root.
+- **`locate`** never raises. It first tries the exact path (`to_abs(rel).is_file()`): `exact`, with the rel's own spelling (on Windows the file system is case-insensitive, so this also covers a case difference there). Otherwise it walks segment by segment and compares directory entries by the canonical caseless key `NFC(casefold(NFD(name)))` (the same key as `find_case_collisions`, §3.3); intermediate segments match only directories, the last segment only files. This finds files whose case differs (a Windows copy) or whose names are stored in NFD (copied from macOS or through Samba). It runs on **both** systems.
+  - Exactly one candidate per segment: `normalized`, with the on-disk path.
+  - More than one: `ambiguous` and `path=None`. The UI then reports the conflict instead of guessing.
+  - No candidate, an invalid rel (`to_abs` raises `InvalidRelPath`, e.g. a `..` segment), a missing root or an `OSError` while listing or checking (e.g. no permission): `missing` and `path=None`.
+  - Directory listings (subdirectory and file names) are cached per directory (LRU, 256 entries) for the lifetime of a `RootFolder`. The scan creates a new instance, so the cache never goes stale across scans. `session_dirs` uses the same cache. Listings come from `os.scandir`, so the entry type needs no extra `stat` per entry (SMB shares, USB drives). When a walk ends `missing`, or its `normalized` file no longer exists, `locate` drops the cached listings of the folders on that walk and walks once more, so a long-lived instance sees files copied in or renamed later. A `RootFolder` is not thread-safe: one instance per thread.
+- **`check_sample`** checks a deterministic sample of `sorted(set(rels))`: all of them when there are at most `sample`, otherwise the indices `i * n // sample` for `i` in `range(sample)`. `found` counts `exact` and `normalized` results. `sample < 1` raises `ValueError`. This keeps the startup check (HLD §7.4) fast for 500 h. The GUI shows the result and, when `found < checked`, suggests changing the folder. After a folder change, where HLD §7.4 shows „Znaleziono X z Y nagrań” for the whole DB, the GUI passes `sample=len(rels)`.
+- The GUI refuses a folder with `problems()` in „Wybierz folder źródłowy”, naming the reason (HLD §7.4), and the scan (§6) and indexing stay blocked while an already chosen folder has problems. Other files are ignored silently (ADR-0022).
+
+### 3.3 Name validation (portability) `[implemented]`
 
 ```python
 @dataclass(frozen=True)
 class NameIssue:
     rel: RelPath
     kind: Literal["forbidden_char", "reserved_name", "trailing_dot_or_space",
-                  "segment_too_long", "path_too_long", "case_collision", "outside_session"]
-    severity: Literal["blocking", "warning", "info"]
+                  "segment_too_long", "path_too_long", "case_collision"]
+    severity: Literal["blocking", "warning"]
     detail: str
 
 def validate_rel(rel: RelPath, root: Path) -> list[NameIssue]: ...
@@ -279,20 +343,22 @@ Rules, applied on **every** OS (the database must work on Windows even when it i
 | Kind | Rule |
 |---|---|
 | `forbidden_char` | A segment contains any of `< > : " \ \| ? *` or a control character U+0000–U+001F |
-| `reserved_name` | A segment's stem, case-insensitive, is `CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9` or `LPT1`–`LPT9`. This also covers names with an extension, e.g. `nul.avi` |
+| `reserved_name` | A segment's stem (the part before the first `.`, with trailing spaces and dots removed), case-insensitive, is `CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`, or `COM`/`LPT` followed by one of `0`–`9`, `¹`, `²`, `³`. This also covers names with an extension, e.g. `nul.avi`, `con .avi`; `com10` and `console` are allowed |
 | `trailing_dot_or_space` | A segment ends with `.` or a space |
-| `segment_too_long` | A segment is longer than 255 characters |
-| `path_too_long` | `len(str(to_abs(rel, root)))` > 259: a warning only, because Windows long-path support is not guaranteed on the client machine |
-| `case_collision` | Two paths differ only by `casefold(NFC(...))`. They would overwrite each other on Windows |
-| `outside_session` | A file lies directly in the root, outside any session folder (`info`) |
+| `segment_too_long` | A segment is longer than 255 UTF-16 code units (as NTFS counts; a character outside the BMP counts twice) |
+| `path_too_long` | `str(to_abs(rel, root))` is longer than 259 UTF-16 code units: a warning only, because Windows long-path support is not guaranteed on the client machine. Skipped when `to_abs` raises `InvalidRelPath` (such a segment is already a `forbidden_char`) |
+| `case_collision` | Two different spellings of the same file or folder prefix have the same canonical caseless key `NFC(casefold(NFD(...)))`: `S/a.avi` + `S/A.avi` would overwrite each other on Windows, `Sesja/…` + `SESJA/…` would merge into one session, `S/a` + `S/A/b.avi` cannot exist on NTFS. `casefold` is deliberately stricter than NTFS (e.g. `ß` and `SS` collide) |
 
-Severity: `path_too_long` is a `warning`, `outside_session` is `info`, and all other kinds are `blocking`.
+Severity: `path_too_long` is a `warning`, all other kinds are `blocking`. Recordings lying directly in the root are not a name issue but a folder problem (`recordings_in_root`, §3.2, ADR-0022).
 
-**Blocking rule (ADR-0002).** `start_ingestion` (§5) refuses to start when any recording **selected for indexing** has a `blocking` issue. This includes a case collision between a selected recording and any other file. The „Indeksowanie” tab always lists all issues in the root with their reason, and the confirmation dialog names the blocking ones. Issues in recordings that are not selected do not block the run. Files on disk are never renamed by the app.
+- **`validate_rel(rel, root)`** checks one path, which must come from `normalize_rel`/`to_rel`: pure string and path arithmetic, no disk access, so `root` may be any path of the target flavour. It reports at most one issue per (segment, kind); the order of the list is unspecified. It never reports `case_collision` (needs the whole set).
+- **`find_case_collisions(rels)`** compares every prefix (`S`, `S/a`, `S/a/b.avi`) of every distinct path by its caseless key. Identical duplicates are ignored. Every path with a prefix spelled differently in another path gets one `blocking` issue whose `detail` names those other paths; the result is sorted by `rel`.
 
-### 3.4 Platform layer (`ard.core.platform`)
+**Blocking rule (ADR-0002).** `start_ingestion` (§5) refuses to start when any recording **selected for indexing** has a `blocking` issue. This includes a case collision between a selected recording and any other file. The „Indeksowanie” tab always lists all issues in the root with their reason, and the confirmation dialog names the blocking ones. Issues in recordings that are not selected do not block the run. Files on disk are never renamed by the app. Enforcement in `start_ingestion` is not implemented yet (§5 `[design]`).
 
-All OS-specific code lives here (HLD §8.4). Other modules call only the interface below.
+### 3.4 Platform layer (`ard.core.platform`) `[in progress]`
+
+All OS-specific code lives here (HLD §8.4). Other modules call only the interface below. Implemented (M1): `current`, `prepare_cuda_libs`, `atomic_replace`, `lock_file`, `system_dirs`. Still `[design]` (M5/M7): `install_desktop_entry`, `remove_desktop_entry`, `register_uri_scheme`, `open_in_vlc`, `show_in_folder`.
 
 ```python
 class Platform(Protocol):
@@ -301,42 +367,71 @@ class Platform(Protocol):
     def prepare_cuda_libs(self) -> CudaLibsReport: ...
     def atomic_replace(self, src: Path, dst: Path) -> None: ...
     def lock_file(self, path: Path) -> FileLock: ...        # raises DbLocked if held elsewhere
+    def system_dirs(self) -> tuple[Path, ...]: ...           # OS folders, never a source folder (ADR-0022)
+    # [design], M5/M7:
     def install_desktop_entry(self, executable: Path, icon: Path) -> None: ...
     def remove_desktop_entry(self) -> None: ...
     def register_uri_scheme(self, executable: Path) -> None: ...
     def open_in_vlc(self, path: Path, start_s: float | None) -> bool: ...
     def show_in_folder(self, path: Path) -> bool: ...
 
-def current() -> Platform: ...       # chosen once by sys.platform; tests inject a fake
+def current() -> Platform: ...       # WindowsPlatform if sys.platform == "win32", else LinuxPlatform;
+                                     # cached in the module attribute _instance, which tests may set to a fake
 
 @dataclass(frozen=True)
 class CudaLibsReport:
-    loaded: tuple[str, ...]          # library names
-    missing: tuple[str, ...]
-    error: str | None
+    loaded: tuple[str, ...]          # file names loaded, in load order
+    missing: tuple[str, ...]         # package names with no library folder in any root
+    error: str | None                # the first failure ("<file name or folder path>: <message>"), None if all loaded
+
+class FileLock:                      # context manager; close() is idempotent and keeps the file
+    def __init__(self, path: Path, fd: int, release: Callable[[int], None] | None = None) -> None: ...
+                                     # release(fd) runs before os.close(fd)
+    path: Path
+    def close(self) -> None: ...     # an error from release(fd) is ignored: closing the handle releases the lock
+
+class LinuxPlatform:                 # linux.py
+    def __init__(self, cuda_roots: Sequence[Path] | None = None,
+                 load: Callable[[str], object] | None = None) -> None: ...
+
+class WindowsPlatform:               # windows.py
+    def __init__(self, cuda_roots: Sequence[Path] | None = None,
+                 load: Callable[[str], object] | None = None,
+                 add_dll_directory: Callable[[str], object] | None = None,
+                 sleep: Callable[[float], None] | None = None) -> None: ...
+
+def default_cuda_roots() -> list[Path]: ...    # <sys._MEIPASS>/nvidia when frozen, then nvidia.__path__
+def resolve_cuda_roots(roots: Sequence[Path] | None) -> tuple[Sequence[Path], str | None]: ...
+                                               # None -> the defaults; a failing discovery -> ([], error)
+def load_cuda_packages(roots, packages, subdir, libraries, load, add_dir=None) -> CudaLibsReport: ...
 ```
+
+The constructor parameters exist for tests: `None` means the real roots, `ctypes` loader, `os.add_dll_directory` and `time.sleep`. Both modules import on every OS (`fcntl` and `msvcrt` are imported inside the methods), so the Windows logic is tested on Linux with injected callables. Off its own OS, an implementation's `lock_file` opens the file but takes no OS lock, and the real Windows loader and `add_dll_directory` raise `OSError`, which ends up in the report; only `current()` picks the implementation used at runtime.
 
 | Method | Linux (`linux.py`) | Windows (`windows.py`) |
 |---|---|---|
-| `prepare_cuda_libs` | Preloads the libraries of the bundled `nvidia-*-cu12` wheels with `ctypes.CDLL(..., RTLD_GLOBAL)`, in the order used in M0: `cuda_runtime`, `cublas`, `cufft`, `curand`, `cuda_nvrtc`, `cudnn` | `os.add_dll_directory()` for each bundled `nvidia/*/bin` directory, and every DLL there loaded with `ctypes.WinDLL` by full path (`cublasLt` before `cublas`). The directory alone is not enough: ONNX Runtime then fails with error 126 on `cublasLt64_12.dll` (M0 S8). Includes `nvjitlink` |
-| `atomic_replace` | `os.replace` | `os.replace`, retried up to 10× every 100 ms on `PermissionError` (antivirus or the search indexer holding the file) |
-| `lock_file` | Exclusive `fcntl.flock(LOCK_EX \| LOCK_NB)` on the lock file; released on close or process exit | `msvcrt.locking(LK_NBLCK)` on the first byte of the lock file; released on close or process exit |
+| `prepare_cuda_libs` | Preloads the libraries of the bundled `nvidia-*-cu12` wheels with `ctypes.CDLL(..., RTLD_GLOBAL)`, in the order used in M0: `cuda_runtime`, `cublas`, `cufft`, `curand`, `cuda_nvrtc`, `cudnn`; in each `<root>/<package>/lib/` every `lib*.so*`, sorted by name | `os.add_dll_directory()` for `<root>/<package>/bin/` of each package in the order `cuda_runtime`, `nvjitlink`, `cublas`, `cufft`, `curand`, `cuda_nvrtc`, `cudnn`, and every `*.dll` there loaded with `ctypes.WinDLL` by full path (`cublasLt*` first, the rest sorted by name); the directory handles are kept on the instance. The directory alone is not enough: ONNX Runtime then fails with error 126 on `cublasLt64_12.dll` (M0 S8). |
+| `atomic_replace` | `Path.replace` (`os.replace`) | `Path.replace`, 10 attempts in total, 100 ms apart, on `PermissionError` only (antivirus or the search indexer holding the file); then the last `PermissionError` is raised |
+| `lock_file` | Creates the lock file (mode `0o600`) if needed, then exclusive `fcntl.flock(LOCK_EX \| LOCK_NB)`; only `EWOULDBLOCK`/`EAGAIN` become `DbLocked`, other errors (e.g. `ENOLCK` on a file system without locks) propagate; released on close or process exit | Creates the lock file if needed, then `msvcrt.locking(LK_NBLCK)` on the first byte; only `EACCES`/`EDEADLOCK` become `DbLocked`, other errors propagate; `LK_UNLCK` on close; released on process exit, possibly with a short delay after a hard kill, so callers that just killed the holder retry briefly |
+| `system_dirs` | `/bin /boot /dev /etc /lib /lib32 /lib64 /proc /sbin /sys /usr /var` (not `/`, `/home`, `/tmp`, `/media`, `/mnt`, `/run`: removable drives mount under `/run/media/<user>` and GNOME network shares under `/run/user/<uid>/gvfs`) | `%SystemRoot%`, `%ProgramFiles%`, `%ProgramFiles(x86)%`, `%ProgramData%`, those that are set, without duplicates |
 | `install_desktop_entry` | Writes `~/.local/share/applications/ard.desktop` (with `MimeType=x-scheme-handler/ard;`) and the icon into `~/.local/share/icons/hicolor/256x256/apps/ard.png`. `executable` = the AppImage path from the `APPIMAGE` environment variable | No-op: the Inno Setup installer creates the shortcuts |
 | `remove_desktop_entry` | Deletes the files above and the `mimeapps.list` entry | No-op: the uninstaller handles it |
 | `register_uri_scheme` | Sets `x-scheme-handler/ard=ard.desktop` in `~/.config/mimeapps.list`, editing the file directly, preserving other entries and saving atomically (no `xdg-mime` subprocess) | Checks or repairs `HKCU\Software\Classes\ard` via `winreg`, which the installer normally creates |
 | `open_in_vlc` | VLC from `shutil.which("vlc")`, started with `--start-time=<s>` (`subprocess.Popen`, detached, argument list, no shell) | VLC path from the registry (`HKLM\SOFTWARE\VideoLAN\VLC`) or `%ProgramFiles%\VideoLAN\VLC\vlc.exe` |
 | `show_in_folder` | Returns `False`; the UI opens the parent folder with `QDesktopServices` | `explorer.exe /select,<path>` |
 
-- **`prepare_cuda_libs` never raises.** It must run **before** the first import of `ctranslate2` or `onnxruntime`: in the GUI process at startup, and as the first statement of the worker entry point. Its report feeds the device detection (§5) and the „Pomoc → Diagnostyka” report.
+- **`prepare_cuda_libs` never raises.** A failing load or `add_dll_directory` goes into `error` and loading continues with the next library; when `add_dll_directory` fails, that folder's DLLs are skipped. A failing folder check or listing (e.g. `PermissionError`) and a failing root discovery (`report.missing` = every package) are recorded the same way. An existing but empty library folder is not `missing`. `WindowsPlatform` caches its report, so the DLL directories are registered once per instance. It must run **before** the first import of `ctranslate2` or `onnxruntime`: in the GUI process at startup, and as the first statement of the worker entry point. Its report feeds the device detection (§5) and the „Pomoc → Diagnostyka” report.
 - Methods that start external programs return `False` when the program is not available. The UI then falls back to its default behaviour (HLD §7.2). They never pass user data through a shell.
 - `atomic_replace` is the single implementation of atomic file replacement. It is used for `config.toml` (§2.4), the database import in „Zastąp” mode (§4) and `mimeapps.list`.
 - `ard.core.platform` does not import Qt. Qt-based fallbacks live in `ard.ui`.
 
-## 4. Database (`ard.core.db`) `[design]`
+## 4. Database (`ard.core.db`) `[in progress]`
 
 Plain `sqlite3` from the standard library, no ORM. Vectors are stored and searched with the `sqlite-vec` extension from the start (Python package `sqlite-vec`, loaded per connection).
 
-### 4.1 Connections (`connection.py`)
+Implemented (M1 S9–S12): connections and transactions (§4.1), the database lock (§4.2), the schema, meta and migrations (§4.3), the repositories, stage writes and the embedding meta check (§4.4), `create_backup` (§4.6). Missing: export/import (§4.5), `list_backups`/`restore_backup` (§4.6) and the `chunking_version` constant itself (chunking, §6.2).
+
+### 4.1 Connections (`connection.py`) `[implemented]`
 
 ```python
 def open_db(path: Path, *, create: bool = False, read_only: bool = False) -> sqlite3.Connection: ...
@@ -347,79 +442,289 @@ def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]: ...  
 
 - Every connection:
   - `isolation_level=None` (transactions only through `transaction()`);
-  - `PRAGMA journal_mode=WAL`, `synchronous=NORMAL`, `foreign_keys=ON`, `busy_timeout=5000`;
-  - `sqlite_vec.load(conn)` between `enable_load_extension(True)` and `enable_load_extension(False)` (checked in M0 on Linux and in the Windows VM).
+  - `sqlite_vec.load(conn)` between `enable_load_extension(True)` and `enable_load_extension(False)` (checked in M0 on Linux and in the Windows VM);
+  - `PRAGMA foreign_keys=ON`, `busy_timeout=5000`, `trusted_schema=OFF` (an imported file is untrusted: functions with side effects cannot run from its triggers or views);
+  - for a writable connection, after the `meta` checks below: `PRAGMA journal_mode=WAL`, `synchronous=NORMAL`.
 - One connection per thread and per process. Connections are never shared across processes: the worker opens its own.
-- `read_only=True` opens with the URI `file:…?mode=ro`. It is used to validate and plan imports from `.ardb` files, which are never modified.
-- On open, `open_db` checks `meta` (§4.7):
-  - an older `schema_version` causes a backup and then the migrations (`db-migration` skill);
-  - a newer one raises `SchemaTooNew`;
-  - a file that is not an ARD database raises `NotAnArdDatabase`.
+- **Opening, in this order** (nothing is written to a file that fails a check):
+  1. `create=True` together with `read_only=True` raises `ValueError`.
+  2. A missing file raises `FileNotFoundError`, unless `create=True` (then the parent directory is created).
+  3. `read_only=True` connects with a `file:` URI with `?mode=ro` (`uri=True`), built from `Path.absolute().as_posix()` with percent-encoding (`file:///C:/…` for a drive, `file:////server/share/…` for a UNC path: `as_uri()` would put the server into the URI authority, which SQLite rejects). It is used to validate and plan imports from `.ardb` files and to read backups, which are never modified.
+  - A writable open of an existing non-empty file first runs steps 4–5 on such a read-only connection and closes it; only then the writable connection is opened and checked again. Closing the last writable connection would checkpoint a hot `-wal` (a copy taken while the app ran, or a crash) into a file that fails the checks.
+  4. `meta` is checked (§4.3, §4.7): SQLite error `SQLITE_NOTADB`, no `meta` table, or a `schema_version` that is not a canonical positive integer (TEXT matching `[1-9][0-9]{0,8}`: ASCII digits, no sign, spaces or leading zero; only a 16-character prefix is read, since the file may be untrusted) raises `NotAnArdDatabase`; `SQLITE_CORRUPT` raises `CorruptDatabase`. A database with no tables at all is new: with `create=True` it is initialized (DDL and `meta` in one transaction, so an interrupted creation leaves an empty file that the next `create=True` initializes again), otherwise `NotAnArdDatabase`.
+  5. `schema_version` greater than `CURRENT_SCHEMA_VERSION` raises `SchemaTooNew(found, supported)`; the file is not touched (the journal mode is not changed yet).
+  6. An older `schema_version`: a writable connection backs the database up (§4.6) and runs the migrations (§4.3); a read-only one is returned as it is, and the caller reads `schema_version(conn)` (an import migrates a temporary copy, §4.5).
+- On any failure after connecting, the connection is closed before the exception propagates (Windows file locks).
+- `integrity_check` is not run on open (seconds for a large file); it is part of import and restore (§4.5, §4.6).
+- `transaction(conn)`: `BEGIN IMMEDIATE`, then `COMMIT` when the block ends normally, `ROLLBACK` on any exception (also `KeyboardInterrupt`), which is re-raised. A `transaction` inside another one raises `RuntimeError` (SQLite has no nested `BEGIN`; there are no savepoints in the design).
 
-### 4.2 Database lock and single instance
-
-- Only **one instance of the application** runs per user (ADR-0003, HLD R13). See §8.1.
-- In addition, the GUI process holds an OS-level lock on `<db>.lock` while the database is open (`platform.lock_file`: `fcntl.flock` on Linux, `msvcrt.locking` on Windows). A second process that tries to open the same database for writing gets `DbLocked`. This also covers a second user on a shared disk.
-- The worker process is started by the lock owner and opens the database without taking the lock.
-
-### 4.3 Schema
-
-The DDL is in HLD §5. It moves into this section, with the migration list, when it is implemented. Additions and refinements:
-
-- `meta` also stores `app_version`, the version of the app that last wrote the database (for diagnostics).
-- Vectors table, with the session as a metadata column for filtering:
-  ```sql
-  CREATE VIRTUAL TABLE chunks_vec USING vec0(
-    chunk_id   INTEGER PRIMARY KEY,
-    session_id INTEGER,                           -- metadata column, for the session filter
-    embedding  float[1024] distance_metric=cosine
-  );
-  ```
-  Filtered KNN: `WHERE embedding MATCH ? AND k = ? AND session_id IN (…)`, with every session id bound as a parameter. M0 confirmed that `IN` works on `vec0` metadata columns (sqlite-vec 0.1.9); a 50k-vector brute-force KNN takes ~0.1 s on the dev machine.
-- FTS rows (`chunks_fts`, external content) are written explicitly in the same transaction as `chunks`, without triggers.
-
-### 4.4 Repositories and stage transactions (`repo.py`)
-
-Repositories are thin classes over one connection: `MetaRepo`, `SessionRepo`, `RecordingRepo`, `SegmentRepo`, `ChunkRepo`. Input and output types are frozen dataclasses (`RecordingRow`, `SegmentIn`, `ChunkIn`, …), defined in `ard.core.db.types`.
-
-**Stage writes**, each one transaction (HLD §5 "Consistency"):
+### 4.2 Database lock and single instance (`lock.py`) `[implemented]`
 
 ```python
-def commit_transcription(conn, recording_id: int, segments: Sequence[SegmentIn], asr_model: str,
-                         glossary_hash: str | None) -> None: ...
-def commit_index(conn, recording_id: int, chunks: Sequence[ChunkIn], vectors: np.ndarray,
-                 chunking_version: int) -> None: ...
-def mark_error(conn, recording_id: int, message: str) -> None: ...
+def lock_path(db_path: Path) -> Path: ...   # <real path of the database>.lock
+def lock_db(db_path: Path, *, create: bool = False) -> FileLock: ...  # DbLocked(path=str(db_path)) when held elsewhere
 ```
 
-- **`commit_transcription`:**
-  1. Deletes any previous segments, chunks, FTS rows and vectors of the recording (a reprocess).
-  2. Inserts the segments and sets `status='transcribed'`.
-- **`commit_index`:**
-  1. Deletes the recording's previous chunks, FTS rows and vectors.
-  2. Inserts the new ones and sets `status='done'`, `processed_at=now (UTC)`, `origin_host`, `origin_db_id`.
-  3. Checks that `len(vectors) == len(chunks)` and that `vectors.shape[1] == meta.embedding_dim`, before writing anything.
-- **`mark_error`:** sets `status='error'` and `error_msg`, and keeps the derived data of the previous successful stage.
+- Only **one instance of the application** runs per user (ADR-0003, HLD R13). See §8.1.
+- In addition, the GUI process holds an OS-level lock on `<db>.lock` while the database is open (`platform.lock_file`, §3.4: `fcntl.flock` on Linux, `msvcrt.locking` on Windows). It takes the lock with `lock_db` **before** `open_db` (which may back up and migrate) and closes it after the last connection. A second process that tries to take the lock gets `DbLocked`, also when it runs as another user on the same machine. Across machines the lock is best-effort: `flock` and `msvcrt.locking` do not see each other through Samba, and NFS emulates `flock` with per-process locks. A live database on a network share is not supported anyway (WAL needs shared memory on one host); shares are only for `.ardb` transfer (HLD §6.6).
+- `lock_path` resolves the database path first (`os.path.realpath`, also for a file that does not exist yet), so two paths to the same database (a symlink, `..`, on Windows also another case, `/` separators, an 8.3 short name, a junction, `subst` or a mapped drive) lock the same file. Hard links to one file get different lock files (not handled). The lock file sits beside the database file and is never deleted: deleting it while another process waits to open it would let two processes lock different files.
+- `create` mirrors `open_db`: without it, a database file that does not exist (e.g. on an unplugged drive) raises `FileNotFoundError(ENOENT, …, str(db_path))` and nothing is created; with it, a missing parent directory is created. Then `lock_db` calls `platform.current().lock_file(lock_path(db_path))`. A `DbLocked` from the platform is re-raised with `path=str(db_path)` (the path the user knows, not the `.lock` file) and the original as its cause. Other `OSError`s propagate.
+- The lock is per open handle: a second `lock_db` for the same database in the same process also raises `DbLocked`.
+- The lock is released on `FileLock.close()` or when the process exits, also after a hard kill. On Windows the release after a kill may take a moment (§3.4), so a caller that has just killed the holder retries briefly.
+- The worker process is started by the lock owner and opens the database without taking the lock. Read-only opens (`.ardb` files, backups) take no lock.
+- The callers (GUI startup §8, CLI §8.1, worker §6.1) do not exist yet.
 
-**Status transitions:**
+### 4.3 Schema (`schema.py`, `migrations/`) `[implemented]`
 
-| From | Event | To |
-|---|---|---|
-| — | Scan finds a new file | `pending` |
-| `pending` | `commit_transcription` | `transcribed` |
-| `transcribed` | `commit_index` | `done` |
-| any | Processing fails | `error` |
-| any | Scan: the fingerprint changed (file replaced) | `pending`; derived data deleted in the same transaction |
-| `error` | „Przetwórz ponownie”, or the fingerprint changed | `pending` |
-| `done`, `transcribed` | „Przetwórz ponownie” | `pending` (full reprocess) |
-| `done` | Re-embedding (embedding model or `chunking_version` changed) | `transcribed` |
+DDL, meta access, creation and migrations. The index keys (`embedding_model`, `embedding_model_revision`, `embedding_dim`, `chunking_version`) are written and checked by `commit_index` and `check_embedding` (§4.4).
 
-- Recordings in `error` are **not** retried automatically by „Uruchom indeksowanie → wszystkie nowe”. A broken file therefore does not slow down every run.
+```python
+CURRENT_SCHEMA_VERSION = 1
+DDL: str                                            # the current schema, below
+
+def read_meta(conn: sqlite3.Connection) -> dict[str, str]: ...
+def schema_version(conn: sqlite3.Connection) -> int: ...   # NotAnArdDatabase when missing or invalid
+def statements(script: str) -> Iterator[str]: ...          # complete statements, so a script runs in one transaction (executescript would COMMIT first)
+def utc_now() -> str: ...                                   # "YYYY-MM-DDTHH:MM:SS.ffffffZ" (UTC, microseconds)
+def app_version() -> str: ...                               # installed "ard" distribution version, "0.0.0+unknown" without metadata
+
+# ard.core.db.migrations
+@dataclass(frozen=True)
+class Migration:
+    version: int                                    # the schema_version it produces
+    name: str
+    upgrade: Callable[[sqlite3.Connection], None]
+    foreign_keys_off: bool = False                  # True for a table rebuild (see below)
+
+MIGRATIONS: tuple[Migration, ...] = ()              # versions 2..CURRENT_SCHEMA_VERSION, in order
+def migrate(conn: sqlite3.Connection) -> list[int]: ...   # versions applied
+```
+
+```sql
+CREATE TABLE meta (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+CREATE TABLE sessions (
+  id    INTEGER PRIMARY KEY,
+  name  TEXT NOT NULL UNIQUE                -- first-level folder name, NFC
+);
+
+CREATE TABLE recordings (
+  id            INTEGER PRIMARY KEY,
+  session_id    INTEGER NOT NULL REFERENCES sessions(id),
+  rel_path      TEXT NOT NULL UNIQUE,       -- RelPath (§3.1)
+  file_size     INTEGER NOT NULL,
+  file_mtime    REAL NOT NULL,
+  fingerprint   TEXT NOT NULL,              -- sha1(size + 3 samples of 1 MB: start/middle/end)
+  duration_s    REAL,                       -- from decoded audio, not from the header
+  container     TEXT,
+  video_codec   TEXT,
+  audio_codec   TEXT,
+  seek_warning  INTEGER NOT NULL DEFAULT 0, -- 1 = missing AVI index / duration mismatch
+  status        TEXT NOT NULL CHECK (status IN ('pending', 'transcribed', 'done', 'error')),
+  error_msg     TEXT,
+  asr_model     TEXT,
+  glossary_hash TEXT,
+  processed_at  TEXT,                       -- UTC ISO-8601; resolves merge conflicts
+  origin_host   TEXT,
+  origin_db_id  TEXT
+);
+CREATE INDEX ix_recordings_session ON recordings(session_id);
+
+CREATE TABLE segments (
+  id            INTEGER PRIMARY KEY,
+  recording_id  INTEGER NOT NULL REFERENCES recordings(id) ON DELETE CASCADE,
+  idx           INTEGER NOT NULL,
+  start_s       REAL NOT NULL,
+  end_s         REAL NOT NULL,
+  text          TEXT NOT NULL,
+  words_json    TEXT                        -- [[word, start, end, prob], ...]
+);
+CREATE INDEX ix_segments_rec ON segments(recording_id, idx);
+
+CREATE TABLE chunks (
+  id            INTEGER PRIMARY KEY,
+  recording_id  INTEGER NOT NULL REFERENCES recordings(id) ON DELETE CASCADE,
+  idx           INTEGER NOT NULL,
+  start_s       REAL NOT NULL,
+  end_s         REAL NOT NULL,
+  seg_from      INTEGER NOT NULL,
+  seg_to        INTEGER NOT NULL,
+  text          TEXT NOT NULL,
+  text_stem     TEXT NOT NULL               -- normalized and stemmed (§7)
+);
+CREATE INDEX ix_chunks_rec ON chunks(recording_id);
+
+CREATE VIRTUAL TABLE chunks_fts USING fts5(
+  text_stem, content='chunks', content_rowid='id',
+  tokenize = 'unicode61 remove_diacritics 0'
+);
+
+CREATE VIRTUAL TABLE chunks_vec USING vec0(
+  chunk_id   INTEGER PRIMARY KEY,
+  session_id INTEGER,                       -- metadata column, for the session filter
+  embedding  float[1024] distance_metric=cosine
+);
+```
+
+- **`meta` keys** (all values are text):
+  - written when the database is created: `db_id` (`uuid4().hex`), `host_name` (`platform.node()`), `schema_version`, `created_at` and `updated_at` (`utc_now()`: UTC ISO-8601 with microseconds and `Z`, e.g. `2026-12-04T10:15:30.123456Z`), `app_version` (the installed `ard` distribution version, `0.0.0+unknown` when it has no metadata);
+  - after each migration: `schema_version`, `updated_at`, `app_version`;
+  - written later by other functions: `embedding_model`, `embedding_model_revision`, `embedding_dim` and `chunking_version`, by `commit_index` when the database has no chunks (§4.4; `open_db` does not know the model, `check_embedding` compares them).
+- Filtered KNN: `WHERE embedding MATCH ? AND k = ? AND session_id IN (…)`, with every session id bound as a parameter. M0 confirmed that `IN` works on `vec0` metadata columns (sqlite-vec 0.1.9); a 50k-vector brute-force KNN takes ~0.1 s on the dev machine.
+- FTS rows (`chunks_fts`, external content) are written explicitly in the same transaction as `chunks`, without triggers.
+- **Migrations** (`db-migration` skill): one module per step, `migrations/v<NNNN>_<name>.py` with `upgrade(conn)`, registered by hand in `MIGRATIONS` (no module discovery, which is fragile in a PyInstaller bundle). A fresh database is created from `DDL` directly at `CURRENT_SCHEMA_VERSION`. `migrate` runs every migration with a version above the stored one (and not above `CURRENT_SCHEMA_VERSION`), **each in its own `transaction`**, which also sets `schema_version`, `updated_at` and `app_version`; a failing migration rolls back its step and propagates, leaving the database at the last completed version. Inside each step's transaction the stored version is read again (a step applied meanwhile by another connection is skipped). A step that ends the transaction itself (e.g. `executescript`, which COMMITs first; use `schema.statements` instead) raises `RuntimeError`. A step with `foreign_keys_off=True` (SQLite's table rebuild: new table, copy, `DROP` old, rename; with foreign keys on, `DROP TABLE` would cascade-delete `segments` and `chunks`) runs with `PRAGMA foreign_keys=OFF` set around its transaction (the pragma is a no-op inside one), and a non-empty `PRAGMA foreign_key_check` before the commit raises `sqlite3.IntegrityError` and rolls the step back; foreign keys are switched on again afterwards. `MIGRATIONS` must be contiguous from 2 to `CURRENT_SCHEMA_VERSION` (checked by a test). `open_db` makes the backup (§4.6) before the first step; `migrate` makes none itself. Migrations: none yet (schema 1).
+
+### 4.4 Repositories and stage transactions (`repo.py`, `types.py`) `[implemented]`
+
+Implemented (M1 S11–S12): sessions and recordings, segments, the stage writes `commit_transcription`, `commit_index` and `mark_error`, every status transition, and the index `meta` keys with the embedding check.
+
+Plain module functions over one connection (no repository classes). Input and output types are frozen dataclasses in `ard.core.db.types`. **Every write function is one transaction of its own** (`transaction()`, §4.1): it raises `RuntimeError` if the caller is already inside one, and on any error nothing is written. The current status is read and checked inside that transaction (`BEGIN IMMEDIATE`), so the check and the write are atomic.
+
+```python
+# ard.core.db.types
+Status = Literal["pending", "transcribed", "done", "error"]
+
+@dataclass(frozen=True)
+class FileInfo:                       # what the scan knows about a file on disk
+    file_size: int
+    file_mtime: float
+    fingerprint: str
+
+@dataclass(frozen=True)
+class MediaInfo:                      # from audio extraction in stage A (§6.2)
+    duration_s: float
+    container: str | None
+    video_codec: str | None
+    audio_codec: str | None
+    seek_warning: bool
+
+@dataclass(frozen=True)
+class Word:
+    text: str
+    start_s: float
+    end_s: float
+    prob: float
+
+@dataclass(frozen=True)
+class SegmentIn:
+    start_s: float
+    end_s: float
+    text: str
+    words: tuple[Word, ...] | None = None
+
+@dataclass(frozen=True)
+class SegmentRow:
+    id: int
+    recording_id: int
+    idx: int
+    start_s: float
+    end_s: float
+    text: str
+    words: tuple[Word, ...] | None
+
+@dataclass(frozen=True)
+class SessionRow:
+    id: int
+    name: str
+
+@dataclass(frozen=True)
+class ChunkIn:                        # from chunking in stage B (§6.2)
+    start_s: float
+    end_s: float
+    seg_from: int                     # segment idx range, inclusive
+    seg_to: int
+    text: str
+    text_stem: str                    # normalized and stemmed (§7)
+
+@dataclass(frozen=True)
+class IndexInfo:                      # what the vectors and chunks were made with
+    embedding_model: str
+    embedding_model_revision: str
+    embedding_dim: int
+    chunking_version: int
+
+@dataclass(frozen=True)
+class RecordingRow:                   # every column of `recordings` (§4.3)
+    id: int
+    session_id: int
+    rel_path: RelPath
+    file_size: int
+    file_mtime: float
+    fingerprint: str
+    duration_s: float | None
+    container: str | None
+    video_codec: str | None
+    audio_codec: str | None
+    seek_warning: bool
+    status: Status
+    error_msg: str | None
+    asr_model: str | None
+    glossary_hash: str | None
+    processed_at: str | None
+    origin_host: str | None
+    origin_db_id: str | None
+
+# ard.core.db.repo
+ERROR_MSG_MAX = 2000
+VEC_DIM = 1024                        # fixed by `chunks_vec` in the schema (§4.3)
+
+def list_sessions(conn) -> list[SessionRow]: ...                               # by name
+def add_recording(conn, rel: RelPath, info: FileInfo) -> int: ...              # new id, status pending
+def get_recording(conn, recording_id: int) -> RecordingRow | None: ...
+def find_recording(conn, rel: RelPath) -> RecordingRow | None: ...
+def list_recordings(conn, *, statuses: Iterable[Status] | None = None,
+                    session_ids: Iterable[int] | None = None) -> list[RecordingRow]: ...   # by rel_path
+def list_segments(conn, recording_id: int) -> list[SegmentRow]: ...           # by idx
+def move_recording(conn, recording_id: int, new_rel: RelPath) -> None: ...
+def delete_recording(conn, recording_id: int) -> None: ...
+def reset_to_pending(conn, recording_id: int, info: FileInfo | None = None) -> None: ...
+def reset_to_transcribed(conn, recording_id: int) -> None: ...
+def commit_transcription(conn, recording_id: int, segments: Sequence[SegmentIn], *, fingerprint: str,
+                         media: MediaInfo, asr_model: str, glossary_hash: str | None) -> None: ...
+def commit_index(conn, recording_id: int, chunks: Sequence[ChunkIn], vectors: np.ndarray, *,
+                 fingerprint: str, index: IndexInfo) -> None: ...
+def read_index_info(conn) -> IndexInfo | None: ...                            # None until the first commit_index
+def check_embedding(conn, local: IndexInfo) -> None: ...                      # EmbeddingMismatch
+def mark_error(conn, recording_id: int, message: str, *, fingerprint: str) -> None: ...
+```
+
+**Status transitions** (HLD §5 "Consistency"). A write function called on a recording that does not exist, or whose status is not in "From", raises `InvalidTransition(recording_id=…, status=<current status or "missing">)` (§4.7) and writes nothing. The stage writes (`commit_transcription`, `commit_index`, `mark_error`) also take the `fingerprint` the worker's job was built with and raise `InvalidTransition` when the stored one differs. The status alone does not identify the job: SQLite reuses the highest `id` after a delete, and `reset_to_pending` of a `pending` recording keeps its status. Together they stop a late write of a worker whose recording was reset to another stage, replaced or deleted meanwhile (a stage B job overtaken by a full reprocess of the same unchanged file is not detected; exclusive modes allow only one worker at a time, HLD §2.1); the worker reports it as `RecordingFailed` only, without `mark_error` (§6.1, §9.1).
+
+| Function | From | To | Also, in the same transaction |
+|---|---|---|---|
+| `add_recording` | — (scan finds a new file) | `pending` | session created if needed |
+| `commit_transcription` | `pending` | `transcribed` | derived data replaced by the segments; `MediaInfo`, `asr_model`, `glossary_hash` stored; `error_msg` cleared |
+| `commit_index` | `transcribed` | `done` | chunks, FTS rows and vectors replaced; `processed_at`, `origin_host`, `origin_db_id`; the index `meta` keys written when the database has no chunks |
+| `mark_error` | any | `error` | `error_msg` set; derived data kept |
+| `reset_to_pending` | any | `pending` | derived data deleted; stage results cleared; with `info`, the file columns replaced |
+| `reset_to_transcribed` | `done` | `transcribed` | chunks, FTS rows and vectors deleted; `processed_at`, `origin_*` cleared; segments kept |
+| `move_recording` | any | unchanged | `rel_path`, session and the vectors' `session_id` updated |
+| `delete_recording` | any | — | the recording and all derived rows deleted |
+
+- **Derived data** of a recording: its segments, chunks, `chunks_fts` rows and `chunks_vec` rows. `chunks_fts` is an external-content table, so its rows are deleted explicitly with `INSERT INTO chunks_fts(chunks_fts, rowid, text_stem) SELECT 'delete', id, text_stem FROM chunks WHERE recording_id = ?` before the chunks; `chunks_vec` rows are deleted by `chunk_id`. Segments and chunks then go by `DELETE` (the foreign keys also cascade).
+- **Stage results** cleared by `reset_to_pending`: `duration_s`, `container`, `video_codec`, `audio_codec`, `seek_warning` (back to 0), `error_msg`, `asr_model`, `glossary_hash`, `processed_at`, `origin_host`, `origin_db_id`. Used by „Przetwórz ponownie” and by the scan when the fingerprint changed (then with the new `FileInfo`).
+- **`reset_to_transcribed`** is the re-embedding step (the embedding model or `chunking_version` changed). It is not allowed from `error`: a recording that failed in stage B keeps its segments, but „Przetwórz ponownie” is a full reprocess (`reset_to_pending`), as in HLD §6.5. A stage-B-only retry would be a new user action.
+- **`rel` arguments** must be normalized (`normalize_rel(rel) == rel`, §3.1): `add_recording` and `move_recording` raise `InvalidRelPath` otherwise, before the transaction opens (`RelPath` is a `NewType`, so mypy is the only other check).
+- **Sessions** are derived from the path: `add_recording` and `move_recording` use `session_of(rel)` (§3.1) and create the session row when it is missing. A session left without recordings by `move_recording` or `delete_recording` is deleted in the same transaction, so `list_sessions` only lists sessions that have recordings.
+- **`move_recording`** is a file moved or renamed within the root with an unchanged fingerprint (HLD §6.2): the status and the derived data stay. Moving onto a `rel_path` that another recording has raises `sqlite3.IntegrityError`, like `add_recording` with an existing `rel_path`.
+- **`commit_transcription` validation**, before the transaction opens and before the status check (`ValueError`, nothing written): every time is finite, `0 <= start_s <= end_s` for segments and words, segment `start_s` does not decrease, and word `prob` is in `[0, 1]`. An empty sequence is valid (a recording with no speech). Words are not required to lie inside their segment. `idx` is the position in the sequence. Words are stored as `words_json` (`[[text, start, end, prob], ...]`, `json.dumps(ensure_ascii=False, allow_nan=False)`); `None` stays `NULL` and `()` stays `[]`.
+- **`commit_index`** (stage B):
+  - Validation before the transaction opens (`ValueError`, nothing written): `index.embedding_dim == VEC_DIM`; `vectors` is a 2-D real floating-point array of shape `(len(chunks), VEC_DIM)` whose values are finite and within the float32 range (checked before the cast, stored as little-endian float32); chunk times as for segments (finite, `0 <= start_s <= end_s`, `start_s` not decreasing); `0 <= seg_from <= seg_to`. Inside the transaction, after the status and fingerprint check, `seg_to` must be below the recording's segment count (`ValueError`, rolled back). An empty `chunks` with a `(0, VEC_DIM)` array is valid (a recording with no speech is `done` with no chunks).
+  - **Index `meta`** (`embedding_model`, `embedding_model_revision`, `embedding_dim`, `chunking_version`, all text): when the database has no chunks at all (a new database, or every recording was reset by re-embedding), `commit_index` writes `index` there in the same transaction, replacing older values. "No chunks" is checked after the recording's own previous chunks are deleted. Otherwise all four must equal the stored ones, or `EmbeddingMismatch(local=…, other=…)` is raised and nothing is written; chunks without the index keys (a foreign or damaged database) also raise it, with `other="unknown"`, so they are never labelled with the local model. Vectors of two models therefore never mix, and a model change works by resetting every `done` recording with `reset_to_transcribed` and running stage B again.
+  - Then the chunks are inserted (`idx` = position), each FTS row with `INSERT INTO chunks_fts(rowid, text_stem)` and each vector with the recording's `session_id`; `processed_at = utc_now()`, `origin_host = platform.node()`, `origin_db_id = meta.db_id`.
+- **`read_index_info`** returns the stored index `meta`, or `None` when any of the four keys is missing or `embedding_dim`/`chunking_version` is not a canonical positive integer (`[1-9][0-9]{0,8}`); such a database counts as "unknown". **`check_embedding`** (to be called when a database is opened in the GUI or CLI) raises `EmbeddingMismatch` when the database has chunks **and** their stored embedding model, revision or dimension differ from `local` or are unknown (`other="unknown"`); `chunking_version` is not compared (old chunks stay searchable; re-chunking is offered separately). The params are `"<model>@<revision> (<dim>)"`, plus `", chunking v<N>"` from `commit_index`.
+- **`mark_error`** stores the message cut to `ERROR_MSG_MAX` characters (the English `detail` of the error, for the log and the GUI tooltip). Recordings in `error` are **not** retried automatically by „Uruchom indeksowanie → wszystkie nowe”, so a broken file does not slow down every run; „Przetwórz ponownie” resets them.
+- An interrupted stage writes nothing, so the recording keeps its status and the next run resumes from the right stage (HLD §2.2). A `GpuFailure` likewise leaves the previous status (§6.1).
 - Search reads only `done` recordings.
 - A file missing from disk keeps its status. "Missing" is computed by the scan and by `RootFolder.locate` (§3.2), not stored.
 - **Deleting a recording** from the database ("removed from disk, delete from database") deletes the recording and all its derived rows. No tombstone is kept: a later „Scal” import from a database that still has the recording adds it back (HLD §6.6, the user's decision).
+- Values are always bound as parameters; the `IN (…)` lists of `list_recordings` use one placeholder per value, and an empty filter returns `[]` without a query.
+- Repository writes do not touch `meta` (`updated_at` changes only with the schema, §4.3).
 
-### 4.5 Export and import (`transfer.py`)
+### 4.5 Export and import (`transfer.py`) `[design]`
 
 ```python
 def export_db(conn, dst: Path, sessions: Collection[str] | None = None) -> ExportReport: ...
@@ -472,7 +777,7 @@ class MergeReport:
 
 Import is not available outside the RETRIEVAL mode (HLD §6.5). `ModeManager` (§5) enforces this.
 
-### 4.6 Backups and restore (ADR-0008)
+### 4.6 Backups and restore (ADR-0008) `[in progress]`
 
 ```python
 def list_backups(db_path: Path) -> list[BackupInfo]: ...          # newest first
@@ -488,32 +793,45 @@ def restore_backup(db_path: Path, backup: Path) -> Path: ...      # returns the 
 
   It is available only in the RETRIEVAL mode.
 - Backups are created before every migration, „Zastąp” import and merge (§4.5). The 3 newest are kept.
+- Implemented so far (M1 S9), in `backups.py`: `KEEP_BACKUPS = 3` and `create_backup(conn: sqlite3.Connection, db_path: Path) -> Path`.
+  - It copies with `conn.backup` into `<db>.bak-<YYYYMMDD-HHMMSS>.tmp` next to the database, sets `journal_mode=DELETE` on the copy (a rollback-journal file opens read-only without `-wal`/`-shm` files), then renames it to `<db>.bak-<YYYYMMDD-HHMMSS>`.
+  - The stamp is local time; a name already taken gets `-<n>`.
+  - Afterwards it deletes all but the `KEEP_BACKUPS` newest backups of that database, ordered by name (stamp, then suffix), so a clock change can prune one out of chronological order; other files and deletion errors are ignored.
+  - The rename uses `platform.current().atomic_replace` (retried on Windows while antivirus or the indexer holds the file).
+  - A failed copy removes the `.tmp` and its `-journal`/`-wal`/`-shm`, prunes nothing and propagates. Leftovers of a backup that was killed before its rename (`<db>.bak-<stamp>[-n].tmp[-wal|-shm|-journal]`, each a full-size copy) are deleted at the start of the next `create_backup`.
+  - Called so far only by `open_db` before migrations (§4.1). Missing: `list_backups`, `restore_backup`, and the calls from import and merge (§4.5).
 
-### 4.7 Errors
+### 4.7 Errors `[implemented]`
 
-All errors derive from `DbError`:
+All errors derive from `DbError` and are defined in `ard.core.errors` (§9.1), with the generic constructor `(detail, **params)`:
 - `NotAnArdDatabase`;
-- `SchemaTooNew(found: int, supported: int)`;
-- `EmbeddingMismatch(local: str, other: str)`;
-- `CorruptDatabase(detail: str)`;
-- `DbLocked(path: Path)`;
-- `StalePlan`.
+- `SchemaTooNew` (params `found`, `supported`);
+- `EmbeddingMismatch` (params `local`, `other`);
+- `CorruptDatabase`;
+- `DbLocked` (param `path`);
+- `StalePlan`;
+- `InvalidTransition` (params `recording_id`, `status`: the current status, or `"missing"`).
+
+`open_db` raises `NotAnArdDatabase`, `CorruptDatabase` and `SchemaTooNew` (§4.1); `DbLocked` comes from the lock (§4.2), `EmbeddingMismatch` from `commit_index` and `check_embedding` (§4.4), `StalePlan` from merge (§4.5), `InvalidTransition` from the repository writes (§4.4).
 
 The UI maps each error type to a Polish message through `ard.ui.strings`.
 
-## 5. Models and modes (`ard.core.models`) `[design]`
+## 5. Models and modes (`ard.core.models`) `[in progress]`
+
+Implemented: device detection (§5.1) and the model registry without `install_pack` (§5.2). Still design: `install_pack` (§5.2), `ModeManager` (§5.3), the retrieval models (§5.4) and the Qt adapter (§5.5).
 
 `ard.core.models` is pure Python and does not import Qt. The GUI uses it through a thin Qt adapter in `ard.ui` (§5.5). The CLI and the tests use it directly.
 
-### 5.1 Device detection (`device.py`)
+### 5.1 Device detection (`device.py`) `[implemented]`
 
 ```python
-MIN_DRIVER = {"linux": (525, 60), "windows": (528, 33)}   # HLD §8.1
+MIN_DRIVER: dict[str, tuple[int, int]] = {"linux": (525, 60), "windows": (528, 33)}   # HLD §8.1
+Fallback = Literal["requested_cpu", "no_gpu", "old_driver", "cuda_libs"]
 
 @dataclass(frozen=True)
 class GpuInfo:
     name: str
-    driver_version: str
+    driver_version: str                   # as NVML reports it, e.g. "595.99" or "525.60.13"
     total_mb: int
     free_mb: int
 
@@ -521,25 +839,47 @@ class GpuInfo:
 class DeviceReport:
     requested: Device                     # from the configuration
     chosen: Literal["cuda", "cpu"]
-    reason: str                           # e.g. "driver 510.47 < 525.60"; English, for the log and Diagnostics
+    fallback: Fallback | None             # why "cpu" was chosen; None when chosen == "cuda"
+    reason: str                           # English, for the log and Diagnostics, e.g. "driver 510.47 < 525.60"
+    min_driver: str                       # "525.60" / "528.33", for the CPU-mode message
     gpu: GpuInfo | None
-    cuda_libs: CudaLibsReport             # from platform.prepare_cuda_libs() (§3.4)
+    cuda_libs: CudaLibsReport | None      # None when the CUDA libraries were not loaded
 
-def detect_device(requested: Device) -> DeviceReport: ...
-def free_vram_mb() -> int | None: ...    # None without an NVIDIA GPU / pynvml
-def wait_for_vram(target_free_mb: int, timeout_s: float = 5.0, poll_s: float = 0.2) -> bool: ...
+class GpuProbe(Protocol):                 # never raises
+    def gpu_info(self) -> GpuInfo | None: ...
+    def free_mb(self) -> int | None: ...
+
+class NvmlProbe: ...                      # pynvml, GPU index 0; None on any failure
+
+class Clock(Protocol):
+    def monotonic(self) -> float: ...
+    def sleep(self, seconds: float) -> None: ...
+
+class SystemClock: ...                    # time.monotonic / time.sleep
+
+def parse_driver_version(text: str) -> tuple[int, int] | None: ...
+def detect_device(requested: Device, *, probe: GpuProbe | None = None) -> DeviceReport: ...
+def free_vram_mb(*, probe: GpuProbe | None = None) -> int | None: ...
+def wait_for_vram(target_free_mb: int, timeout_s: float = 5.0, poll_s: float = 0.2, *,
+                  probe: GpuProbe | None = None, clock: Clock | None = None) -> bool: ...
 ```
 
-- **`auto`** chooses `cuda` only if:
-  - `pynvml` sees a GPU;
-  - the driver meets `MIN_DRIVER`;
-  - `prepare_cuda_libs` loaded everything.
+- **The probe** defaults to `NvmlProbe()`: `nvmlInit`, GPU index 0, then `nvmlShutdown` (its errors ignored) once `nvmlInit` has succeeded; memory in MiB (bytes `// 2**20`). Any exception (pynvml not importable, an `NVMLError` for no driver or no GPU, a ctypes failure) gives `None`. `detect_device`, `free_vram_mb` and `wait_for_vram` also treat a probe that raises as `None`, so none of them raises because of the probe. GPU index 0 is NVML (PCI bus) order, which can differ from CUDA's default order on machines with several NVIDIA GPUs; the target laptops have one. pynvml is imported inside the probe; nothing touches the network (offline invariant).
+- **`detect_device` decides in this order**; the first rule that matches sets `fallback` and `reason`:
+  1. `requested == "cpu"` → `requested_cpu`. The GPU is still probed, for Diagnostics.
+  2. The probe returns no GPU → `no_gpu`.
+  3. `parse_driver_version` fails or gives less than `MIN_DRIVER[platform.current().name]` → `old_driver`, with a reason like `"driver 510.47 < 525.60"` (an unreadable version: `"driver '<text>' unreadable, need >= 525.60"`).
+  4. `platform.current().prepare_cuda_libs()` reports a missing package or an error → `cuda_libs`, with the missing packages or the error text in the reason.
+  5. Otherwise `chosen = "cuda"`, `fallback = None`.
 
-  Otherwise it chooses `cpu`, with the reason.
-- **`cuda`** requested explicitly but not available: the app falls back to `cpu` the same way, and the status bar shows the CPU-mode message (HLD §8.1).
+  The CUDA libraries are loaded only in step 4, so CPU mode never loads them. `requested == "cuda"` behaves like `auto`: an unavailable GPU falls back to `cpu` the same way, and the status bar shows the CPU-mode message (HLD §8.1). The GUI picks the Polish message by `fallback`; `min_driver` fills in the version for `old_driver`.
+- **`parse_driver_version`** strips surrounding whitespace and takes the first two dot-separated parts as non-negative ASCII integers (`"525.60.13"` → `(525, 60)`); anything else gives `None`.
+- **`wait_for_vram`** polls `free_mb()` every `poll_s` until it is at least `target_free_mb` (returns `True`) or `timeout_s` passes (returns `False`). It checks once more at the deadline, and it never sleeps past it; the bound does not include the time the probe calls themselves take (`nvmlInit` can be slow), so the caller runs it off the GUI thread. A zero or negative `timeout_s` checks once. `poll_s` must be positive and finite and `timeout_s` finite, else `ValueError`. `None` (no GPU, NVML failure) counts as not freed, so "could not measure" never looks like "freed": callers skip the check when there is no GPU (§5.3).
 - Whether the models really initialize on the GPU is confirmed only when they are first loaded (§5.3). An initialization error there also leads to `cpu`.
 
-### 5.2 Model registry (`registry.py`)
+### 5.2 Model registry (`registry.py`) `[in progress]`
+
+Implemented: the manifest, `ModelRegistry` with `check` and `model`. Still design: `install_pack` (M7, first-run wizard) and the check of `pack_version` against `SUPPORTED_PACK` (§11.1; `ard/compat.py` does not exist yet).
 
 The model pack is described by `manifest.json` at the root of the models directory:
 
@@ -557,35 +897,114 @@ The model pack is described by `manifest.json` at the root of the models directo
       "source": {"repo": "Systran/faster-whisper-large-v3", "revision": "<commit sha>"},
       "path": "whisper-large-v3",
       "files": [{"path": "model.bin", "size": 3087284237, "sha256": "…"}]
+    },
+    {
+      "role": "embedding",
+      "id": "mmlw-retrieval-roberta-large",
+      "kind": "onnx",
+      "precision": "float16",
+      "vram_mb": 1200,
+      "dim": 1024,
+      "source": {"repo": "…", "revision": "<commit sha>"},
+      "path": "embedding",
+      "files": [{"path": "model.onnx", "size": 0, "sha256": "…"}]
     }
   ]
 }
 ```
 
-- **Roles:**
+- **Roles** (`ModelRole`, `ROLES`):
   - `asr`: large-v3, fp16;
   - `asr_light`: large-v3-turbo. It is used both on the GPU (fp16, ADR-0004) and on the CPU (int8);
   - `embedding`;
   - `reranker`.
 - **`vram_mb`** is the measured peak VRAM of the model at the default batch size, used for the pre-check in §5.3. M0 values on the RTX 3060: `asr` large-v3 fp16 batch 2 ~4600, `embedding` fp16 ~1200, `reranker` fp16 ~1200.
+- **`dim`** is the vector dimension; required for `embedding`, optional elsewhere. With `id` and `source.revision` it is what `commit_index` and `check_embedding` compare with the database (`IndexInfo`, §4.4); `chunking_version` comes from the app, not the pack.
 
 ```python
+ModelRole = Literal["asr", "asr_light", "embedding", "reranker"]
+ROLES: tuple[ModelRole, ...]
+MANIFEST_NAME = "manifest.json"
+MANIFEST_FORMAT = 1
+MAX_MANIFEST_BYTES = 1 << 20
+
+@dataclass(frozen=True)
+class ModelFile:
+    path: str            # relative to the model directory, "/" separators
+    size: int
+    sha256: str          # 64 lowercase hex digits
+
+@dataclass(frozen=True)
+class ModelEntry:
+    role: ModelRole
+    id: str
+    kind: ModelKind      # Literal["ct2", "onnx"]
+    precision: str
+    vram_mb: int
+    source_repo: str
+    source_revision: str
+    dim: int | None
+    path: Path           # absolute: models_dir / manifest "path"
+    files: tuple[ModelFile, ...]
+
+ProblemKind = Literal["manifest_missing", "manifest_invalid", "role_missing",
+                      "file_missing", "size_mismatch", "hash_mismatch"]
+
+@dataclass(frozen=True)
+class PackProblem:
+    kind: ProblemKind
+    role: ModelRole | None   # None for the manifest problems
+    detail: str              # English, for the log and Diagnostics; file paths relative
+
+@dataclass(frozen=True)
+class RegistryReport:
+    pack_version: str | None   # None when the manifest is missing or invalid
+    full: bool
+    cancelled: bool
+    problems: tuple[PackProblem, ...]
+    @property
+    def ok(self) -> bool: ...                     # no problems
+    @property
+    def manifest_ok(self) -> bool: ...            # no manifest_missing / manifest_invalid
+    def usable(self, role: ModelRole) -> bool: ...  # manifest ok and no problem of that role
+
+def parse_manifest(data: bytes, models_dir: Path) -> tuple[str, dict[ModelRole, ModelEntry]]: ...  # PackInvalid
+
 class ModelRegistry:
     def __init__(self, models_dir: Path) -> None: ...
-    def check(self, *, full: bool = False) -> RegistryReport: ...   # full=False: presence + sizes; full=True: SHA-256
-    def model(self, role: ModelRole) -> ModelEntry: ...              # raises ModelMissing
+    def check(self, *, full: bool = False, progress: Callable[[float], None] | None = None,
+              cancel: threading.Event | None = None) -> RegistryReport: ...
     @property
-    def pack_version(self) -> str: ...
+    def last_report(self) -> RegistryReport | None: ...
+    def model(self, role: ModelRole) -> ModelEntry: ...   # PackInvalid / ModelMissing(role=...)
+    @property
+    def pack_version(self) -> str: ...                    # PackInvalid
 
 def install_pack(zip_path: Path, models_dir: Path, progress: Callable[[float], None],
-                 cancel: threading.Event) -> RegistryReport: ...
+                 cancel: threading.Event) -> RegistryReport: ...   # [design], M7
 ```
 
-- **`check(full=False)`** runs at every start: it checks presence and sizes, which is fast. **`check(full=True)`** runs after unpacking and from „Pomoc → Diagnostyka”.
-- **`install_pack`** unpacks into a temporary sibling directory, runs the full check, then swaps the directories (`platform.atomic_replace` on the directory, with the old one removed afterwards). A failed or cancelled install leaves the previous pack intact.
-- A pack whose `embedding` model (id, revision, dimension) differs from the database's `meta` is installed, but the app reports that the database needs re-embedding (HLD §6.6, §8).
+- **Per-role results** (the user's choice): a broken model makes only its own role unusable. `check` never raises for the pack's content; whether the app can start with a role missing (e.g. indexing without `asr_light`) is decided by `ModeManager` (§5.3, M6).
+- **`parse_manifest`** treats the manifest as untrusted input and raises `PackInvalid` (detail in English) when:
+  - it is larger than `MAX_MANIFEST_BYTES`, not UTF-8 JSON (too deep nesting included), or not an object;
+  - `format` is not exactly the integer `MANIFEST_FORMAT` (`1.0` and `true` rejected; a newer pack needs a newer app); `pack_version` is not a non-empty string;
+  - `models` is not a list, or an entry is not an object, has an unknown or repeated `role`, a `kind` other than `ct2`/`onnx`, an empty `id`, `precision`, `source.repo` or `source.revision`, a `vram_mb` or `dim` that is not a positive integer (`bool` rejected), or an `embedding` entry without `dim` (a `null` `dim` counts as absent);
+  - a model `path` or a file `path` is not a safe relative path: empty, absolute, a drive or UNC prefix, a `\`, an empty, `.` or `..` part, or a `:` (so it cannot leave the models directory or name an NTFS stream); a part that breaks the Windows name rules of §3.3 (`<>"|?*`, control characters, a reserved device name, a trailing dot or space; the rules are imported from `ard.core.paths`); a lone surrogate; two model paths that are equal or one inside the other, or a model listing a file twice, compared caselessly (the same key as the case collisions of §3.3), so a pack behaves the same on Linux and Windows;
+  - `files` is empty, a `size` is not a non-negative integer, or a `sha256` is not 64 lowercase hex digits.
 
-### 5.3 `ModeManager` (`mode_manager.py`)
+  Unknown keys are ignored. A role absent from `models` is not an error of the manifest; `check` reports it as `role_missing`.
+- **`check(full=False)`** runs at every start and is fast: it reads and parses the manifest, then for each file of each model checks that it is a regular file inside the models directory (its real path, so a symlink cannot point outside) and that its size matches. **`check(full=True)`** also computes SHA-256, in 1 MiB blocks; it runs after unpacking and from „Pomoc → Diagnostyka”, off the GUI thread. Problems:
+  - a missing manifest (also a missing models directory) gives `manifest_missing`, an unreadable one (also anything but a regular file in its place, so a FIFO cannot block the check) or an invalid one `manifest_invalid` (the `PackInvalid` detail); the report then holds only that one problem and no model is checked;
+  - each role of `ROLES` that the manifest lacks gives `role_missing`;
+  - per file, the first failing check gives `file_missing` (also: not a regular file, outside the models directory, unreadable, a path the OS rejects), `size_mismatch` or `hash_mismatch`. The containment test compares `normcase`d real paths; a file on another drive counts as outside.
+- **`progress`** gets the fraction of bytes checked (by manifest sizes; `1.0` when the pack has no bytes) in `[0, 1]`, non-decreasing, ending with `1.0` when the models were checked to the end; a manifest problem returns without calling `progress`. **`cancel`** is checked before each file and each block: a cancelled check returns at once with `cancelled=True` and the problems found so far, and does **not** replace `last_report`.
+- **State:** `check` stores a complete report and the parsed entries as one tuple (one attribute assignment), so `model` called from the GUI thread while a background check runs sees either the old or the new result. Checks are serialized by a lock: a second `check` waits for the running one, and `model` without a report waits for a running check and uses its result instead of starting a quick check that could overwrite a full check's `hash_mismatch`.
+- **`model(role)`** runs `check()` (quick) first when there is no `last_report`. A manifest problem raises `PackInvalid` with its detail; a role that is not `usable` raises `ModelMissing(role=role)` with the role's problems as detail; otherwise it returns the entry. **`pack_version`** works the same way and raises `PackInvalid`.
+- Nothing here touches the network (offline invariant); files are opened read-only; model files only inside the models directory (the manifest itself is read with the size cap and no containment check).
+- **`install_pack`** `[design]` (M7) unpacks into a temporary sibling directory, runs the full check, then swaps the directories (`platform.atomic_replace` on the directory, with the old one removed afterwards). A failed or cancelled install leaves the previous pack intact.
+- A pack whose `embedding` model (id, revision, dimension) differs from the database's `meta` is installed, but the app reports that the database needs re-embedding (HLD §6.6, §8; `check_embedding`, §4.4).
+
+### 5.3 `ModeManager` (`mode_manager.py`) `[design]`
 
 The single owner of models and of the worker process (HLD §2.1, §2.2).
 
@@ -634,7 +1053,7 @@ class ModeManager:
   - Public methods are called from one thread (the GUI thread).
   - Loading, releasing and waiting run on a single internal worker thread, so the GUI never blocks. A method called in a state that does not allow it raises `WrongMode`.
   - Events (`StateChanged`, `Progress`, `PromptRequired`, `Error`, plus everything forwarded from the worker's IPC messages, §6.1) are delivered to the listeners **from the internal thread**. The Qt adapter re-emits them as queued signals.
-- **Dependency injection** (`RetrievalLoader`, `WorkerLauncher`, `Clock`, and the VRAM probe taken from `device.py`) keeps the state machine testable with `FakeModelLoader` and without a GPU (LLD §10).
+- **Dependency injection** (`RetrievalLoader`, `WorkerLauncher`, `Clock`, and the `GpuProbe` from `device.py` (§5.1)) keeps the state machine testable with `FakeModelLoader` and without a GPU (LLD §10).
 - **Pre-flight of `start_ingestion`:** it is refused (`PreflightFailed`) when:
   - the state is not `RETRIEVAL`;
   - the job contains no recording;
@@ -662,11 +1081,11 @@ class ModeManager:
 
     In both cases „Przerwij teraz” stays available.
 - **VRAM release check between modes:**
-  - The baseline `free_vram_mb()` is recorded at startup, before any model is loaded.
+  - The baseline `free_vram_mb()` is recorded at startup, before any model is loaded. With no baseline (`None`: CPU mode or no NVML) the release check is skipped.
   - After the retrieval models are released, or after the worker exits, `wait_for_vram(baseline − 200 MB)` must succeed within 5 s. The margin covers the CUDA context that stays in the GUI process after its ONNX sessions are dropped (~130 MB in M0, constant over repeated cycles).
   - When it does not, the transition continues with a warning in the log and the Diagnostics report. This is only possible for the retrieval models: the worker process exit always frees its memory.
 
-### 5.4 Retrieval models (`onnx.py`)
+### 5.4 Retrieval models (`onnx.py`) `[design]`
 
 ```python
 @dataclass(frozen=True)
@@ -680,7 +1099,7 @@ class RetrievalModels:
 - `Embedder` is also used by stage B in the worker, constructed there from the same registry entry, so documents and queries go through identical code (HLD §8.2).
 - `RetrievalLoader.unload()` drops all session references and calls `gc.collect()`. The VRAM check is done by `ModeManager`.
 
-### 5.5 Qt adapter (`ard.ui.mode_bridge`)
+### 5.5 Qt adapter (`ard.ui.mode_bridge`) `[design]`
 
 - `ModeBridge(QObject)` wraps `ModeManager`. It registers a listener and re-emits each `ModeEvent` as a Qt signal (`stateChanged`, `progress`, `promptRequired`, `error`, …) with `Qt.QueuedConnection` semantics, so slots always run in the GUI thread.
 - Widgets never call `ModeManager` directly; they go through the bridge.
@@ -706,6 +1125,7 @@ class RetrievalModels:
 | `GpuFailure` | `recording_id`, `error` (after the batch reduction ran out, ADR-0004) |
 | `StageFinished` | `stage`, `interrupted: bool` |
 
+- The worker exits when its parent is gone (the GUI crashed or was killed and released the lock, §4.2): every `cancel_event` checkpoint also checks `multiprocessing.parent_process().is_alive()`, so an orphaned worker never writes alongside a new instance (to be implemented with the worker).
 - Interruption: `cancel_event` (cooperative), then `terminate()` after 5 s, then `kill()` after another 2 s (HLD §2.2). `stop_after_current` (a second `Event`) ends the stage after the current recording (§5.3).
 - **CUDA out-of-memory in the worker (ADR-0004):** the current recording is retried with half the batch size, down to 1, with a `BatchReduced` message each time. Any other CUDA error, or an out-of-memory error at batch size 1, ends the stage with `GpuFailure`; the recording returns to its previous status.
 - TODO: serialization format, exception handling and process exit codes.
@@ -716,8 +1136,8 @@ class RetrievalModels:
 - `audio.py`: `extract_wav(src, dst, cancel) -> AudioInfo` (time from sample count, AVI checks, HLD §6.7).
 - `asr.py`: parameters from HLD §6.3, hallucination filter.
 - `chunking.py`: `make_chunks(segments, params) -> list[Chunk]` (HLD §6.4).
-- `glossary.py`: `build_glossary(session_dir) -> Glossary`: PDFs anywhere in the session folder plus its `glossary.txt` (HLD §11, ADR-0001).
-  - PDF text via `pypdfium2` (ADR-0006).
+- `glossary.py`: `build_glossary(session_dir) -> Glossary`: the session script (the first PDF/DOCX/TXT with `skrypt` in its name, by relative path) plus `glossary.txt` at the top of the session folder (HLD §11, ADR-0022).
+  - PDF text via `pypdfium2` (ADR-0006); DOCX library chosen in M4; TXT read as UTF-8.
   - `Glossary` holds `terms: list[Term]` ordered by priority. Each `Term` has:
     - `display: str`, the form used in prompts;
     - `stem_key: str`;
@@ -761,40 +1181,61 @@ Steps, in order: `normalize` → `bm25_candidates` and `dense_candidates` in par
 
 - `MainWindow`: shared bar (source folder, database, GPU and mode status), tabs, menus „Plik” (*File*) and „Pomoc → Diagnostyka” (*Help → Diagnostics*).
 - `SearchTab`, `IngestTab`, `PlayerWidget` (QMediaPlayer + synchronized transcript).
-- `strings.py`: all GUI texts, in Polish.
+- `strings.py`: all GUI texts, in Polish; error messages by `ArdError.code` (§9.2).
 - TODO: mapping `ModeManager` states to widget states, handling of the `ard://` scheme.
 
-## 9. Error handling and logging (`ard.core.errors`, `ard.core.logs`, `ard.core.diagnostics`) `[design]`
+## 9. Error handling and logging (`ard.core.errors`, `ard.core.logs`, `ard.core.diagnostics`) `[in progress]`
 
-### 9.1 Exception hierarchy (`errors.py`)
+Implemented: §9.1 and the message lookup of §9.2 (M1). Missing: logging (§9.3), unexpected-error handling (§9.4) and the diagnostic report (§9.5).
+
+### 9.1 Exception hierarchy (`errors.py`) `[implemented]`
 
 Every **expected** failure, i.e. one the user can understand or act on, is an `ArdError`. Anything else is a bug and is handled by §9.4.
 
 ```python
 class ArdError(Exception):
     code: ClassVar[str]                  # stable key, e.g. "db.schema_too_new"; maps to a Polish message
-    def __init__(self, detail: str = "", **params: Any) -> None: ...   # detail: English, for logs; params: message placeholders
+    detail: str                          # English, for logs
+    params: dict[str, Any]               # message placeholders
+    def __init__(self, detail: str = "", **params: Any) -> None: ...
+    def __str__(self) -> str: ...        # the detail, or the code when the detail is empty
 ```
+
+All classes are defined in `ard.core.errors`; modules that raise them re-export the ones named in their own interface (e.g. `ard.core.paths`, §3.1). `ArdError` objects survive pickling (checked by a test), because they cross the worker boundary (§6.1); a subclass must therefore keep the generic constructor.
 
 | Base | Subclasses (`code`) | Defined in |
 |---|---|---|
+| `ConfigError` | `ConfigSaveFailed` (`config.save_failed`; `path`) | §2.4 |
 | `PathError` | `InvalidRelPath` (`path.invalid`), `PathOutsideRoot` (`path.outside_root`) | §3.1 |
-| `PlatformError` | `CudaLibsUnavailable` (`platform.cuda_libs`) | §3.4 |
-| `DbError` | `NotAnArdDatabase`, `SchemaTooNew`, `EmbeddingMismatch`, `CorruptDatabase`, `DbLocked`, `StalePlan` (`db.*`) | §4.7 |
-| `ModelError` | `ModelMissing`, `PackInvalid`, `ModelInitFailed` (`model.*`) | §5.2 |
-| `ModeError` | `WrongMode`, `PreflightFailed` (`mode.*`; `PreflightFailed` carries the list of reasons) | §5.3 |
-| `IngestError` | `AudioDecodeFailed`, `AsrFailed`, `GpuFailure` (`ingest.*`) | §6 |
+| `PlatformError` | `CudaLibsUnavailable` (`platform.cuda_libs`; defined, not raised yet: `prepare_cuda_libs` reports instead of raising and `detect_device` falls back; reserved for a CUDA session that fails after detection, §5.3) | §3.4 |
+| `DbError` | `NotAnArdDatabase` (`db.not_ard`), `SchemaTooNew` (`db.schema_too_new`; `found`, `supported`), `EmbeddingMismatch` (`db.embedding_mismatch`; `local`, `other`), `CorruptDatabase` (`db.corrupt`), `DbLocked` (`db.locked`; `path`), `StalePlan` (`db.stale_plan`), `InvalidTransition` (`db.invalid_transition`; `recording_id`, `status`) | §4.7 |
+| `ModelError` | `ModelMissing` (`model.missing`; `role`), `PackInvalid` (`model.pack_invalid`), `ModelInitFailed` (`model.init_failed`) | §5.2, §5.3, §5.4 |
+| `ModeError` | `WrongMode` (`mode.wrong`), `PreflightFailed` (`mode.preflight_failed`; `reasons`: list of str) | §5.3 |
+| `IngestError` | `AudioDecodeFailed` (`ingest.audio_decode`), `AsrFailed` (`ingest.asr`), `GpuFailure` (`ingest.gpu_failure`) | §6 |
 
-- `InvalidRelPath` and `PathOutsideRoot` also derive from `ValueError`, as declared in §3.1.
-- Inside the worker process, `IngestError`s for one recording end as `mark_error` + `RecordingFailed` (§4.4, §6.1), and the stage continues with the next recording. Only `GpuFailure` ends the stage (ADR-0004).
-- Every `code` must have a message in `ard.ui.strings`. A unit test checks that every `ArdError` subclass has a non-empty `code` with a matching string.
+Codes match `^[a-z]+\.[a-z_]+$` and are unique. Names after the code are the message params.
 
-### 9.2 User-facing messages
+- `InvalidRelPath` and `PathOutsideRoot` also derive from `ValueError`, so callers of §3.1 can catch them as ordinary invalid-argument errors.
+- Inside the worker process, `IngestError`s for one recording end as `mark_error` + `RecordingFailed` (§4.4, §6.1), and the stage continues with the next recording. An `InvalidTransition` from a stage write (also from that `mark_error`) means the recording was reset, replaced or deleted meanwhile: it ends as `RecordingFailed` only, and the stage continues. Only `GpuFailure` ends the stage (ADR-0004).
+- Every `code` must have a message in `ard.ui.strings`. `tests/unit/test_errors.py` checks that every leaf `ArdError` subclass has a well-formed, unique `code` with a matching string whose placeholders are only that error's params.
+
+### 9.2 User-facing messages `[in progress]`
+
+Implemented: `ERROR_GENERIC`, `ERROR_MESSAGES` and `error_message` (`src/ard/ui/strings.py`). Missing: the GUI presentation („Szczegóły”, „Kopiuj”, status bar or dialog), M5.
+
+```python
+# ard.ui.strings
+ERROR_GENERIC: str                     # for an unknown code
+ERROR_MESSAGES: dict[str, str]         # code -> Polish template with str.format placeholders
+def error_message(err: ArdError) -> str: ...
+```
+
+- `error_message` formats the template with `err.params`; list and tuple values are joined with `"; "`. It never raises: a missing placeholder value gives the unformatted template, an unknown code gives `ERROR_GENERIC`.
 
 - The GUI shows the Polish message for `code`, formatted with `params`. The English `detail` and the traceback go into a collapsed „Szczegóły” (*Details*) section with a „Kopiuj” (*Copy*) button.
 - Errors that do not stop work (e.g. an issue loaded from `config.toml`, a VRAM warning) go to the status bar or to a non-modal notification. Errors that need a decision use a dialog. The `PromptRequired` events of `ModeManager` (§5.3) are always dialogs.
 
-### 9.3 Logging (`logs.py`)
+### 9.3 Logging (`logs.py`) `[design]`
 
 ```python
 def setup_logging(*, level: str | None = None) -> None: ...          # GUI process and CLI
@@ -816,7 +1257,7 @@ def worker_log_handler(queue: multiprocessing.Queue) -> logging.Handler: ...   #
 
   At `DEBUG` additionally: queries with timings per retrieval step, ASR batch sizes, VRAM readings.
 
-### 9.4 Unexpected errors
+### 9.4 Unexpected errors `[design]`
 
 - **GUI process:**
   - `sys.excepthook` and `threading.excepthook` are replaced, and Qt messages are routed to logging via `qInstallMessageHandler`.
@@ -828,7 +1269,7 @@ def worker_log_handler(queue: multiprocessing.Queue) -> logging.Handler: ...   #
 - **`ModeManager` internal thread:** an unhandled exception becomes an `Error` event, and the manager moves to the safest reachable state: release everything, then `LOADING_RETRIEVAL`, or `IDLE` if that fails.
 - **Worker process:** an unhandled exception is sent as a `Log` message at `ERROR` with the traceback, and the process exits with code 1. The manager treats a non-zero exit code (or death by a signal) like an interruption: the current recording keeps its previous status (HLD §2.2). If the same recording makes the worker die twice in one run, it is marked `error` (`ingest.worker_crashed`), so one bad file cannot block the whole queue.
 
-### 9.5 Diagnostic report (`diagnostics.py`)
+### 9.5 Diagnostic report (`diagnostics.py`) `[design]`
 
 ```python
 def build_report(*, device: DeviceReport, registry: ModelRegistry, db_path: Path | None,
@@ -849,15 +1290,15 @@ The „Pełna weryfikacja modeli” (*Full model verification*) button runs `reg
 
 ## 10. Tests `[in progress]`
 
-Exists (M0): the directory layout, the pytest configuration (§10.1) and the `ard_home` fixture. Missing: all tests, the other fixtures (§10.2), the fakes (§10.3), the media manifest (§10.5) and the CI and release workflows (§10.6, §10.7).
+Exists: the directory layout, the pytest configuration (§10.1), the `ard_home` fixture, the platform-marker hook, unit tests from M1 (`tests/unit/test_errors.py`, `test_appdirs.py`, `test_paths_rel.py` and `test_paths_names.py` (both with Hypothesis property tests), `test_paths_root.py`, `test_paths_structure.py`, `test_platform.py`, `test_config_validate.py` (with a Hypothesis property test that `validate` never raises), `test_config_load.py` (with a Hypothesis property test that `load_config` never raises on arbitrary file content), `test_config_save.py` (with a Hypothesis property test that `save_config` then `load_config` round-trips valid configs), `test_config_store.py`, `test_db_open.py`, `test_db_schema.py`, `test_db_migrations.py` (migrations injected with monkeypatch, since `MIGRATIONS` is empty), `test_db_transaction.py`, `test_db_backups.py`, `test_db_lock.py` (real OS locks via `platform.current()`; symlink cases skip where symlinks are unavailable), `test_db_repo_reads.py`, `test_db_repo_writes.py` and `test_db_repo_index.py` (a real database; KNN through `chunks_vec`; stage B rows inserted by raw SQL through `tests/dbdata.py`; every transition, nothing written on `InvalidTransition`, `ValueError` or a failure injected by a trigger), `test_models_device.py` (`FakeGpuProbe`, `FakeClock` and `FakePlatform.cuda_report`; the `NvmlProbe` tests replace the pynvml functions, so no real NVML call is made), `test_models_registry.py` (synthetic packs in `tmp_path` with small files and their SHA-256; symlink cases skip where symlinks are unavailable)), `tests/integration/test_db_portable.py` with `tests/portable_db.py` (a database built through the public repository API with NFD-written Polish paths; a same-OS round trip always runs, the cross-OS build and open only with `ARD_PORTABLE_DB_OUT` / `ARD_PORTABLE_DB` set, §10.6), the first integration test `tests/integration/test_db_lock_processes.py` (a spawned child holds `lock_db`; the parent gets `DbLocked` with the database path, and can lock again after the child closes the lock or is killed, retrying for up to 5 s because Windows releases a killed holder late), the `fake_platform` fixture, `FakePlatform`, `FakeGpuProbe` and `FakeClock` (§10.2, §10.3), the `tests/dbdata.py` helpers (§10.2) and the CI workflow (§10.6). Missing: the other fixtures (§10.2, including `db`, `schema_fixture` and `fake_clock`), the other fakes (§10.3), the media manifest (§10.5) and the release workflows (§10.7).
 
 Tests cover the meaningful parts of the project (ADR-0012): pure logic, the DB layer, the cross-cutting invariants, GUI state mapping, security-relevant input handling and bug fixes. Those parts follow **TDD**: test first, then implementation. Scaffolding, thin library wrappers, widget layout, spikes, packaging and `tools/` have no tests. The process is described by the skill `.claude/skills/tdd/SKILL.md`.
 
 - **Layout:**
-  - `tests/unit/` (pure logic);
-  - `tests/integration/` (database, pipeline stages with fakes, worker process + IPC, export/import, CLI);
+  - `tests/unit/` (pure logic, and single-module tests on real files in `tmp_path`, e.g. the DB layer);
+  - `tests/integration/` (pipeline stages with fakes, multi-module DB flows, cross-process locking, worker process + IPC, export/import, CLI);
   - `tests/gpu/` (real models);
-  - `tests/platform/` (Linux and Windows implementations);
+  - `tests/platform/` (platform tests that need the real OS; the pure logic and the native lock tests of `ard.core.platform` are in `tests/unit/test_platform.py`);
   - `tests/fixtures/` (small assets; larger media generated with PyAV).
 - **pytest markers:**
   - `slow`: e.g. the interruption "chaos" test;
@@ -872,7 +1313,7 @@ Tests cover the meaningful parts of the project (ADR-0012): pure logic, the DB l
   - `FakeEmbedder`: deterministic vectors from tokens;
   - `FakeReranker`: token overlap;
   - `FakeModelLoader`: records load/unload and verifies mode exclusivity.
-- **Rules:** real SQLite in `tmp_path` (no mocking of the database or file system), no network (`pytest-socket --disable-socket`), determinism (seeds, no `sleep`).
+- **Rules:** real SQLite in `tmp_path` (no mocking of the database or file system), no network (`pytest-socket --disable-socket`), determinism (seeds, no `sleep` for synchronization; cross-process tests may poll with a short interval up to a fixed deadline).
 - **Invariant tests:**
   - mode exclusivity (HLD §2.1);
   - interruption at every checkpoint + the "chaos" test (HLD §2.2);
@@ -882,7 +1323,7 @@ Tests cover the meaningful parts of the project (ADR-0012): pure logic, the DB l
   - AVI handling (HLD §6.7).
 - Quality (Recall@10, MRR, WER) is measured by `tools/eval`, not by the fast suite.
 
-### 10.1 Test dependencies and configuration
+### 10.1 Test dependencies and configuration `[implemented]`
 
 These are development-only dependencies, never bundled in the installer:
 - `pytest`;
@@ -910,9 +1351,13 @@ markers = [
 
 - `--allow-unix-socket` is needed for `multiprocessing` and `QLocalServer` on Linux. On Windows, `QLocalServer` uses named pipes, which `pytest-socket` does not block.
 - An autouse fixture sets `ARD_HOME` to a fresh `tmp_path` (§2.1), so no test ever touches the real configuration, models or database.
-- `hypothesis` runs with `derandomize=True` in CI, so property tests are deterministic.
+- `tests/conftest.py` skips `windows_only` tests outside Windows and `linux_only` tests outside Linux (`pytest_collection_modifyitems`).
+- `hypothesis` runs with the profile `ci` (`derandomize=True`, no deadline) when `HYPOTHESIS_PROFILE=ci`, which the CI workflow sets, so property tests are deterministic.
+- Coverage (`[tool.coverage]` in `pyproject.toml`): `relative_files = true`, `source = ["ard"]`, and `[tool.coverage.paths]` maps the Linux and Windows paths to `src/ard`, so the two runners' data can be combined.
 
-### 10.2 Shared fixtures (`tests/conftest.py`, `tests/media.py`, `tests/rootfs.py`)
+### 10.2 Shared fixtures (`tests/conftest.py`, `tests/dbdata.py`, `tests/media.py`, `tests/rootfs.py`) `[in progress]`
+
+Exists: `ard_home`, `fake_platform`, `tests/dbdata.py` (and `tests/portable_db.py`, §10). Missing: `db`, `make_root` (`tests/rootfs.py`), `media.*` (`tests/media.py`), `fake_clock`, `schema_fixture`.
 
 | Fixture / helper | Provides |
 |---|---|
@@ -920,13 +1365,16 @@ markers = [
 | `db` | A freshly created database (`open_db(create=True)`) with `meta` filled for `FakeEmbedder` (dimension 1024) |
 | `make_root(tmp_path, layout)` | Builds a source folder from a dict, e.g. `{"Session_1": ["a.avi", "sub/b.mp4"], "loose.avi": None}`. Files are created by `media.py`, so they are valid media unless marked `"broken"` |
 | `media.tone(path, seconds, codec)` | Short generated media via PyAV (a few kB); also `silence`, `avi_mpeg4_mp3_vbr`, `avi_without_index`, `avi_pcm`, `truncated` |
-| `fake_platform` | A `Platform` implementation that records calls (for `ModeManager`, config and import tests) |
-| `fake_clock` | A controllable `Clock` for timeouts in `ModeManager` (no real waiting) |
+| `fake_platform` | A `FakePlatform` (§10.3) set as `platform._instance`, so `platform.current()` returns it; the previous instance is restored afterwards. Used by the config tests (`atomic_replace`) and the DB lock tests (`lock_file`), later by `ModeManager` and import tests |
+| `dbdata` (`tests/dbdata.py`) | Raw-SQL helpers for database tests: `insert_chunks` (chunks, FTS rows and 1024-dim vectors without the repository), `unit_vectors`, `write_index_meta`, `meta_rows`, `insert_segments`, `force_status`, `fill_stage_results`, counts, `check_fts_integrity` (`INSERT INTO chunks_fts(chunks_fts, rank) VALUES('integrity-check', 1)`: the form that compares an external-content index with `chunks`) and a `snapshot` of every table except `meta`. The repository tests use a local `conn` fixture until `db` exists |
+| `fake_clock` | A `FakeClock` (§10.3) for timeouts in `ModeManager` (no real waiting) |
 | `schema_fixture(version)` | Loads `tests/fixtures/db/schema_v<N>.sql` into a new database (the `db-migration` skill) |
 
 Generated media are created in `tmp_path` (or a session-scoped cache directory) and **never committed** (`.gitignore` allows only explicit tiny assets in `tests/fixtures/`).
 
-### 10.3 Fakes (`tests/fakes.py`)
+### 10.3 Fakes (`tests/fakes.py`) `[in progress]`
+
+Exists: `FakePlatform` (with `ReplaceCall`), `FakeGpuProbe`, `FakeClock`. Missing: `FakeASR`, `FakeEmbedder`, `FakeReranker`, `FakeModelLoader`, `stubborn_worker`.
 
 | Fake | Contract |
 |---|---|
@@ -934,10 +1382,12 @@ Generated media are created in `tmp_path` (or a session-scoped cache directory) 
 | `FakeEmbedder` | `embed_query` / `embed_passages` return L2-normalized 1024-dim vectors: the sum of hashed one-hot vectors of normalized tokens, so texts sharing words are similar. Fully deterministic |
 | `FakeReranker` | Scores by the share of query stems present in the passage |
 | `FakeModelLoader` | Implements `RetrievalLoader` and the worker's model loading. It records every load and unload with a timestamp and mode, and exposes `loaded_now()` and `max_concurrent()`. Tests assert that it never holds an ingestion model and a retrieval model at the same time, and never Whisper and the embedding model together |
-| `FakeVram` | Scriptable `free_vram_mb()` / `wait_for_vram()` (low-VRAM prompt, VRAM-not-released warning) |
+| `FakeGpuProbe` | Implements `GpuProbe` (§5.1). `gpu_info()` returns the configured `info`; `free_mb()` steps through `free_values` (the last one repeats; an empty list gives `None`). Counts `gpu_info_calls` and `free_calls`; with a `clock`, records the virtual time of each `free_mb()` call in `free_call_times`. Also drives `free_vram_mb()` / `wait_for_vram()` for the low-VRAM prompt and the VRAM-not-released warning |
+| `FakeClock` | Implements `Clock` (§5.1): `monotonic()` returns the virtual `now`; `sleep(s)` adds `s` to `now` and appends it to `sleeps`. No real waiting |
+| `FakePlatform` | Implements `Platform` (§3.4). `atomic_replace` records a `ReplaceCall(src, dst, src_bytes)` (the content of `src` at call time) in `replace_calls`, then raises `fail_with` if set, or else really replaces `dst` with `src`. `prepare_cuda_libs` increments `cuda_calls` and returns `cuda_report` (default: an empty successful report), `system_dirs` returns `()`; `lock_file` appends the path to `lock_calls`, then raises `lock_fail_with` if set, or else opens (creating) the file and returns a `FileLock` on it without taking an OS lock. Defined in `tests/fakes.py`, imported as `from fakes import …` (`tests/` has no `__init__.py`, so pytest puts it on `sys.path`) |
 | `stubborn_worker` | A worker entry point that ignores `cancel_event` and sleeps in a loop. It tests the `terminate()` / `kill()` path |
 
-### 10.4 Interruption and timing
+### 10.4 Interruption and timing `[design]`
 
 - **Cooperative interruption** (fakes, fast suite): for each checkpoint (switching, audio extraction, ASR, embedding, DB write), a parametrized test sets `cancel_event` and asserts:
   - the worker exits within **2 s**;
@@ -949,7 +1399,7 @@ Generated media are created in `tmp_path` (or a session-scoped cache directory) 
 - **Chaos test** (`slow`): 50 runs of a real worker process (with fakes inside) killed at random moments (seed fixed, printed on failure). After each run it asserts `PRAGMA integrity_check == "ok"`, no partially visible recording, matching chunk/FTS/vector counts per `done` recording, and no orphaned temp files after the next start.
 - Timing assertions use **upper bounds only**, never exact durations, so slow CI runners do not cause false failures.
 
-### 10.5 Real media and models
+### 10.5 Real media and models `[design]`
 
 - **`ARD_TEST_MEDIA`** points to a directory **outside the repository** with real recordings (client samples, Polish speech). Client files never enter git.
   - The repository contains only `tests/media_manifest.toml`: a neutral ID per file (`sample_01`, …), its SHA-256 and what it covers (codec, VBR, missing index, duration). It contains **no real file names** (HLD §8.6, ADR-0011).
@@ -959,19 +1409,21 @@ Generated media are created in `tmp_path` (or a session-scoped cache directory) 
 - **`ARD_MODELS_DIR`** points to an installed model pack for the `models` and `gpu` tests, which are skipped with a reason when it is not set.
 - These tests run on the dev machine: before a milestone is closed (`milestone` skill) and before a release. They never run in CI.
 
-### 10.6 CI (GitHub Actions)
+### 10.6 CI (GitHub Actions) `[implemented]`
 
-`.github/workflows/ci.yml`, on every push and pull request:
+`.github/workflows/ci.yml`, on every push and pull request. `permissions: contents: read`; third-party actions pinned to commit SHAs (`security` skill); `uv` pinned to the dev version; checkout without persisted credentials; a newer run cancels the older one on the same ref.
 
 | Job | Runner | Steps |
 |---|---|---|
-| `test` | matrix `ubuntu-latest`, `windows-latest`; Python 3.12 | `uv sync --frozen`, `ruff check`, `ruff format --check`, `mypy`, `lint-imports` (import directions, §1), `pytest --cov` (fast suite) |
-| `coverage` | `ubuntu-latest`, after `test` | Merges the coverage of both runners; **fails below 85 %** for the logic modules only (ADR-0012): `ard.core.config`, `ard.core.paths`, `ard.core.db`, `ard.core.text`, `ard.core.models.mode_manager`, `ard.ingest.chunking`, `ard.ingest.glossary`, `ard.ingest.pipeline` and `ard.retrieval`. Everything else is reported but excluded from the threshold |
+| `test` | matrix `ubuntu-latest`, `windows-latest`; Python 3.12 (from `.python-version`) | Linux only: Qt system libraries (`libegl1`, `libgl1`, `libxkbcommon0`, `libxkbcommon-x11-0`, `libfontconfig1`, `libdbus-1-3`), needed by `pytest-qt` at startup; `uv sync --frozen`, `ruff check`, `ruff format --check`, `mypy`, `lint-imports` (import directions, §1), `pytest --cov=ard` (fast suite; `COVERAGE_FILE=.coverage.<os>`), `QT_QPA_PLATFORM=offscreen`, upload of the coverage file as an artifact (7 days); on Linux `ARD_PORTABLE_DB_OUT=<runner temp>/portable.db` makes `test_build_portable_db_for_other_os` build a database, uploaded as the `portable-db` artifact (7 days) |
+| `portable-db` | `windows-latest`, after `test` | Downloads `portable-db` and runs `test_portable_db_from_other_os` with `ARD_PORTABLE_DB` pointing at it: a database built on Linux opens on Windows (schema, `sqlite-vec`, `meta` and the embedding check, NFC `rel_path` lookup, segments, FTS, KNN; HLD §4.2, §6.6). With the variable set, a missing file fails instead of skipping |
+| `coverage` | `ubuntu-latest`, after `test` | `coverage combine` of both runners, full report, then `coverage report --fail-under=85 --include=<logic modules>`; **fails below 85 %** for the logic modules only (ADR-0012): `ard.core.config`, `ard.core.paths`, `ard.core.db`, `ard.core.text`, `ard.core.models.registry` (untrusted manifest), `ard.core.models.device`, `ard.core.models.mode_manager`, `ard.ingest.chunking`, `ard.ingest.glossary`, `ard.ingest.pipeline` and `ard.retrieval`. Everything else is reported but excluded from the threshold |
 
 - CI never downloads models and never needs a GPU. It only uses fakes and generated media.
-- The uv cache is enabled. Each job has a timeout of 30 min.
+- The uv cache is enabled. Timeouts: 30 min for `test`, 15 min for `coverage` and `portable-db`.
+- `uv sync --frozen` also installs the CUDA wheels (no GPU is used); they are kept in the uv cache.
 
-### 10.7 Release workflows (ADR-0009)
+### 10.7 Release workflows (ADR-0009) `[design]`
 
 | Workflow / job | Trigger | Steps |
 |---|---|---|
@@ -1016,17 +1468,17 @@ parse_squash_commits = false
 
 Exists: the project, dependencies and tool configuration (§11.0). Missing: `ard/compat.py` and „Co nowego” (§11.1), packaging (§11.2).
 
-### 11.0 Project and dependencies
+### 11.0 Project and dependencies `[implemented]`
 
 - `pyproject.toml` (hatchling, `src/` layout), Python `>=3.12,<3.13` (`.python-version`), lock file `uv.lock`. Entry point `ard = "ard.__main__:main"`.
 - `ard.__main__.main()` calls `multiprocessing.freeze_support()`, forces the `spawn` start method and sets `HF_HUB_OFFLINE=1` before dispatching the command (`gui` by default; `ingest`, `search`, `export`, `import`).
-- The CUDA 12 runtime comes from the `nvidia-*-cu12` wheels (`cuda-runtime`, `cublas`, `cudnn` 9, `cufft`, `curand`). `onnxruntime-gpu` is pinned to `>=1.26,<1.27`, the last PyPI build for CUDA 12 (1.27+ require CUDA 13; ADR-0016). The libraries must be loaded before a CUDA session is created (§3.4; in M0 only `spikes/m0/_common.py` does this).
+- The CUDA 12 runtime comes from the `nvidia-*-cu12` wheels (`cuda-runtime`, `cublas`, `cudnn` 9, `cufft`, `curand`). `onnxruntime-gpu` is pinned to `>=1.26,<1.27`, the last PyPI build for CUDA 12 (1.27+ require CUDA 13; ADR-0016). The libraries must be loaded before a CUDA session is created: `platform.current().prepare_cuda_libs()` (§3.4). `detect_device` (§5.1) calls it when the GPU and driver qualify; it is not yet called at GUI or worker startup.
 - `faster-whisper` depends on the CPU-only `onnxruntime`, which installs the same import package as `onnxruntime-gpu` and would overwrite it. It is removed with a uv override (`override-dependencies = ["onnxruntime; sys_platform == 'never'"]`); `onnxruntime-gpu` provides both the CUDA and the CPU execution providers.
 - `[tool.uv] required-environments` lists Linux x86_64 and Windows AMD64, so the lock file only contains versions with wheels for both platforms. `nvidia-cublas-cu12` is held below 12.9.3 (12.9.3.x has no Windows wheel), so both platforms use the same CUDA libraries (HLD §8.2).
 - Dependency groups (never bundled): `dev` (tests, `ruff`, `mypy`, `import-linter`; installed by default), `eval` (§12), `spike` (CPU `torch` from the PyTorch CPU index, `transformers`, `onnx`, `pyinstaller`; ONNX export uses `torch.onnx.export` directly; used by `spikes/` and the model pack builder).
-- Tool configuration in `pyproject.toml`: pytest (§10.1), `ruff` (Markdown excluded), `mypy --strict` on `ard`, `import-linter` (§1, §12), python-semantic-release (§10.7).
+- Tool configuration in `pyproject.toml`: pytest and coverage (§10.1), `ruff` (Markdown excluded), `mypy --strict` on `ard`, `import-linter` (§1, §12), python-semantic-release (§10.7).
 
-### 11.1 Versions and compatibility (ADR-0008)
+### 11.1 Versions and compatibility (ADR-0008) `[design]`
 
 - The single source of the app version is `version` in `pyproject.toml`, read at runtime with `importlib.metadata.version("ard")`. It is changed only by python-semantic-release on `main` (§10.7, ADR-0009).
 - `ard/compat.py` declares:
@@ -1037,7 +1489,7 @@ Exists: the project, dependencies and tool configuration (§11.0). Missing: `ard
   - A first install (no `last_seen_version`) shows nothing.
 - **Inno Setup:** a fixed `AppId` (a GUID, never changed), `UsePreviousAppDir=yes`, and `CloseApplications=yes` so a running instance is closed before files are replaced. User data directories are never touched by the installer or the uninstaller.
 
-### 11.2 Packaging
+### 11.2 Packaging `[design]`
 
 - TODO: `ard.spec`, AppImage, Inno Setup, model pack build (Gemma terms, NOTICE and modification note for the reranker, ADR-0015).
 - M0 findings for `ard.spec`: `collect_dynamic_libs` does not find the `nvidia-*-cu12` namespace packages, and `sqlite_vec/vec0.*` is not collected automatically; both are added explicitly (`spikes/m0/smoke.spec`).
@@ -1163,3 +1615,21 @@ queries:
 | 2026-12-02 | §2.2 default `batch_size` 2 (ADR-0013); §5.2 measured `vram_mb`; §5.3 VRAM margin explained by the resident CUDA context (M0) |
 | 2026-12-02 | M0 closing audit: §2.2–§2.4 batch size wording and examples; §3.4 CUDA preload order; §4.1 Windows check; §7 progress and cancellation TODO (ADR-0014); §10, §11 `[in progress]`; `media` marker; §11.0 moved before §11.1; §11.2 packaging findings; §12 import contract |
 | 2026-12-03 | §3.4 Windows CUDA DLL loading by full path (M0 S8) |
+| 2026-12-03 | M1 S1: §1 implemented modules; §8.2 `strings.py`; §9.1 codes, params and pickling, §9.2 `error_message`; §3.1 and §4.7 errors defined in `ard.core.errors`; §10, §10.1 marker hook, Hypothesis profile, coverage paths; §10.6 CI implemented, job timeouts |
+| 2026-12-03 | M1 S2: §2.1 implemented (`ARD_HOME` rules, temp directory) |
+| 2026-12-03 | M1 S3: §3.1 implemented (drive-relative paths, order of checks in `to_rel`); §3 in progress; §1 implemented modules; §2 in progress (S2 follow-up); §9.1 re-export and `ValueError` wording; §10 unit tests; review fixes: `to_abs` segment check, control characters, POSIX backslash, NFC root match |
+| 2026-12-03 | M1 S4: §3.3 implemented (stem rule with `COM0`/superscripts/`CONIN$`, UTF-16 segment and path length, `path_too_long` skip, canonical caseless key, folder-level collisions, function contracts); §3 status; §1 implemented modules; §10 unit tests |
+| 2026-12-03 | M1 S5: §3.2 implemented (`RootFolder`: session order, symlinks, caseless key, dirs-only/files-only matching, `locate` never raises, re-listing on a miss, `scandir` listings, not thread-safe, `check_sample` index formula); §3.1 `to_abs` rejects empty and dot segments (untrusted imported paths); §3 status; §1 implemented modules; §10 unit tests |
+| 2026-12-03 | §6 `glossary.py` design: session script instead of all PDFs (ADR-0022) |
+| 2026-12-03 | M1 S6: §3.4 in progress (`current`, `prepare_cuda_libs` report, order and failure handling, `atomic_replace` retry, `lock_file` error mapping, `system_dirs` for ADR-0022, injectable constructors); §1 implemented modules; §10 unit tests and `tests/platform/` note; §11.0 CUDA preload |
+| 2026-12-03 | M1 S5a: §3.2 source folder structure rules (ADR-0022): `DEFAULT_EXTENSIONS`, `FolderProblem`, `RootFolder.problems`/`recordings`, sessions need a recording, skipped folders at every level, `lost+found`/`found.NNN`; location checked on the literal path and its realpath, home exempt from OS folders, mount points skipped, real folders before links; §3.3 `outside_session` and `info` removed; §3.4 `/run` dropped from Linux `system_dirs`; §10 unit tests |
+| 2026-12-03 | M1 S7: §2.2 implemented (`IngestConfig.extensions` = `DEFAULT_EXTENSIONS`); §2.3 reading; §2.4 `validate` signature with `base_dir` and the validation rules table, `load_config` handling of unreadable files, UTF-8 BOM accepted, pathological TOML set aside, huge integers, rename collisions, `newer_version` key; §2 status; §1 implemented modules; §10 unit tests |
+| 2026-12-04 | M1 S8: §2, §2.3, §2.4 implemented (`save_config`: validated, normalized, only non-default keys, atomic write; `ConfigStore` with `read_only` and normalized `update`; `ConfigSaveFailed`; UTF-8 encodability rule in `validate`; tomli-w); §2.3 example without default values; §9.1 `ConfigError`; §1 implemented modules; §10 unit tests, §10.2 `fake_platform`, §10.3 `FakePlatform` |
+| 2026-12-04 | M1 S9: §4 in progress; §4.1 implemented (opening order with a read-only pre-check of existing files against hot-WAL checkpoints, read-only URI for drive and UNC paths, `trusted_schema=OFF`, WAL only for writable connections after the checks, `transaction`); §4.3 DDL moved from HLD §5, meta keys, `statements`/`utc_now`/`app_version`, canonical and bounded `schema_version`, `Migration` (`foreign_keys_off`)/`MIGRATIONS`/`migrate` (version re-read per step, steps that end the transaction rejected); §4.6 `create_backup` (`journal_mode=DELETE` copy, local-time stamp, `KEEP_BACKUPS`, `atomic_replace`, orphan cleanup); §4.7 errors raised by `open_db`; §1 implemented modules; §10 unit tests and layout |
+| 2026-12-04 | M1 S10: §4.2 implemented (`lock_db(create=)` mirroring `open_db`, `lock_path` on the real path, lock file kept, `DbLocked` re-raised with the database path, per-handle lock, Windows release delay after a kill, lock taken before `open_db`, no lock for read-only opens, network shares best-effort); §6.1 worker exits when its parent is gone; §4 status; §1 implemented modules; §10 unit and first integration tests, polling rule; §10.2 `fake_platform`, §10.3 `FakePlatform.lock_file` |
+| 2026-12-07 | M1 S11: §4.4 in progress (module functions instead of repository classes; `ard.core.db.types`; one transaction per write; strict status transitions with `InvalidTransition`, stage writes also checked against the job's `fingerprint`; `rel` arguments checked with `normalize_rel`; `reset_to_pending`, `reset_to_transcribed`, `move_recording` with session and vector `session_id` update, `delete_recording`, empty sessions pruned; explicit FTS deletes; `commit_transcription` with `MediaInfo` and validation; `mark_error` with `ERROR_MSG_MAX`); §4, §4.7, §9.1 `InvalidTransition` (and its handling in the worker); §1 implemented modules; §10 unit tests, §10.2 `dbdata` |
+| 2026-12-07 | M1 S12: §4.4 implemented (`commit_index` with the fingerprint guard, validation of vectors and chunks, FTS rows and vectors with the session id; `IndexInfo`, `ChunkIn`, `VEC_DIM`; index `meta` keys written by `commit_index` when the database has no chunks, `EmbeddingMismatch` otherwise and for chunks without index keys; `read_index_info`, `check_embedding`); §4, §4.3 implemented (meta keys; damaged or partial index keys count as unknown), §4.7; §10 unit tests, §10.2 `dbdata` |
+| 2026-12-07 | M1 S13: §5 in progress; §5.1 implemented (`detect_device` with ordered rules and a `fallback` code, CUDA libraries loaded only when the GPU and driver qualify, `min_driver` for the CPU-mode message; `GpuProbe` / `NvmlProbe` that never raise; `Clock` / `SystemClock`; `wait_for_vram` that never sleeps past the deadline, counts `None` as not freed and rejects a bad `poll_s` / `timeout_s`; probe exceptions treated as no GPU; `parse_driver_version`); §1, §10, §10.3 (`FakeGpuProbe` replacing `FakeVram`, `FakeClock`, `FakePlatform.cuda_report`) |
+| 2026-12-07 | M1 S14: §5.2 in progress (manifest `format` 1 with `dim` for the embedding model; `parse_manifest` validating the untrusted manifest, safe relative paths included; `ModelRegistry.check` with per-role `PackProblem`s, the user's choice, quick and full checks, `progress` and `cancel`, a cancelled check not stored; `model` raising `PackInvalid` or `ModelMissing(role=)`; `install_pack` and the supported-pack range check (§11.1) still design); §1 and §10 list the registry and its tests. |
+| 2026-12-07 | M1 S15: §10 and §10.6: the cross-OS database check (`tests/portable_db.py`, `tests/integration/test_db_portable.py`, the `portable-db` CI job on Windows opening a database built on Linux). |
+| 2026-12-07 | M1 close audit: status markers on §4.5, §4.7, §5.3–§5.5, §9.1–§9.5, §10.1–§10.5, §10.7, §11.0–§11.2; §4.4 stage-write wording; §9.1 `CudaLibsUnavailable` and `ModelInitFailed` references; §10.2, §10.3 existing vs missing fixtures and fakes; §10.6 coverage threshold also on `ard.core.models.registry` and `device`; §11.0 CUDA preload caller; version 0.3. |

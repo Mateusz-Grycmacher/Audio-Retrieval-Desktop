@@ -10,7 +10,7 @@ The database (`index.db`, exported as `.ardb`) moves between machines and betwee
 ## Model
 
 - `meta.schema_version` is an integer. The app knows `CURRENT_SCHEMA_VERSION`.
-- Migrations are **forward-only**, one per version step: `src/ard/core/db/migrations/v<NNNN>_<short_name>.py` (e.g. `v0003_add_seek_warning.py`), exposing `upgrade(conn: sqlite3.Connection) -> None`.
+- Migrations are **forward-only**, one per version step: `src/ard/core/db/migrations/v<NNNN>_<short_name>.py` (e.g. `v0003_add_seek_warning.py`), exposing `upgrade(conn: sqlite3.Connection) -> None`, and registered by hand in `MIGRATIONS` (`ard.core.db.migrations`, LLD §4.3) together with bumping `schema.CURRENT_SCHEMA_VERSION`.
 - A fresh database is created from the current DDL. An existing one is upgraded by running every migration with version > stored version, **each in its own transaction**, setting `schema_version` at the end of that same transaction.
 - **Opening** a DB with an older schema: back it up (`index.db.bak-<date>`), then migrate.
 - **Opening or importing** a DB with a **newer** schema: refuse with the message "zaktualizuj aplikację" and never touch the file.
@@ -47,3 +47,5 @@ The database (`index.db`, exported as `.ardb`) moves between machines and betwee
 - Never use `DROP TABLE` / `DROP COLUMN` without the user's explicit approval.
 - Never bump `schema_version` without a migration and a test for it.
 - Never let a migration depend on application code that may change later (models, current dataclasses). Migrations use plain SQL and minimal Python.
+- Never call `conn.executescript` (or `COMMIT`) inside `upgrade`: it ends the step's transaction, and the runner rejects the step. Run a multi-statement script with `for sql in schema.statements(script): conn.execute(sql)`.
+- Never rebuild a table (create new, copy, `DROP` old, rename) without `foreign_keys_off=True` on the `Migration`: with foreign keys on, `DROP TABLE recordings` cascade-deletes all segments and chunks.

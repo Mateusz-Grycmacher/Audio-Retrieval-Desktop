@@ -37,7 +37,8 @@ fix/…          ──PR──────────────────�
   | `!` (breaking) | major (before 1.0.0: minor) |
   | other types | none |
 - Code, its tests and the `docs/LLD.md` update go into **one** commit. Unrelated changes go into separate commits.
-- **Never by hand:** version bumps, `chore: release …` commits, tags, edits of released `docs/CHANGELOG.md` sections, or commits on `main`.
+- **Never by hand:** version bumps, `chore: release …` commits, version tags (`v*`), edits of released `docs/CHANGELOG.md` sections, or commits on `main`.
+- **Test-data tags** (`testdata-v<N>`, ADR-0019) carry the synthetic lecture set as a release asset. They are created only by the dataset workflow, never by hand, and do not match the `v{version}` tag format of python-semantic-release, so they do not affect versions.
 
 Full rules: `.claude/skills/conventional-commit/SKILL.md`.
 
@@ -96,7 +97,7 @@ A release is prepared on `dev` with the `release` skill. Merging the release PR 
 1. Download the final installers from the GitHub Release.
 2. Assemble the delivery folder `ARD-<version>/`:
    - the installer(s);
-   - `AKTUALIZACJA.txt` (Polish: what's new, update steps, rollback steps);
+   - `AKTUALIZACJA.txt` (Polish: what's new, update steps, rollback steps, and how to pass the SmartScreen warning of the unsigned installer, ADR-0021);
    - `ARD-models-<pack version>.zip`, only if the release needs a newer model pack.
 3. Hand it over manually (USB drive, cloud link, network share).
 
