@@ -21,7 +21,7 @@ Conventions:
 
 ## 1. Package structure `[in progress]`
 
-The skeleton exists (M0): every module below is present, with a docstring only unless its section is marked `[implemented]` or `[in progress]` (M1 so far: `core/errors.py`, §9.1; `core/appdirs.py`, §2.1; the data model, validation, loading and saving in `core/config.py`, §2.2–§2.4; the relative paths, root folder and name validation in `core/paths.py`, §3.1–§3.3; the platform layer in `core/platform/`, §3.4; the database connections, lock, schema, migrations, backups and repositories in `core/db/connection.py`, `lock.py`, `schema.py`, `migrations/`, `backups.py`, `types.py` and `repo.py`, §4.1–§4.4, §4.6; device detection and the model registry in `core/models/device.py` and `registry.py`, §5.1–§5.2; the error messages in `ui/strings.py`, §9.2). `__main__.py` parses the commands and reports them as not implemented. The import directions are enforced by `lint-imports` (contracts in `pyproject.toml`).
+The skeleton exists (M0): every module below is present, with a docstring only unless its section is marked `[implemented]` or `[in progress]` (M1 so far: `core/errors.py`, §9.1; `core/appdirs.py`, §2.1; the data model, validation, loading and saving in `core/config.py`, §2.2–§2.4; the relative paths, root folder and name validation in `core/paths.py`, §3.1–§3.3; the platform layer in `core/platform/`, §3.4; the database connections, lock, schema, migrations, backups and repositories in `core/db/connection.py`, `lock.py`, `schema.py`, `migrations/`, `backups.py`, `types.py` and `repo.py`, §4.1–§4.4, §4.6; device detection and the model registry in `core/models/device.py` and `registry.py`, §5.1–§5.2; the error messages in `ui/strings.py`, §9.2). `__main__.py` parses the commands, prints the version (`--version`) and runs `selftest` (§11.3); the other commands are reported as not implemented. The import directions are enforced by `lint-imports` (contracts in `pyproject.toml`).
 
 ```
 src/ard/
@@ -1292,7 +1292,7 @@ The „Pełna weryfikacja modeli” (*Full model verification*) button runs `reg
 
 ## 10. Tests `[in progress]`
 
-Exists: the directory layout, the pytest configuration (§10.1), the `ard_home` fixture, the platform-marker hook, unit tests from M1 (`tests/unit/test_errors.py`, `test_appdirs.py`, `test_paths_rel.py` and `test_paths_names.py` (both with Hypothesis property tests), `test_paths_root.py`, `test_paths_structure.py`, `test_platform.py`, `test_config_validate.py` (with a Hypothesis property test that `validate` never raises), `test_config_load.py` (with a Hypothesis property test that `load_config` never raises on arbitrary file content), `test_config_save.py` (with a Hypothesis property test that `save_config` then `load_config` round-trips valid configs), `test_config_store.py`, `test_db_open.py`, `test_db_schema.py`, `test_db_migrations.py` (migrations injected with monkeypatch, since `MIGRATIONS` is empty), `test_db_transaction.py`, `test_db_backups.py`, `test_db_lock.py` (real OS locks via `platform.current()`; symlink cases skip where symlinks are unavailable), `test_db_repo_reads.py`, `test_db_repo_writes.py` and `test_db_repo_index.py` (a real database; KNN through `chunks_vec`; stage B rows inserted by raw SQL through `tests/dbdata.py`; every transition, nothing written on `InvalidTransition`, `ValueError` or a failure injected by a trigger), `test_models_device.py` (`FakeGpuProbe`, `FakeClock` and `FakePlatform.cuda_report`; the `NvmlProbe` tests replace the pynvml functions, so no real NVML call is made), `test_models_registry.py` (synthetic packs in `tmp_path` with small files and their SHA-256; symlink cases skip where symlinks are unavailable)), `tests/integration/test_db_portable.py` with `tests/portable_db.py` (a database built through the public repository API with NFD-written Polish paths; a same-OS round trip always runs, the cross-OS build and open only with `ARD_PORTABLE_DB_OUT` / `ARD_PORTABLE_DB` set, §10.6), the first integration test `tests/integration/test_db_lock_processes.py` (a spawned child holds `lock_db`; the parent gets `DbLocked` with the database path, and can lock again after the child closes the lock or is killed, retrying for up to 5 s because Windows releases a killed holder late), the `fake_platform` fixture, `FakePlatform`, `FakeGpuProbe` and `FakeClock` (§10.2, §10.3), the `tests/dbdata.py` helpers (§10.2) and the CI workflow (§10.6). Missing: the other fixtures (§10.2, including `db`, `schema_fixture` and `fake_clock`), the other fakes (§10.3), the media manifest (§10.5) and the release workflows (§10.7).
+Exists: the directory layout, the pytest configuration (§10.1), the `ard_home` fixture, the platform-marker hook, unit tests from M1 (`tests/unit/test_errors.py`, `test_appdirs.py`, `test_paths_rel.py` and `test_paths_names.py` (both with Hypothesis property tests), `test_paths_root.py`, `test_paths_structure.py`, `test_platform.py`, `test_config_validate.py` (with a Hypothesis property test that `validate` never raises), `test_config_load.py` (with a Hypothesis property test that `load_config` never raises on arbitrary file content), `test_config_save.py` (with a Hypothesis property test that `save_config` then `load_config` round-trips valid configs), `test_config_store.py`, `test_db_open.py`, `test_db_schema.py`, `test_db_migrations.py` (migrations injected with monkeypatch, since `MIGRATIONS` is empty), `test_db_transaction.py`, `test_db_backups.py`, `test_db_lock.py` (real OS locks via `platform.current()`; symlink cases skip where symlinks are unavailable), `test_db_repo_reads.py`, `test_db_repo_writes.py` and `test_db_repo_index.py` (a real database; KNN through `chunks_vec`; stage B rows inserted by raw SQL through `tests/dbdata.py`; every transition, nothing written on `InvalidTransition`, `ValueError` or a failure injected by a trigger), `test_models_device.py` (`FakeGpuProbe`, `FakeClock` and `FakePlatform.cuda_report`; the `NvmlProbe` tests replace the pynvml functions, so no real NVML call is made), `test_models_registry.py` (synthetic packs in `tmp_path` with small files and their SHA-256; symlink cases skip where symlinks are unavailable), `test_selftest.py` (fake checks; one `slow` test runs the real self-test)), `tests/integration/test_db_portable.py` with `tests/portable_db.py` (a database built through the public repository API with NFD-written Polish paths; a same-OS round trip always runs, the cross-OS build and open only with `ARD_PORTABLE_DB_OUT` / `ARD_PORTABLE_DB` set, §10.6), the first integration test `tests/integration/test_db_lock_processes.py` (a spawned child holds `lock_db`; the parent gets `DbLocked` with the database path, and can lock again after the child closes the lock or is killed, retrying for up to 5 s because Windows releases a killed holder late), the `fake_platform` fixture, `FakePlatform`, `FakeGpuProbe` and `FakeClock` (§10.2, §10.3), the `tests/dbdata.py` helpers (§10.2) and the CI workflow (§10.6). Missing: the other fixtures (§10.2, including `db`, `schema_fixture` and `fake_clock`), the other fakes (§10.3), the media manifest (§10.5) and the release workflows (§10.7).
 
 Tests cover the meaningful parts of the project (ADR-0012): pure logic, the DB layer, the cross-cutting invariants, GUI state mapping, security-relevant input handling and bug fixes. Those parts follow **TDD**: test first, then implementation. Scaffolding, thin library wrappers, widget layout, spikes, packaging and `tools/` have no tests. The process is described by the skill `.claude/skills/tdd/SKILL.md`.
 
@@ -1471,7 +1471,7 @@ parse_squash_commits = false
 
 ## 11. Build and packaging `[in progress]`
 
-Exists: the project, dependencies and tool configuration (§11.0). Missing: `ard/compat.py` and „Co nowego” (§11.1), packaging (§11.2), the self-test (§11.3).
+Exists: the project, dependencies and tool configuration (§11.0). The self-test (§11.3) exists. Missing: `ard/compat.py` and „Co nowego” (§11.1), packaging (§11.2).
 
 ### 11.0 Project and dependencies `[implemented]`
 
@@ -1507,7 +1507,7 @@ PyInstaller `onedir` builds on each OS, then one package per OS. Build tools are
 - **Inno Setup** (`build/windows/ard.iss`, `ISCC /DAppVersion=<version>`): per-user install (`PrivilegesRequired=lowest`, ADR-0023) into `{localappdata}\Programs\Audio Retrieval Desktop` (`DefaultDirName={autopf}\…` resolves there for a per-user install); the fixed `AppId` and the update settings of §11.1; Polish installer language (`Polish.isl`); Start menu shortcut to `ARD.exe`; uninstaller removes only `{app}`; `Compression=lzma2`, `SolidCompression=yes`, `ArchitecturesAllowed=x64compatible`. Output `ARD-Setup-<version>.exe`. Not code-signed (ADR-0021).
 - **Model pack:** TODO (M7): `tools/build_model_pack.py` (Gemma terms, NOTICE and modification note for the reranker, ADR-0015).
 
-### 11.3 Self-test (`ard.selftest`) `[design]`
+### 11.3 Self-test (`ard.selftest`) `[implemented]`
 
 `ard selftest` checks that a build can run its components. CI runs it on every built package (§10.7); on a user's machine it also helps diagnose a broken install. It is outside the layer contract (like `__main__.py`) and imports Qt and `ard.core` lazily, inside the checks.
 
@@ -1526,16 +1526,17 @@ def main(argv: Sequence[str] | None = None) -> int: ...  # 0 = all passed, 1 = a
 ```
 
 - `run_checks` runs every check in order; an exception (any `Exception`) marks that check failed with `<type>: <message>` and the next check still runs.
-- `main` prints one line per check, `ok   <name>: <detail>` or `FAIL <name>: <detail>`, then `selftest passed` or `selftest failed (<n> of <m>)`, to stdout; it uses a fresh temporary `work_dir` and removes it.
+- `main` prints one line per check, `ok   <name>: <detail>` or `FAIL <name>: <detail>`, then `selftest passed` or `selftest failed (<n> of <m>)`, to stdout; it uses a fresh temporary `work_dir` and removes it. `argv` is accepted but ignored (no options yet).
 - Default checks, in order:
   - `version`: `importlib.metadata.version("ard")`;
   - `qt`: `QT_QPA_PLATFORM=offscreen` when unset, a `QApplication`, `QtMultimedia` importable, `QMediaPlayer` created;
   - `av`: PyAV importable, its FFmpeg version;
-  - `database`: `open_db(work_dir / "selftest.db", create=True)` (§4.1) and `vec_version()`;
+  - `database`: `open_db(work_dir / "selftest.db", create=True)` (§4.1), `sqlite_version()` and `vec_version()`;
   - `onnxruntime`: the available execution providers;
   - `ctranslate2`: the CUDA device count;
-  - `device`: `detect_device` with the default config (§5.1); never fails, the detail is `cuda` or `cpu (<fallback>)`, so a machine without a GPU passes.
-- `ard --version` prints `ard <version>` and exits 0.
+  - `device`: `detect_device("auto")` (§5.1); never fails, the detail is `cuda` or `cpu (<fallback>)`, so a machine without a GPU passes. NVML does not honour `CUDA_VISIBLE_DEVICES`, so hiding the GPU that way still reports `cuda`.
+- `ard --version` prints `ard <version>` and exits 0 (argparse `version` action, `SystemExit(0)`). Without distribution metadata the version is `0.0.0+unknown` (frozen builds carry it, §11.2).
+- `ard selftest` imports `ard.selftest` lazily and returns `selftest.main([])`.
 
 ## 12. Evaluation tooling (`tools/eval`) `[design]`
 
@@ -1676,3 +1677,4 @@ queries:
 | 2026-12-07 | M1 S15: §10 and §10.6: the cross-OS database check (`tests/portable_db.py`, `tests/integration/test_db_portable.py`, the `portable-db` CI job on Windows opening a database built on Linux). |
 | 2026-12-07 | M1 close audit: status markers on §4.5, §4.7, §5.3–§5.5, §9.1–§9.5, §10.1–§10.5, §10.7, §11.0–§11.2; §4.4 stage-write wording; §9.1 `CudaLibsUnavailable` and `ModelInitFailed` references; §10.2, §10.3 existing vs missing fixtures and fakes; §10.6 coverage threshold also on `ard.core.models.registry` and `device`; §11.0 CUDA preload caller; version 0.3. |
 | 2026-12-07 | M1a design: §10.7 rewritten (`build-installers.yml`, `release-preview.yml`, `release.yml`, release PR template), §11.1 Inno Setup `AppId`, §11.2 packaging (`ard.spec`, AppImage, Inno Setup per-user install, ADR-0023), new §11.3 self-test, §8.2 placeholder window, §1 `selftest.py` |
+| 2026-12-07 | M1a S1: §11.3 self-test implemented (`ard/selftest.py`, `ard --version`, `ard selftest`); §1, §10, §11 updated |
