@@ -1480,7 +1480,7 @@ Exists: the project, dependencies and tool configuration (§11.0). The self-test
 - The CUDA 12 runtime comes from the `nvidia-*-cu12` wheels (`cuda-runtime`, `cublas`, `cudnn` 9, `cufft`, `curand`). `onnxruntime-gpu` is pinned to `>=1.26,<1.27`, the last PyPI build for CUDA 12 (1.27+ require CUDA 13; ADR-0016). The libraries must be loaded before a CUDA session is created: `platform.current().prepare_cuda_libs()` (§3.4). `detect_device` (§5.1) calls it when the GPU and driver qualify; it is not yet called at GUI or worker startup.
 - `faster-whisper` depends on the CPU-only `onnxruntime`, which installs the same import package as `onnxruntime-gpu` and would overwrite it. It is removed with a uv override (`override-dependencies = ["onnxruntime; sys_platform == 'never'"]`); `onnxruntime-gpu` provides both the CUDA and the CPU execution providers.
 - `[tool.uv] required-environments` lists Linux x86_64 and Windows AMD64, so the lock file only contains versions with wheels for both platforms. `nvidia-cublas-cu12` is held below 12.9.3 (12.9.3.x has no Windows wheel), so both platforms use the same CUDA libraries (HLD §8.2).
-- Dependency groups (never bundled): `dev` (tests, `ruff`, `mypy`, `import-linter`; installed by default), `eval` (§12), `spike` (CPU `torch` from the PyTorch CPU index, `transformers`, `onnx`, `pyinstaller`; ONNX export uses `torch.onnx.export` directly; used by `spikes/` and the model pack builder).
+- Dependency groups (never bundled): `dev` (tests, `ruff`, `mypy`, `import-linter`; installed by default), `build` (`pyinstaller`, §11.2), `eval` (§12), `spike` (CPU `torch` from the PyTorch CPU index, `transformers`, `onnx`, `pyinstaller`; ONNX export uses `torch.onnx.export` directly; used by `spikes/` and the model pack builder).
 - Tool configuration in `pyproject.toml`: pytest and coverage (§10.1), `ruff` (Markdown excluded), `mypy --strict` on `ard`, `import-linter` (§1, §12), python-semantic-release (§10.7).
 
 ### 11.1 Versions and compatibility (ADR-0008) `[design]`
@@ -1494,15 +1494,20 @@ Exists: the project, dependencies and tool configuration (§11.0). The self-test
   - A first install (no `last_seen_version`) shows nothing.
 - **Inno Setup:** a fixed `AppId` (`{65DEB03A-A761-4F3F-A3D2-F609F27719A9}`, never changed), `UsePreviousAppDir=yes`, and `CloseApplications=yes` so a running instance is closed before files are replaced. User data directories are never touched by the installer or the uninstaller.
 
-### 11.2 Packaging `[design]`
+### 11.2 Packaging `[in progress]`
 
-PyInstaller `onedir` builds on each OS, then one package per OS. Build tools are in the `build` dependency group (`pyinstaller`), never bundled.
+PyInstaller `onedir` builds on each OS, then one package per OS. Build tools are in the `build` dependency group (`pyinstaller`), never bundled. Exists: `build/ard.spec`, `build/ard_entry.py`, the icons. Missing: the AppImage and Inno Setup scripts, the model pack.
+
+Build from the repository root: `uv run --group build pyinstaller build/ard.spec --noconfirm --workpath build/.work --distpath dist` (output `dist/ard/`).
 
 - **`build/ard.spec`** (shared, per-OS branches; entry script `build/ard_entry.py` calls `ard.__main__.main()`):
   - binaries added explicitly, as found in M0: the `lib/` (Linux) or `bin/` (Windows) folders of the `nvidia-*-cu12` namespace packages (`cuda_runtime`, `nvjitlink`, `cublas`, `cufft`, `curand`, `cuda_nvrtc`, `cudnn`), `collect_dynamic_libs` of `ctranslate2` and `onnxruntime`, `sqlite_vec/vec0.*`;
   - `copy_metadata("ard")`, so `importlib.metadata.version("ard")` works frozen (§11.1); `collect_data_files("faster_whisper")`;
-  - `excludes`: `torch`, `transformers`, `onnx`, `mlflow`, `tkinter`, `scipy`, `pyarrow`, `numba`, `pandas`, `matplotlib`, Qt modules the app does not use (`QtWebEngine*`, `Qt3D*`, `QtQuick3D`, `QtPdf*`, `QtCharts`, `QtDataVisualization`, `QtGraphs`);
-  - Linux: one executable `ard`. Windows: two executables in one folder, `ARD.exe` (windowed, no console; the GUI) and `ard-cli.exe` (console; `selftest` and the CLI), sharing the same libraries.
+  - `excludes`: the dev-only libraries (`torch`, `transformers`, `onnx`, `mlflow`, `ranx`, `jiwer`, `ollama`, `pytest`, `hypothesis`, `mypy`), `tkinter`, `scipy`, `pyarrow`, `numba`, `pandas`, `matplotlib`, `IPython`, and the Qt modules the app does not use (`QtWebEngine*`, `QtWebChannel`, `QtWebSockets`, `Qt3D*`, `QtQuick3D`, `QtPdf*`, `QtCharts`, `QtDataVisualization`, `QtGraphs*`, `QtDesigner`, `QtHelp`, `QtBluetooth`, `QtNfc`, `QtPositioning`, `QtLocation`, `QtSensors`, `QtSerialPort`, `QtRemoteObjects`, `QtScxml`, `QtSql`, `QtTest`, `QtTextToSpeech`, `QtSpatialAudio`, `QtHttpServer`);
+  - `hiddenimports`: `ard.selftest`, `ard.ui.main_window` (imported lazily by `__main__`), `sqlite_vec`, `ctranslate2`, `pynvml`, `onnxruntime`, `faster_whisper`, `av`;
+  - Linux: one executable `ard`. Windows: two executables in one folder, `ARD.exe` (windowed, no console; the GUI) and `ard-cli.exe` (console; `selftest` and the CLI), sharing the same libraries; both with `build/icons/ard.ico`.
+  - Icons: `build/icons/ard.png` (256×256) and `ard.ico`.
+  - Size (Linux, 2026-12-07): `dist/ard/` 3.6 GB, of which the CUDA libraries are 2.7 GB (cuDNN 1.1 GB, cuBLAS 0.8 GB) and ONNX Runtime's CUDA provider 0.4 GB; a `tar` of it compresses to ~1.5 GiB (zstd -19 or xz -6), under the 2 GiB release asset limit.
 - **AppImage** (`build/linux/`): `build_appimage.sh <version>` copies the `onedir` output into `AppDir/usr/lib/ard/`, adds `AppRun` (runs `usr/lib/ard/ard "$@"`), `ard.desktop` and `ard.png` (256×256), and runs `appimagetool` (pinned version and SHA-256; static runtime, so no `libfuse2` is needed). Output `ARD-<version>-x86_64.AppImage`. Built in an `ubuntu:20.04` container (glibc 2.31). Desktop integration on first start is M7.
 - **Inno Setup** (`build/windows/ard.iss`, `ISCC /DAppVersion=<version>`): per-user install (`PrivilegesRequired=lowest`, ADR-0023) into `{localappdata}\Programs\Audio Retrieval Desktop` (`DefaultDirName={autopf}\…` resolves there for a per-user install); the fixed `AppId` and the update settings of §11.1; Polish installer language (`Polish.isl`); Start menu shortcut to `ARD.exe`; uninstaller removes only `{app}`; `Compression=lzma2`, `SolidCompression=yes`, `ArchitecturesAllowed=x64compatible`. Output `ARD-Setup-<version>.exe`. Not code-signed (ADR-0021).
 - **Model pack:** TODO (M7): `tools/build_model_pack.py` (Gemma terms, NOTICE and modification note for the reranker, ADR-0015).
@@ -1679,3 +1684,4 @@ queries:
 | 2026-12-07 | M1a design: §10.7 rewritten (`build-installers.yml`, `release-preview.yml`, `release.yml`, release PR template), §11.1 Inno Setup `AppId`, §11.2 packaging (`ard.spec`, AppImage, Inno Setup per-user install, ADR-0023), new §11.3 self-test, §8.2 placeholder window, §1 `selftest.py` |
 | 2026-12-07 | M1a S1: §11.3 self-test implemented (`ard/selftest.py`, `ard --version`, `ard selftest`); §1, §10, §11 updated |
 | 2026-12-07 | M1a S2: §8.2 placeholder `MainWindow` and `run_gui`, `strings.APP_TITLE` / `PLACEHOLDER`; §1 |
+| 2026-12-07 | M1a S3: §11.0 `build` group; §11.2 `build/ard.spec`, `build/ard_entry.py`, icons, excludes and hidden imports, measured size |

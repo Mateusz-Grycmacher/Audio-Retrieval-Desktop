@@ -28,7 +28,7 @@ Decisions taken when planning (2026-12-07):
 
 - [x] S1 — `ard --version` and `ard selftest`: check runner, report format, exit codes, default checks (LLD §11.3; invariants: offline, portability)
 - [x] S2 — placeholder `MainWindow` opened by `ard` / `ard gui`, text in `ui/strings.py` (LLD §8.2; depends on S1 for the version lookup)
-- [ ] S3 — `build/ard.spec` + `build/ard_entry.py`, `build` dependency group; local Linux `onedir` build passes `selftest`; size recorded (LLD §11.2; invariants: portability)
+- [x] S3 — `build/ard.spec` + `build/ard_entry.py`, `build` dependency group; local Linux `onedir` build passes `selftest`; size recorded (LLD §11.2; invariants: portability)
 - [ ] S4 — AppImage: `build/linux/` (`build_appimage.sh`, `AppRun`, `ard.desktop`, icon), built locally in `ubuntu:20.04` with Docker, `selftest` via `--appimage-extract-and-run` (LLD §11.2)
 - [ ] S5 — Inno Setup script `build/windows/ard.iss` (per-user, fixed `AppId`, Polish, shortcut) (LLD §11.1–§11.2; ADR-0023)
 - [ ] S6 — `build-installers.yml`: both builds, smoke tests, size guard, artifacts; green in CI (LLD §10.7; depends on S3–S5)
@@ -42,5 +42,7 @@ Decisions taken when planning (2026-12-07):
 - `ard/compat.py` and the „Co nowego” dialog (LLD §11.1): with the first release that has user-facing content.
 
 ## Notes
+
+- S3 (Linux, 2026-12-07): the frozen `dist/ard/` is 3.6 GB (CUDA libraries 2.7 GB) and passes `ard selftest` with `device: cuda`; build time ~30 s. A `tar` compresses to 1.52 GiB (zstd -19) / 1.47 GiB (xz -6): about 0.5 GiB below the asset limit, so the CUDA libraries leave little room for growth.
 
 - Risk: the M0 smoke package was 3.5 GB unpacked with dev-only libraries included. If a compressed package exceeds 2 GiB, the release asset upload fails; S3 measures it first.
