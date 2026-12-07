@@ -19,7 +19,7 @@ Decisions taken when planning (2026-12-07):
 - [ ] `build-installers.yml` builds the AppImage (in `ubuntu:22.04`, ADR-0024) and the Windows installer, and `ard selftest` passes on both built packages in CI (Windows: after a silent per-user install; the uninstall keeps user data).
 - [ ] Both packages are under 2 GiB (the GitHub Release asset limit), enforced in CI; sizes recorded in Notes.
 - [ ] `release-preview.yml` computes the next version, checks „Co nowego” and builds both test installers for a PR into `main`.
-- [ ] `release.yml` and the release PR template exist and match LLD §10.7 (static checks only; first run at the first release).
+- [x] `release.yml` and the release PR template exist and match LLD §10.7 (static checks only; first run at the first release). The preview command was checked locally on a branch named `main`: next version 0.1.0.
 - [ ] Manual check on the dev machine: the AppImage starts, shows the window, and `selftest` reports `device: cuda`.
 - [ ] Manual check in the Windows VM: the test installer installs without a UAC prompt, the Start menu shortcut opens the window, `ard-cli.exe selftest` passes (CPU and, with GPU passthrough, CUDA), the uninstall keeps `%LOCALAPPDATA%\AudioRetrieval`.
 - [ ] LLD §10.7, §11.1–§11.3 and `docs/WORKFLOW.md` match the files.
@@ -32,7 +32,7 @@ Decisions taken when planning (2026-12-07):
 - [ ] S4 — AppImage: `build/linux/` (`build_appimage.sh`, `AppRun`, `ard.desktop`, icon), built in `ubuntu:22.04` (CI; locally with Docker), `selftest` via `--appimage-extract-and-run` (LLD §11.2)
 - [ ] S5 — Inno Setup script `build/windows/ard.iss` (per-user, fixed `AppId`, Polish, shortcut) (LLD §11.1–§11.2; ADR-0023)
 - [ ] S6 — `build-installers.yml`: both builds, smoke tests, size guard, artifacts; green in CI (LLD §10.7; depends on S3–S5)
-- [ ] S7 — `release-preview.yml`, `release.yml`, `.github/PULL_REQUEST_TEMPLATE/release.md`; `docs/WORKFLOW.md` and the `release` skill updated (LLD §10.7)
+- [x] S7 — `release-preview.yml`, `release.yml`, `.github/PULL_REQUEST_TEMPLATE/release.md`; `docs/WORKFLOW.md` and the `release` skill updated (LLD §10.7)
 - [ ] S8 — manual installer checks on the dev machine and in the Windows VM (done criteria above)
 
 ## Deferred / out of scope

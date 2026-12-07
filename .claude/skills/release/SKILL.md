@@ -21,7 +21,7 @@ So **never** bump the version, edit released `docs/CHANGELOG.md` sections, creat
 - The milestone being released is closed (`milestone` skill), or the user accepts a release in the middle of a milestone.
 
 ## 2. Preview the version
-- Run `uv run semantic-release --noop version --print` on `dev`. If there is no tag yet, PSR starts from `0.1.0`.
+- Run `uv run --only-group release semantic-release --noop version --print` on `dev`. If there is no tag yet, PSR starts from `0.1.0`.
 - **Before 1.0.0** (`major_on_zero = false`): a breaking change bumps the minor version, `feat` bumps the minor, `fix`/`perf` bump the patch.
 - If only `docs`/`test`/`refactor`/`build`/`ci`/`chore` commits are pending, PSR will not release. Tell the user.
 - The HLD milestones name the targets "1.0-linux" (M7) and "1.0" (M9). How these map to SemVer is **confirmed with the user** at the first such release (e.g. a manual `workflow_dispatch` run with `--as-prerelease` or `--major`). Do not guess.
@@ -43,8 +43,8 @@ So **never** bump the version, edit released `docs/CHANGELOG.md` sections, creat
 - Do **not** touch `version` in `pyproject.toml` or `docs/CHANGELOG.md`: PSR updates them on `main`.
 
 ## 5. Pull request `dev` → `main`
-- Open it with `gh pr create --base main --head dev --title "release: X.Y.Z" --body-file -`, filling in the checklist from `.github/pull_request_template.md` with the results of §3 (each item ticked, or waived with the reason).
-- CI on the PR (`release-preview` job) checks three things: that the previewed version matches; that `src/ard/ui/whats_new/<version>.md` exists; and that it builds **test installers**. The test installers are named `ARD-Setup-X.Y.Z-pr<N>-<sha>.exe` / `ARD-X.Y.Z-pr<N>-<sha>-x86_64.AppImage`, are kept as workflow artifacts, and are **not for the client**.
+- Open it with `gh pr create --base main --head dev --title "release: X.Y.Z" --body-file -`, filling in the checklist from `.github/PULL_REQUEST_TEMPLATE/release.md` with the results of §3 (each item ticked, or waived with the reason).
+- CI on the PR (`release-preview` job) checks three things: that the previewed version matches; that `src/ard/ui/whats_new/<version>.md` exists; and that it builds **test installers**. The test installers carry the version `X.Y.Z.dev0+pr<N>.g<sha>` (`ARD-Setup-<that>.exe` / `ARD-<that>-x86_64.AppImage`), are kept as workflow artifacts (`windows-installer`, `appimage`) for 14 days, and are **not for the client**.
 - Download the test installers and run the checklists in §6. Report the results on the PR.
 - Tell the user the PR is ready. **Never merge it yourself.** The merge (with "Create a merge commit") is the release decision.
 
