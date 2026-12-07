@@ -16,8 +16,8 @@ Decisions taken when planning (2026-12-07):
 ## Done criteria
 
 - [x] `ard --version` and `ard selftest` work from source; the self-test logic is covered by tests (`tests/unit/test_selftest.py`; from source on the dev machine all 7 checks pass, `device: cuda`).
-- [ ] `build-installers.yml` builds the AppImage (in `ubuntu:22.04`, ADR-0024) and the Windows installer, and `ard selftest` passes on both built packages in CI (Windows: after a silent per-user install; the uninstall keeps user data).
-- [ ] Both packages are under 2 GiB (the GitHub Release asset limit), enforced in CI; sizes recorded in Notes.
+- [x] `build-installers.yml` builds the AppImage (in `ubuntu:22.04`, ADR-0024) and the Windows installer, and `ard selftest` passes on both built packages in CI (Windows: after a silent per-user install; the uninstall keeps user data). Evidence: run on `6704bcd`, all 7 checks `ok` on both (`device: cpu (no_gpu)`), „install, selftest and uninstall passed; user data kept”.
+- [x] Both packages are under 2 GiB (the GitHub Release asset limit), enforced in CI; sizes recorded in Notes.
 - [ ] `release-preview.yml` computes the next version, checks „Co nowego” and builds both test installers for a PR into `main`.
 - [x] `release.yml` and the release PR template exist and match LLD §10.7 (static checks only; first run at the first release). The preview command was checked locally on a branch named `main`: next version 0.1.0.
 - [ ] Manual check on the dev machine: the AppImage starts, shows the window, and `selftest` reports `device: cuda`.
@@ -29,9 +29,9 @@ Decisions taken when planning (2026-12-07):
 - [x] S1 — `ard --version` and `ard selftest`: check runner, report format, exit codes, default checks (LLD §11.3; invariants: offline, portability)
 - [x] S2 — placeholder `MainWindow` opened by `ard` / `ard gui`, text in `ui/strings.py` (LLD §8.2; depends on S1 for the version lookup)
 - [x] S3 — `build/ard.spec` + `build/ard_entry.py`, `build` dependency group; local Linux `onedir` build passes `selftest`; size recorded (LLD §11.2; invariants: portability)
-- [ ] S4 — AppImage: `build/linux/` (`build_appimage.sh`, `AppRun`, `ard.desktop`, icon), built in `ubuntu:22.04` (CI; locally with Docker), `selftest` via `--appimage-extract-and-run` (LLD §11.2)
-- [ ] S5 — Inno Setup script `build/windows/ard.iss` (per-user, fixed `AppId`, Polish, shortcut) (LLD §11.1–§11.2; ADR-0023)
-- [ ] S6 — `build-installers.yml`: both builds, smoke tests, size guard, artifacts; green in CI (LLD §10.7; depends on S3–S5)
+- [x] S4 — AppImage: `build/linux/` (`build_appimage.sh`, `AppRun`, `ard.desktop`, icon), built in `ubuntu:22.04` (CI; locally with Docker), `selftest` via `--appimage-extract-and-run` (LLD §11.2)
+- [x] S5 — Inno Setup script `build/windows/ard.iss` (per-user, fixed `AppId`, Polish, shortcut) (LLD §11.1–§11.2; ADR-0023)
+- [x] S6 — `build-installers.yml`: both builds, smoke tests, size guard, artifacts; green in CI (LLD §10.7; depends on S3–S5)
 - [x] S7 — `release-preview.yml`, `release.yml`, `.github/PULL_REQUEST_TEMPLATE/release.md`; `docs/WORKFLOW.md` and the `release` skill updated (LLD §10.7)
 - [ ] S8 — manual installer checks on the dev machine and in the Windows VM (done criteria above)
 
@@ -47,3 +47,5 @@ Decisions taken when planning (2026-12-07):
 - S6 (CI, 2026-12-07): the first AppImage was 1.84 GiB with the default squashfs settings; zstd level 19 with 1 MiB blocks gives 1.72 GiB (built locally from the S3 package; the AppImage self-test on the dev machine passes with `device: cuda` in 4.7 s). The container lacked `libpulse` and GLib for QtMultimedia; both are now installed for the build.
 
 - Risk: the M0 smoke package was 3.5 GB unpacked with dev-only libraries included. If a compressed package exceeds 2 GiB, the release asset upload fails; S3 measures it first.
+- CI sizes (2026-12-08): AppImage 1 807 211 000 B (1.68 GiB, `6704bcd`), Windows installer 1 428 702 387 B (1.33 GiB, `34599ab`). Build times ~20 min (AppImage) and ~35 min (Windows, including install and uninstall). On Windows the bundled SQLite is 3.49.1 (from the Python build), on Linux 3.53.1.
+- First CI build found that PySide6 ≥ 6.10 needs glibc 2.34: ADR-0024 raised the Linux minimum and moved the build to `ubuntu:22.04`.
