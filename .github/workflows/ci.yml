@@ -104,4 +104,4 @@ jobs:
       - name: Logic modules at least 85 % (ADR-0012)
         run: >-
           uv run --frozen coverage report --fail-under=85
-          --include="*/ard/core/config.py,*/ard/core/paths.py,*/ard/core/db/*,*/ard/core/text/*,*/ard/core/models/mode_manager.py,*/ard/ingest/chunking.py,*/ard/ingest/glossary.py,*/ard/ingest/pipeline.py,*/ard/retrieval/*"
+          --include="*/ard/core/config.py,*/ard/core/paths.py,*/ard/core/db/*,*/ard/core/text/*,*/ard/core/models/registry.py,*/ard/core/models/device.py,*/ard/core/models/mode_manager.py,*/ard/ingest/chunking.py,*/ard/ingest/glossary.py,*/ard/ingest/pipeline.py,*/ard/retrieval/*"

@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| Version | 0.2 (M1 in progress) |
-| Date | 2026-12-04 |
+| Version | 0.3 (M1) |
+| Date | 2026-12-07 |
 | Related | [`HLD.md`](HLD.md): requirements and architecture decisions (referenced as "HLD §x") |
 
 This document describes the **implementation**: modules, classes, interfaces, data flows, formats and contracts between components. It must reflect the **current state of the code**. Every code change that changes anything described here requires an update of this file in the same commit.
@@ -691,7 +691,7 @@ def check_embedding(conn, local: IndexInfo) -> None: ...                      # 
 def mark_error(conn, recording_id: int, message: str, *, fingerprint: str) -> None: ...
 ```
 
-**Status transitions** (HLD §5 "Consistency"). A write function called on a recording that does not exist, or whose status is not in "From", raises `InvalidTransition(recording_id=…, status=<current status or "missing">)` (§4.7) and writes nothing. The stage writes (`commit_transcription`, `mark_error`, later `commit_index`) also take the `fingerprint` the worker's job was built with and raise `InvalidTransition` when the stored one differs. The status alone does not identify the job: SQLite reuses the highest `id` after a delete, and `reset_to_pending` of a `pending` recording keeps its status. Together they stop a late write of a worker whose recording was reset to another stage, replaced or deleted meanwhile (a stage B job overtaken by a full reprocess of the same unchanged file is not detected; exclusive modes allow only one worker at a time, HLD §2.1); the worker reports it as `RecordingFailed` only, without `mark_error` (§6.1, §9.1).
+**Status transitions** (HLD §5 "Consistency"). A write function called on a recording that does not exist, or whose status is not in "From", raises `InvalidTransition(recording_id=…, status=<current status or "missing">)` (§4.7) and writes nothing. The stage writes (`commit_transcription`, `commit_index`, `mark_error`) also take the `fingerprint` the worker's job was built with and raise `InvalidTransition` when the stored one differs. The status alone does not identify the job: SQLite reuses the highest `id` after a delete, and `reset_to_pending` of a `pending` recording keeps its status. Together they stop a late write of a worker whose recording was reset to another stage, replaced or deleted meanwhile (a stage B job overtaken by a full reprocess of the same unchanged file is not detected; exclusive modes allow only one worker at a time, HLD §2.1); the worker reports it as `RecordingFailed` only, without `mark_error` (§6.1, §9.1).
 
 | Function | From | To | Also, in the same transaction |
 |---|---|---|---|
@@ -724,7 +724,7 @@ def mark_error(conn, recording_id: int, message: str, *, fingerprint: str) -> No
 - Values are always bound as parameters; the `IN (…)` lists of `list_recordings` use one placeholder per value, and an empty filter returns `[]` without a query.
 - Repository writes do not touch `meta` (`updated_at` changes only with the schema, §4.3).
 
-### 4.5 Export and import (`transfer.py`)
+### 4.5 Export and import (`transfer.py`) `[design]`
 
 ```python
 def export_db(conn, dst: Path, sessions: Collection[str] | None = None) -> ExportReport: ...
@@ -801,7 +801,7 @@ def restore_backup(db_path: Path, backup: Path) -> Path: ...      # returns the 
   - A failed copy removes the `.tmp` and its `-journal`/`-wal`/`-shm`, prunes nothing and propagates. Leftovers of a backup that was killed before its rename (`<db>.bak-<stamp>[-n].tmp[-wal|-shm|-journal]`, each a full-size copy) are deleted at the start of the next `create_backup`.
   - Called so far only by `open_db` before migrations (§4.1). Missing: `list_backups`, `restore_backup`, and the calls from import and merge (§4.5).
 
-### 4.7 Errors
+### 4.7 Errors `[implemented]`
 
 All errors derive from `DbError` and are defined in `ard.core.errors` (§9.1), with the generic constructor `(detail, **params)`:
 - `NotAnArdDatabase`;
@@ -1004,7 +1004,7 @@ def install_pack(zip_path: Path, models_dir: Path, progress: Callable[[float], N
 - **`install_pack`** `[design]` (M7) unpacks into a temporary sibling directory, runs the full check, then swaps the directories (`platform.atomic_replace` on the directory, with the old one removed afterwards). A failed or cancelled install leaves the previous pack intact.
 - A pack whose `embedding` model (id, revision, dimension) differs from the database's `meta` is installed, but the app reports that the database needs re-embedding (HLD §6.6, §8; `check_embedding`, §4.4).
 
-### 5.3 `ModeManager` (`mode_manager.py`)
+### 5.3 `ModeManager` (`mode_manager.py`) `[design]`
 
 The single owner of models and of the worker process (HLD §2.1, §2.2).
 
@@ -1085,7 +1085,7 @@ class ModeManager:
   - After the retrieval models are released, or after the worker exits, `wait_for_vram(baseline − 200 MB)` must succeed within 5 s. The margin covers the CUDA context that stays in the GUI process after its ONNX sessions are dropped (~130 MB in M0, constant over repeated cycles).
   - When it does not, the transition continues with a warning in the log and the Diagnostics report. This is only possible for the retrieval models: the worker process exit always frees its memory.
 
-### 5.4 Retrieval models (`onnx.py`)
+### 5.4 Retrieval models (`onnx.py`) `[design]`
 
 ```python
 @dataclass(frozen=True)
@@ -1099,7 +1099,7 @@ class RetrievalModels:
 - `Embedder` is also used by stage B in the worker, constructed there from the same registry entry, so documents and queries go through identical code (HLD §8.2).
 - `RetrievalLoader.unload()` drops all session references and calls `gc.collect()`. The VRAM check is done by `ModeManager`.
 
-### 5.5 Qt adapter (`ard.ui.mode_bridge`)
+### 5.5 Qt adapter (`ard.ui.mode_bridge`) `[design]`
 
 - `ModeBridge(QObject)` wraps `ModeManager`. It registers a listener and re-emits each `ModeEvent` as a Qt signal (`stateChanged`, `progress`, `promptRequired`, `error`, …) with `Qt.QueuedConnection` semantics, so slots always run in the GUI thread.
 - Widgets never call `ModeManager` directly; they go through the bridge.
@@ -1188,7 +1188,7 @@ Steps, in order: `normalize` → `bm25_candidates` and `dense_candidates` in par
 
 Implemented: §9.1 and the message lookup of §9.2 (M1). Missing: logging (§9.3), unexpected-error handling (§9.4) and the diagnostic report (§9.5).
 
-### 9.1 Exception hierarchy (`errors.py`)
+### 9.1 Exception hierarchy (`errors.py`) `[implemented]`
 
 Every **expected** failure, i.e. one the user can understand or act on, is an `ArdError`. Anything else is a bug and is handled by §9.4.
 
@@ -1207,9 +1207,9 @@ All classes are defined in `ard.core.errors`; modules that raise them re-export 
 |---|---|---|
 | `ConfigError` | `ConfigSaveFailed` (`config.save_failed`; `path`) | §2.4 |
 | `PathError` | `InvalidRelPath` (`path.invalid`), `PathOutsideRoot` (`path.outside_root`) | §3.1 |
-| `PlatformError` | `CudaLibsUnavailable` (`platform.cuda_libs`) | §3.4 |
+| `PlatformError` | `CudaLibsUnavailable` (`platform.cuda_libs`; defined, not raised yet: `prepare_cuda_libs` reports instead of raising and `detect_device` falls back; reserved for a CUDA session that fails after detection, §5.3) | §3.4 |
 | `DbError` | `NotAnArdDatabase` (`db.not_ard`), `SchemaTooNew` (`db.schema_too_new`; `found`, `supported`), `EmbeddingMismatch` (`db.embedding_mismatch`; `local`, `other`), `CorruptDatabase` (`db.corrupt`), `DbLocked` (`db.locked`; `path`), `StalePlan` (`db.stale_plan`), `InvalidTransition` (`db.invalid_transition`; `recording_id`, `status`) | §4.7 |
-| `ModelError` | `ModelMissing` (`model.missing`; `role`), `PackInvalid` (`model.pack_invalid`), `ModelInitFailed` (`model.init_failed`) | §5.2 |
+| `ModelError` | `ModelMissing` (`model.missing`; `role`), `PackInvalid` (`model.pack_invalid`), `ModelInitFailed` (`model.init_failed`) | §5.2, §5.3, §5.4 |
 | `ModeError` | `WrongMode` (`mode.wrong`), `PreflightFailed` (`mode.preflight_failed`; `reasons`: list of str) | §5.3 |
 | `IngestError` | `AudioDecodeFailed` (`ingest.audio_decode`), `AsrFailed` (`ingest.asr`), `GpuFailure` (`ingest.gpu_failure`) | §6 |
 
@@ -1219,7 +1219,9 @@ Codes match `^[a-z]+\.[a-z_]+$` and are unique. Names after the code are the mes
 - Inside the worker process, `IngestError`s for one recording end as `mark_error` + `RecordingFailed` (§4.4, §6.1), and the stage continues with the next recording. An `InvalidTransition` from a stage write (also from that `mark_error`) means the recording was reset, replaced or deleted meanwhile: it ends as `RecordingFailed` only, and the stage continues. Only `GpuFailure` ends the stage (ADR-0004).
 - Every `code` must have a message in `ard.ui.strings`. `tests/unit/test_errors.py` checks that every leaf `ArdError` subclass has a well-formed, unique `code` with a matching string whose placeholders are only that error's params.
 
-### 9.2 User-facing messages
+### 9.2 User-facing messages `[in progress]`
+
+Implemented: `ERROR_GENERIC`, `ERROR_MESSAGES` and `error_message` (`src/ard/ui/strings.py`). Missing: the GUI presentation („Szczegóły”, „Kopiuj”, status bar or dialog), M5.
 
 ```python
 # ard.ui.strings
@@ -1233,7 +1235,7 @@ def error_message(err: ArdError) -> str: ...
 - The GUI shows the Polish message for `code`, formatted with `params`. The English `detail` and the traceback go into a collapsed „Szczegóły” (*Details*) section with a „Kopiuj” (*Copy*) button.
 - Errors that do not stop work (e.g. an issue loaded from `config.toml`, a VRAM warning) go to the status bar or to a non-modal notification. Errors that need a decision use a dialog. The `PromptRequired` events of `ModeManager` (§5.3) are always dialogs.
 
-### 9.3 Logging (`logs.py`)
+### 9.3 Logging (`logs.py`) `[design]`
 
 ```python
 def setup_logging(*, level: str | None = None) -> None: ...          # GUI process and CLI
@@ -1255,7 +1257,7 @@ def worker_log_handler(queue: multiprocessing.Queue) -> logging.Handler: ...   #
 
   At `DEBUG` additionally: queries with timings per retrieval step, ASR batch sizes, VRAM readings.
 
-### 9.4 Unexpected errors
+### 9.4 Unexpected errors `[design]`
 
 - **GUI process:**
   - `sys.excepthook` and `threading.excepthook` are replaced, and Qt messages are routed to logging via `qInstallMessageHandler`.
@@ -1267,7 +1269,7 @@ def worker_log_handler(queue: multiprocessing.Queue) -> logging.Handler: ...   #
 - **`ModeManager` internal thread:** an unhandled exception becomes an `Error` event, and the manager moves to the safest reachable state: release everything, then `LOADING_RETRIEVAL`, or `IDLE` if that fails.
 - **Worker process:** an unhandled exception is sent as a `Log` message at `ERROR` with the traceback, and the process exits with code 1. The manager treats a non-zero exit code (or death by a signal) like an interruption: the current recording keeps its previous status (HLD §2.2). If the same recording makes the worker die twice in one run, it is marked `error` (`ingest.worker_crashed`), so one bad file cannot block the whole queue.
 
-### 9.5 Diagnostic report (`diagnostics.py`)
+### 9.5 Diagnostic report (`diagnostics.py`) `[design]`
 
 ```python
 def build_report(*, device: DeviceReport, registry: ModelRegistry, db_path: Path | None,
@@ -1321,7 +1323,7 @@ Tests cover the meaningful parts of the project (ADR-0012): pure logic, the DB l
   - AVI handling (HLD §6.7).
 - Quality (Recall@10, MRR, WER) is measured by `tools/eval`, not by the fast suite.
 
-### 10.1 Test dependencies and configuration
+### 10.1 Test dependencies and configuration `[implemented]`
 
 These are development-only dependencies, never bundled in the installer:
 - `pytest`;
@@ -1353,7 +1355,9 @@ markers = [
 - `hypothesis` runs with the profile `ci` (`derandomize=True`, no deadline) when `HYPOTHESIS_PROFILE=ci`, which the CI workflow sets, so property tests are deterministic.
 - Coverage (`[tool.coverage]` in `pyproject.toml`): `relative_files = true`, `source = ["ard"]`, and `[tool.coverage.paths]` maps the Linux and Windows paths to `src/ard`, so the two runners' data can be combined.
 
-### 10.2 Shared fixtures (`tests/conftest.py`, `tests/media.py`, `tests/rootfs.py`)
+### 10.2 Shared fixtures (`tests/conftest.py`, `tests/dbdata.py`, `tests/media.py`, `tests/rootfs.py`) `[in progress]`
+
+Exists: `ard_home`, `fake_platform`, `tests/dbdata.py` (and `tests/portable_db.py`, §10). Missing: `db`, `make_root` (`tests/rootfs.py`), `media.*` (`tests/media.py`), `fake_clock`, `schema_fixture`.
 
 | Fixture / helper | Provides |
 |---|---|
@@ -1368,7 +1372,9 @@ markers = [
 
 Generated media are created in `tmp_path` (or a session-scoped cache directory) and **never committed** (`.gitignore` allows only explicit tiny assets in `tests/fixtures/`).
 
-### 10.3 Fakes (`tests/fakes.py`)
+### 10.3 Fakes (`tests/fakes.py`) `[in progress]`
+
+Exists: `FakePlatform` (with `ReplaceCall`), `FakeGpuProbe`, `FakeClock`. Missing: `FakeASR`, `FakeEmbedder`, `FakeReranker`, `FakeModelLoader`, `stubborn_worker`.
 
 | Fake | Contract |
 |---|---|
@@ -1381,7 +1387,7 @@ Generated media are created in `tmp_path` (or a session-scoped cache directory) 
 | `FakePlatform` | Implements `Platform` (§3.4). `atomic_replace` records a `ReplaceCall(src, dst, src_bytes)` (the content of `src` at call time) in `replace_calls`, then raises `fail_with` if set, or else really replaces `dst` with `src`. `prepare_cuda_libs` increments `cuda_calls` and returns `cuda_report` (default: an empty successful report), `system_dirs` returns `()`; `lock_file` appends the path to `lock_calls`, then raises `lock_fail_with` if set, or else opens (creating) the file and returns a `FileLock` on it without taking an OS lock. Defined in `tests/fakes.py`, imported as `from fakes import …` (`tests/` has no `__init__.py`, so pytest puts it on `sys.path`) |
 | `stubborn_worker` | A worker entry point that ignores `cancel_event` and sleeps in a loop. It tests the `terminate()` / `kill()` path |
 
-### 10.4 Interruption and timing
+### 10.4 Interruption and timing `[design]`
 
 - **Cooperative interruption** (fakes, fast suite): for each checkpoint (switching, audio extraction, ASR, embedding, DB write), a parametrized test sets `cancel_event` and asserts:
   - the worker exits within **2 s**;
@@ -1393,7 +1399,7 @@ Generated media are created in `tmp_path` (or a session-scoped cache directory) 
 - **Chaos test** (`slow`): 50 runs of a real worker process (with fakes inside) killed at random moments (seed fixed, printed on failure). After each run it asserts `PRAGMA integrity_check == "ok"`, no partially visible recording, matching chunk/FTS/vector counts per `done` recording, and no orphaned temp files after the next start.
 - Timing assertions use **upper bounds only**, never exact durations, so slow CI runners do not cause false failures.
 
-### 10.5 Real media and models
+### 10.5 Real media and models `[design]`
 
 - **`ARD_TEST_MEDIA`** points to a directory **outside the repository** with real recordings (client samples, Polish speech). Client files never enter git.
   - The repository contains only `tests/media_manifest.toml`: a neutral ID per file (`sample_01`, …), its SHA-256 and what it covers (codec, VBR, missing index, duration). It contains **no real file names** (HLD §8.6, ADR-0011).
@@ -1411,13 +1417,13 @@ Generated media are created in `tmp_path` (or a session-scoped cache directory) 
 |---|---|---|
 | `test` | matrix `ubuntu-latest`, `windows-latest`; Python 3.12 (from `.python-version`) | Linux only: Qt system libraries (`libegl1`, `libgl1`, `libxkbcommon0`, `libxkbcommon-x11-0`, `libfontconfig1`, `libdbus-1-3`), needed by `pytest-qt` at startup; `uv sync --frozen`, `ruff check`, `ruff format --check`, `mypy`, `lint-imports` (import directions, §1), `pytest --cov=ard` (fast suite; `COVERAGE_FILE=.coverage.<os>`), `QT_QPA_PLATFORM=offscreen`, upload of the coverage file as an artifact (7 days); on Linux `ARD_PORTABLE_DB_OUT=<runner temp>/portable.db` makes `test_build_portable_db_for_other_os` build a database, uploaded as the `portable-db` artifact (7 days) |
 | `portable-db` | `windows-latest`, after `test` | Downloads `portable-db` and runs `test_portable_db_from_other_os` with `ARD_PORTABLE_DB` pointing at it: a database built on Linux opens on Windows (schema, `sqlite-vec`, `meta` and the embedding check, NFC `rel_path` lookup, segments, FTS, KNN; HLD §4.2, §6.6). With the variable set, a missing file fails instead of skipping |
-| `coverage` | `ubuntu-latest`, after `test` | `coverage combine` of both runners, full report, then `coverage report --fail-under=85 --include=<logic modules>`; **fails below 85 %** for the logic modules only (ADR-0012): `ard.core.config`, `ard.core.paths`, `ard.core.db`, `ard.core.text`, `ard.core.models.mode_manager`, `ard.ingest.chunking`, `ard.ingest.glossary`, `ard.ingest.pipeline` and `ard.retrieval`. Everything else is reported but excluded from the threshold |
+| `coverage` | `ubuntu-latest`, after `test` | `coverage combine` of both runners, full report, then `coverage report --fail-under=85 --include=<logic modules>`; **fails below 85 %** for the logic modules only (ADR-0012): `ard.core.config`, `ard.core.paths`, `ard.core.db`, `ard.core.text`, `ard.core.models.registry` (untrusted manifest), `ard.core.models.device`, `ard.core.models.mode_manager`, `ard.ingest.chunking`, `ard.ingest.glossary`, `ard.ingest.pipeline` and `ard.retrieval`. Everything else is reported but excluded from the threshold |
 
 - CI never downloads models and never needs a GPU. It only uses fakes and generated media.
 - The uv cache is enabled. Timeouts: 30 min for `test`, 15 min for `coverage` and `portable-db`.
 - `uv sync --frozen` also installs the CUDA wheels (no GPU is used); they are kept in the uv cache.
 
-### 10.7 Release workflows (ADR-0009)
+### 10.7 Release workflows (ADR-0009) `[design]`
 
 | Workflow / job | Trigger | Steps |
 |---|---|---|
@@ -1462,17 +1468,17 @@ parse_squash_commits = false
 
 Exists: the project, dependencies and tool configuration (§11.0). Missing: `ard/compat.py` and „Co nowego” (§11.1), packaging (§11.2).
 
-### 11.0 Project and dependencies
+### 11.0 Project and dependencies `[implemented]`
 
 - `pyproject.toml` (hatchling, `src/` layout), Python `>=3.12,<3.13` (`.python-version`), lock file `uv.lock`. Entry point `ard = "ard.__main__:main"`.
 - `ard.__main__.main()` calls `multiprocessing.freeze_support()`, forces the `spawn` start method and sets `HF_HUB_OFFLINE=1` before dispatching the command (`gui` by default; `ingest`, `search`, `export`, `import`).
-- The CUDA 12 runtime comes from the `nvidia-*-cu12` wheels (`cuda-runtime`, `cublas`, `cudnn` 9, `cufft`, `curand`). `onnxruntime-gpu` is pinned to `>=1.26,<1.27`, the last PyPI build for CUDA 12 (1.27+ require CUDA 13; ADR-0016). The libraries must be loaded before a CUDA session is created: `platform.current().prepare_cuda_libs()` (§3.4, implemented in M1; not yet called at GUI or worker startup).
+- The CUDA 12 runtime comes from the `nvidia-*-cu12` wheels (`cuda-runtime`, `cublas`, `cudnn` 9, `cufft`, `curand`). `onnxruntime-gpu` is pinned to `>=1.26,<1.27`, the last PyPI build for CUDA 12 (1.27+ require CUDA 13; ADR-0016). The libraries must be loaded before a CUDA session is created: `platform.current().prepare_cuda_libs()` (§3.4). `detect_device` (§5.1) calls it when the GPU and driver qualify; it is not yet called at GUI or worker startup.
 - `faster-whisper` depends on the CPU-only `onnxruntime`, which installs the same import package as `onnxruntime-gpu` and would overwrite it. It is removed with a uv override (`override-dependencies = ["onnxruntime; sys_platform == 'never'"]`); `onnxruntime-gpu` provides both the CUDA and the CPU execution providers.
 - `[tool.uv] required-environments` lists Linux x86_64 and Windows AMD64, so the lock file only contains versions with wheels for both platforms. `nvidia-cublas-cu12` is held below 12.9.3 (12.9.3.x has no Windows wheel), so both platforms use the same CUDA libraries (HLD §8.2).
 - Dependency groups (never bundled): `dev` (tests, `ruff`, `mypy`, `import-linter`; installed by default), `eval` (§12), `spike` (CPU `torch` from the PyTorch CPU index, `transformers`, `onnx`, `pyinstaller`; ONNX export uses `torch.onnx.export` directly; used by `spikes/` and the model pack builder).
 - Tool configuration in `pyproject.toml`: pytest and coverage (§10.1), `ruff` (Markdown excluded), `mypy --strict` on `ard`, `import-linter` (§1, §12), python-semantic-release (§10.7).
 
-### 11.1 Versions and compatibility (ADR-0008)
+### 11.1 Versions and compatibility (ADR-0008) `[design]`
 
 - The single source of the app version is `version` in `pyproject.toml`, read at runtime with `importlib.metadata.version("ard")`. It is changed only by python-semantic-release on `main` (§10.7, ADR-0009).
 - `ard/compat.py` declares:
@@ -1483,7 +1489,7 @@ Exists: the project, dependencies and tool configuration (§11.0). Missing: `ard
   - A first install (no `last_seen_version`) shows nothing.
 - **Inno Setup:** a fixed `AppId` (a GUID, never changed), `UsePreviousAppDir=yes`, and `CloseApplications=yes` so a running instance is closed before files are replaced. User data directories are never touched by the installer or the uninstaller.
 
-### 11.2 Packaging
+### 11.2 Packaging `[design]`
 
 - TODO: `ard.spec`, AppImage, Inno Setup, model pack build (Gemma terms, NOTICE and modification note for the reranker, ADR-0015).
 - M0 findings for `ard.spec`: `collect_dynamic_libs` does not find the `nvidia-*-cu12` namespace packages, and `sqlite_vec/vec0.*` is not collected automatically; both are added explicitly (`spikes/m0/smoke.spec`).
@@ -1626,3 +1632,4 @@ queries:
 | 2026-12-07 | M1 S13: §5 in progress; §5.1 implemented (`detect_device` with ordered rules and a `fallback` code, CUDA libraries loaded only when the GPU and driver qualify, `min_driver` for the CPU-mode message; `GpuProbe` / `NvmlProbe` that never raise; `Clock` / `SystemClock`; `wait_for_vram` that never sleeps past the deadline, counts `None` as not freed and rejects a bad `poll_s` / `timeout_s`; probe exceptions treated as no GPU; `parse_driver_version`); §1, §10, §10.3 (`FakeGpuProbe` replacing `FakeVram`, `FakeClock`, `FakePlatform.cuda_report`) |
 | 2026-12-07 | M1 S14: §5.2 in progress (manifest `format` 1 with `dim` for the embedding model; `parse_manifest` validating the untrusted manifest, safe relative paths included; `ModelRegistry.check` with per-role `PackProblem`s, the user's choice, quick and full checks, `progress` and `cancel`, a cancelled check not stored; `model` raising `PackInvalid` or `ModelMissing(role=)`; `install_pack` and the supported-pack range check (§11.1) still design); §1 and §10 list the registry and its tests. |
 | 2026-12-07 | M1 S15: §10 and §10.6: the cross-OS database check (`tests/portable_db.py`, `tests/integration/test_db_portable.py`, the `portable-db` CI job on Windows opening a database built on Linux). |
+| 2026-12-07 | M1 close audit: status markers on §4.5, §4.7, §5.3–§5.5, §9.1–§9.5, §10.1–§10.5, §10.7, §11.0–§11.2; §4.4 stage-write wording; §9.1 `CudaLibsUnavailable` and `ModelInitFailed` references; §10.2, §10.3 existing vs missing fixtures and fakes; §10.6 coverage threshold also on `ard.core.models.registry` and `device`; §11.0 CUDA preload caller; version 0.3. |

@@ -23,6 +23,7 @@ __all__ = [
     "ROLES",
     "ModelEntry",
     "ModelFile",
+    "ModelKind",
     "ModelRegistry",
     "ModelRole",
     "PackProblem",
