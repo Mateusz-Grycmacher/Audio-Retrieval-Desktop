@@ -34,6 +34,7 @@ Rules:
 | [ADR-0020](#adr-0020-release-pipeline-built-between-m1-and-m2) | Release pipeline built between M1 and M2 | Accepted | 2026-12-03 |
 | [ADR-0021](#adr-0021-installers-are-not-code-signed) | Installers are not code-signed | Accepted | 2026-12-03 |
 | [ADR-0022](#adr-0022-enforced-source-folder-structure-recordings-by-extension-one-session-script) | Enforced source folder structure; recordings by extension, one session script | Accepted | 2026-12-03 |
+| [ADR-0023](#adr-0023-windows-installer-installs-per-user) | Windows installer installs per user | Accepted | 2026-12-07 |
 
 ---
 
@@ -534,3 +535,23 @@ The source folder has a rough structure that the app enforces.
 - Terms come from one script per session plus `glossary.txt`; a session without a script relies on `glossary.txt` or gets no hotwords.
 - DOCX text extraction needs a library; it is chosen with M4 (glossary), with the same untrusted-input rules as PDFs (R16).
 - Follow-ups: LLD §3.2 (`RootFolder` validation, skipped folders, session = folder with a recording), §3.3 (`outside_session` becomes a folder error), §6 (scan), §11 (script selection); a new M1 slice for the folder rules; the synthetic set (ADR-0019) names its PDFs as session scripts.
+
+## ADR-0023: Windows installer installs per user
+
+Status: Accepted · Date: 2026-12-07 · Supersedes: —
+Affects: HLD §3 (Windows installer), §4.1, §8.5
+
+### Context
+HLD §4.1 placed the program in `C:\Program Files\Audio Retrieval Desktop\`. Installing there needs administrator rights, so every install, update and rollback shows a UAC prompt and fails on an account without admin rights. The client updates the app alone from a delivery folder. All user data already lives in the user's `%APPDATA%` / `%LOCALAPPDATA%`.
+
+### Decision
+The Inno Setup installer installs for the current user only, into `%LOCALAPPDATA%\Programs\Audio Retrieval Desktop\` (`PrivilegesRequired=lowest`), with Start menu shortcuts and the uninstaller registered for that user. It never asks for administrator rights.
+
+### Alternatives considered
+- Per machine in `Program Files`: admin rights and a UAC prompt for every install, update and rollback.
+- Letting the installer ask (`PrivilegesRequiredOverridesAllowed=dialog`): one more choice for the client and two install paths to test.
+
+### Consequences
+- Install, update and rollback work without administrator rights.
+- The app is visible only to the Windows account that installed it; another account needs its own install.
+- The program files are writable by the user, so other software running as that user could modify them.

@@ -3,8 +3,8 @@
 
 | | |
 |---|---|
-| Version | 0.21 (draft) |
-| Date | 2026-12-04 |
+| Version | 0.22 (draft) |
+| Date | 2026-12-07 |
 | Platform | One application, **Audio Retrieval Desktop (ARD)**, **installed on Linux x64 and Windows 10/11 x64** (equal target platforms). Development happens on Linux first, then the Windows version is verified and polished (§13). Machines: Linux (dev: indexing + tests) and Windows (client: mainly search). Both machines: Lenovo Legion, RTX 3060 Laptop 6 GB, different NVIDIA driver versions; CPU fallback |
 
 > Language: all documentation is in English. Only the GUI is in Polish (R10). Polish GUI labels are quoted as they appear in the app, with an English gloss where useful.
@@ -172,7 +172,7 @@ Indexing runs in a **separate worker process** (`multiprocessing`, `spawn` start
 | Fuzzy matching | `rapidfuzz` | Post-correction of terms (optional) |
 | Packaging (shared) | PyInstaller (onedir), one `ard.spec` file with per-OS sections | Same build process on both platforms |
 | Linux installer | AppImage (`appimagetool`) from the PyInstaller output | One file, works on most distributions without root; desktop integration on first start (§8) |
-| Windows installer | Inno Setup, not code-signed (ADR-0021) | Standard installer, Start menu shortcut, uninstaller; SmartScreen warns on install |
+| Windows installer | Inno Setup, not code-signed (ADR-0021), per-user install (ADR-0023) | Standard installer, Start menu shortcut, uninstaller; no administrator rights needed; SmartScreen warns on install |
 | Developer mode | `uv sync` + `uv run ard` (from source) | Day-to-day work on the dev machine |
 | CUDA | CUDA 12 runtime from the pip wheels `nvidia-cuda-runtime-cu12`, `nvidia-cublas-cu12`, `nvidia-cudnn-cu12` (cuDNN 9), `nvidia-cufft-cu12`, `nvidia-curand-cu12`, bundled in the package / venv | Independent of any CUDA Toolkit installed on the system; only a driver ≥ the minimum is required (§8.1); CUDA 12 keeps the widest driver range (ADR-0016); shared by CTranslate2 and ONNX Runtime |
 | Project management | `uv`, `pyproject.toml`, single package `ard` | |
@@ -207,7 +207,7 @@ Paths are determined by the `platformdirs` library:
 
 | What | Windows | Linux |
 |---|---|---|
-| Program | `C:\Program Files\Audio Retrieval Desktop\` | `~/Applications/ARD-<version>-x86_64.AppImage` (dev mode: repository + `.venv`) |
+| Program | `%LOCALAPPDATA%\Programs\Audio Retrieval Desktop\` (per-user install, no administrator rights; ADR-0023) | `~/Applications/ARD-<version>-x86_64.AppImage` (dev mode: repository + `.venv`) |
 | Configuration | `%APPDATA%\AudioRetrieval\config.toml` | `~/.config/AudioRetrieval/` |
 | Models | `%LOCALAPPDATA%\AudioRetrieval\models\` | `~/.local/share/AudioRetrieval/models/` |
 | Database (default, configurable) | `%LOCALAPPDATA%\AudioRetrieval\index.db` | `~/.local/share/AudioRetrieval/index.db` |
@@ -556,7 +556,7 @@ Document embeddings are computed on Linux and query embeddings on Windows, so bo
   - `AKTUALIZACJA.txt`: a short Polish note with what changed (the same text as the „Co nowego” window), the update steps, and whether a new model pack is needed;
   - `ARD-models-<pack version>.zip`, only when the release requires a newer pack.
 - **Upgrade:**
-  - **Windows:** the installer installs over the previous version (fixed Inno Setup `AppId`) and replaces only the program files. Configuration, database and models in `%APPDATA%` / `%LOCALAPPDATA%` are kept.
+  - **Windows:** the installer installs over the previous version (fixed Inno Setup `AppId`, per-user install without administrator rights, ADR-0023) and replaces only the program files. Configuration, database and models in `%APPDATA%` / `%LOCALAPPDATA%` are kept.
   - **Linux:** the new AppImage replaces the old file. On the next start, desktop integration updates the path in `ard.desktop`.
   - The model pack is versioned independently. Each app version declares the pack versions it supports; with an unsupported pack it starts in `IDLE` and asks for the new one.
 - **Database on the first start:** a backup (`<db>.bak-<date>`), then the forward migration. An older app version refuses a newer database (§12).
