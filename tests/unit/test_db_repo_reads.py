@@ -10,10 +10,10 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from ard.core.db.types import FileInfo, RecordingRow, SegmentRow, SessionRow, Status, Word
 
 from ard.core.db import repo
 from ard.core.db.connection import open_db
+from ard.core.db.types import FileInfo, RecordingRow, SegmentRow, SessionRow, Status, Word
 from dbdata import force_status, rel, session_id, session_names, snapshot
 
 
