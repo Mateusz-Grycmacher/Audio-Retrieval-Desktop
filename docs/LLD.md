@@ -21,7 +21,7 @@ Conventions:
 
 ## 1. Package structure `[in progress]`
 
-The skeleton exists (M0): every module below is present, with a docstring only unless its section is marked `[implemented]` or `[in progress]` (M1 so far: `core/errors.py`, §9.1; `core/appdirs.py`, §2.1; the data model, validation, loading and saving in `core/config.py`, §2.2–§2.4; the relative paths, root folder and name validation in `core/paths.py`, §3.1–§3.3; the platform layer in `core/platform/`, §3.4; the database connections, lock, schema, migrations, backups and repositories in `core/db/connection.py`, `lock.py`, `schema.py`, `migrations/`, `backups.py`, `types.py` and `repo.py`, §4.1–§4.4, §4.6; device detection and the model registry in `core/models/device.py` and `registry.py`, §5.1–§5.2; the error messages in `ui/strings.py`, §9.2). `__main__.py` parses the commands, prints the version (`--version`) and runs `selftest` (§11.3); the other commands are reported as not implemented. The import directions are enforced by `lint-imports` (contracts in `pyproject.toml`).
+The skeleton exists (M0): every module below is present, with a docstring only unless its section is marked `[implemented]` or `[in progress]` (M1 so far: `core/errors.py`, §9.1; `core/appdirs.py`, §2.1; the data model, validation, loading and saving in `core/config.py`, §2.2–§2.4; the relative paths, root folder and name validation in `core/paths.py`, §3.1–§3.3; the platform layer in `core/platform/`, §3.4; the database connections, lock, schema, migrations, backups and repositories in `core/db/connection.py`, `lock.py`, `schema.py`, `migrations/`, `backups.py`, `types.py` and `repo.py`, §4.1–§4.4, §4.6; device detection and the model registry in `core/models/device.py` and `registry.py`, §5.1–§5.2; the error messages in `ui/strings.py`, §9.2). `__main__.py` parses the commands, prints the version (`--version`), runs `selftest` (§11.3) and opens the placeholder window for `gui` (§8.2); the other commands are reported as not implemented. The import directions are enforced by `lint-imports` (contracts in `pyproject.toml`).
 
 ```
 src/ard/
@@ -1184,7 +1184,7 @@ Steps, in order: `normalize` → `bm25_candidates` and `dense_candidates` in par
 - `SearchTab`, `IngestTab`, `PlayerWidget` (QMediaPlayer + synchronized transcript).
 - `strings.py`: all GUI texts, in Polish; error messages by `ArdError.code` (§9.2).
 - TODO: mapping `ModeManager` states to widget states, handling of the `ard://` scheme.
-- Until M5 (M1a): `ard` / `ard gui` opens a placeholder `MainWindow` (`ui/main_window.py`) with the title „Audio Retrieval Desktop” and the text `strings.PLACEHOLDER` (the version and a note that the app is under construction), so an installed build shows something.
+- Until M5 (M1a, implemented): `ard` / `ard gui` calls `run_gui(version: str) -> int` in `ui/main_window.py`, which shows a placeholder `MainWindow(version)` (title `strings.APP_TITLE`, „Audio Retrieval Desktop”; centred text `strings.PLACEHOLDER`, „Wersja {version}. Aplikacja jest w budowie.”) and runs the Qt event loop, so an installed build shows something. No tests (widget layout, ADR-0012).
 
 ## 9. Error handling and logging (`ard.core.errors`, `ard.core.logs`, `ard.core.diagnostics`) `[in progress]`
 
@@ -1678,3 +1678,4 @@ queries:
 | 2026-12-07 | M1 close audit: status markers on §4.5, §4.7, §5.3–§5.5, §9.1–§9.5, §10.1–§10.5, §10.7, §11.0–§11.2; §4.4 stage-write wording; §9.1 `CudaLibsUnavailable` and `ModelInitFailed` references; §10.2, §10.3 existing vs missing fixtures and fakes; §10.6 coverage threshold also on `ard.core.models.registry` and `device`; §11.0 CUDA preload caller; version 0.3. |
 | 2026-12-07 | M1a design: §10.7 rewritten (`build-installers.yml`, `release-preview.yml`, `release.yml`, release PR template), §11.1 Inno Setup `AppId`, §11.2 packaging (`ard.spec`, AppImage, Inno Setup per-user install, ADR-0023), new §11.3 self-test, §8.2 placeholder window, §1 `selftest.py` |
 | 2026-12-07 | M1a S1: §11.3 self-test implemented (`ard/selftest.py`, `ard --version`, `ard selftest`); §1, §10, §11 updated |
+| 2026-12-07 | M1a S2: §8.2 placeholder `MainWindow` and `run_gui`, `strings.APP_TITLE` / `PLACEHOLDER`; §1 |

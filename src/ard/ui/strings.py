@@ -10,6 +10,9 @@ from typing import Any
 
 from ard.core.errors import ArdError
 
+APP_TITLE = "Audio Retrieval Desktop"
+PLACEHOLDER = "Wersja {version}.\n\nAplikacja jest w budowie."
+
 ERROR_GENERIC = "Wystąpił błąd. Szczegóły są w dzienniku aplikacji."
 
 ERROR_MESSAGES: dict[str, str] = {

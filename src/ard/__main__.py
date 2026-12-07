@@ -48,6 +48,10 @@ def main(argv: list[str] | None = None) -> int:
         from ard import selftest
 
         return selftest.main([])
+    if command == "gui":
+        from ard.ui.main_window import run_gui
+
+        return run_gui(_version())
     print(f"ard {command}: not implemented yet", file=sys.stderr)
     return 2
 
