@@ -13,5 +13,5 @@ docker run --rm \
   -v ard-uv-cache:/root/.cache/uv \
   -e UV_PROJECT_ENVIRONMENT=/opt/venv \
   -e UV_PYTHON_INSTALL_DIR=/root/.cache/uv/python \
-  ubuntu:20.04 \
+  ubuntu:22.04 \
   bash -c "build/linux/container_build.sh '$version'; status=\$?; chown -R $(id -u):$(id -g) dist build/.work; exit \$status"

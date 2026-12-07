@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the AppImage inside ubuntu:20.04 (glibc 2.31, HLD §8.3; LLD §11.2), then run its
+# Build the AppImage inside ubuntu:22.04 (oldest supported, HLD §8, ADR-0024; LLD §11.2), then run its
 # self-test. Used by CI (job container) and locally through build/linux/docker_build.sh.
 # Usage (repository root, inside the container, uv on PATH): build/linux/container_build.sh <version>
 set -euo pipefail

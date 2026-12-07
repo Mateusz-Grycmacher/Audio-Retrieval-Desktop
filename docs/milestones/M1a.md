@@ -16,7 +16,7 @@ Decisions taken when planning (2026-12-07):
 ## Done criteria
 
 - [x] `ard --version` and `ard selftest` work from source; the self-test logic is covered by tests (`tests/unit/test_selftest.py`; from source on the dev machine all 7 checks pass, `device: cuda`).
-- [ ] `build-installers.yml` builds the AppImage (in `ubuntu:20.04`) and the Windows installer, and `ard selftest` passes on both built packages in CI (Windows: after a silent per-user install; the uninstall keeps user data).
+- [ ] `build-installers.yml` builds the AppImage (in `ubuntu:22.04`, ADR-0024) and the Windows installer, and `ard selftest` passes on both built packages in CI (Windows: after a silent per-user install; the uninstall keeps user data).
 - [ ] Both packages are under 2 GiB (the GitHub Release asset limit), enforced in CI; sizes recorded in Notes.
 - [ ] `release-preview.yml` computes the next version, checks „Co nowego” and builds both test installers for a PR into `main`.
 - [ ] `release.yml` and the release PR template exist and match LLD §10.7 (static checks only; first run at the first release).
@@ -29,7 +29,7 @@ Decisions taken when planning (2026-12-07):
 - [x] S1 — `ard --version` and `ard selftest`: check runner, report format, exit codes, default checks (LLD §11.3; invariants: offline, portability)
 - [x] S2 — placeholder `MainWindow` opened by `ard` / `ard gui`, text in `ui/strings.py` (LLD §8.2; depends on S1 for the version lookup)
 - [x] S3 — `build/ard.spec` + `build/ard_entry.py`, `build` dependency group; local Linux `onedir` build passes `selftest`; size recorded (LLD §11.2; invariants: portability)
-- [ ] S4 — AppImage: `build/linux/` (`build_appimage.sh`, `AppRun`, `ard.desktop`, icon), built locally in `ubuntu:20.04` with Docker, `selftest` via `--appimage-extract-and-run` (LLD §11.2)
+- [ ] S4 — AppImage: `build/linux/` (`build_appimage.sh`, `AppRun`, `ard.desktop`, icon), built in `ubuntu:22.04` (CI; locally with Docker), `selftest` via `--appimage-extract-and-run` (LLD §11.2)
 - [ ] S5 — Inno Setup script `build/windows/ard.iss` (per-user, fixed `AppId`, Polish, shortcut) (LLD §11.1–§11.2; ADR-0023)
 - [ ] S6 — `build-installers.yml`: both builds, smoke tests, size guard, artifacts; green in CI (LLD §10.7; depends on S3–S5)
 - [ ] S7 — `release-preview.yml`, `release.yml`, `.github/PULL_REQUEST_TEMPLATE/release.md`; `docs/WORKFLOW.md` and the `release` skill updated (LLD §10.7)
