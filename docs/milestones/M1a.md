@@ -44,5 +44,6 @@ Decisions taken when planning (2026-12-07):
 ## Notes
 
 - S3 (Linux, 2026-12-07): the frozen `dist/ard/` is 3.6 GB (CUDA libraries 2.7 GB) and passes `ard selftest` with `device: cuda`; build time ~30 s. A `tar` compresses to 1.52 GiB (zstd -19) / 1.47 GiB (xz -6): about 0.5 GiB below the asset limit, so the CUDA libraries leave little room for growth.
+- S6 (CI, 2026-12-07): the first AppImage was 1.84 GiB with the default squashfs settings; zstd level 19 with 1 MiB blocks gives 1.72 GiB (built locally from the S3 package; the AppImage self-test on the dev machine passes with `device: cuda` in 4.7 s). The container lacked `libpulse` and GLib for QtMultimedia; both are now installed for the build.
 
 - Risk: the M0 smoke package was 3.5 GB unpacked with dev-only libraries included. If a compressed package exceeds 2 GiB, the release asset upload fails; S3 measures it first.

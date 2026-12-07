@@ -41,6 +41,10 @@ ln -s ard.png "$appdir/.DirIcon"
 out="$dist/ARD-$version-x86_64.AppImage"
 rm -f "$out"
 # No FUSE in containers: run appimagetool extracted.
-ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$tools/appimagetool" --no-appstream \
+# zstd level 19 with 1 MiB blocks: ~20 % smaller than the default, so the file stays well
+# below the 2 GiB release asset limit (the CUDA libraries are most of it).
+ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$tools/appimagetool" --no-appstream --comp zstd \
+  --mksquashfs-opt -Xcompression-level --mksquashfs-opt 19 \
+  --mksquashfs-opt -b --mksquashfs-opt 1M \
   --runtime-file "$tools/runtime-x86_64" "$appdir" "$out"
 echo "$out"
