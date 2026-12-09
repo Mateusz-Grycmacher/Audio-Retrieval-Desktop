@@ -3,7 +3,7 @@
 
 | | |
 |---|---|
-| Version | 0.28 (draft) |
+| Version | 0.29 (draft) |
 | Date | 2026-12-09 |
 | Platform | One application, **Audio Retrieval Desktop (ARD)**, **installed on Linux x64 and Windows 10/11 x64** (equal target platforms). Development happens on Linux first, then the Windows version is verified and polished (§13). Machines: Linux (dev: indexing + tests) and Windows (client: mainly search). Both machines: Lenovo Legion, RTX 3060 Laptop 6 GB, different NVIDIA driver versions; CPU fallback |
 
@@ -429,7 +429,7 @@ query (word / phrase / sentence / description)
 | Session | `Session_2026-01-15` |
 | File | `lecture_02.mp4` |
 | Range | `00:47:12 – 00:47:58` |
-| Fragment | chunk text with the matched words **highlighted** (by stems) |
+| Fragment | chunk text with the matched words **highlighted** (by lemmas and surface forms) |
 | Link | `ard://open?path=Session_2026-01-15/lecture_02.mp4&t=2829` (internal, handled by the app) |
 
 Clicking a result opens the recording in the built-in player at position `t`. Result context menu:
@@ -440,7 +440,7 @@ Clicking a result opens the recording in the built-in player at position `t`. Re
 ### 7.3 Timestamp precision
 
 A chunk is ~45 s long, and playback should start as close as possible to the relevant statement:
-1. Within the winning chunk, the **segment** with the most hits on the query stems is chosen. Without lexical hits, the segment with the highest embedding similarity is chosen (segment embeddings of the chunk are computed on the fly; it is only a few sentences, so the cost is negligible).
+1. Within the winning chunk, the **segment** with the most hits on the query terms is chosen. Without lexical hits, the segment with the highest embedding similarity is chosen (segment embeddings of the chunk are computed on the fly; it is only a few sentences, so the cost is negligible).
 2. Playback starts **3 s before** that segment (pre-roll, configurable).
 
 ### 7.4 GUI: main window and the „Wyszukiwanie” tab

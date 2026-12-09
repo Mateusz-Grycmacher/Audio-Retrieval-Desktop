@@ -26,7 +26,7 @@ dependencies = [
   "nvidia-ml-py>=12",
   # Storage and text
   "sqlite-vec>=0.1.6",
-  "pystempel>=1.2",
+  "morfeusz2>=1.99.16",
   "pypdfium2>=4.30",
   "wordfreq>=3.1",
   "rapidfuzz>=3.10",

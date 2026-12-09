@@ -25,10 +25,14 @@ class Migration:
     foreign_keys_off: bool = False
 
 
-from ard.core.db.migrations import v0002_app_versions_chunking_params  # noqa: E402
+from ard.core.db.migrations import (  # noqa: E402
+    v0002_app_versions_chunking_params,
+    v0003_fts_fold_diacritics,
+)
 
 MIGRATIONS: tuple[Migration, ...] = (  # versions 2..CURRENT_SCHEMA_VERSION, in order
     Migration(2, "app_versions_chunking_params", v0002_app_versions_chunking_params.upgrade),
+    Migration(3, "fts_fold_diacritics", v0003_fts_fold_diacritics.upgrade),
 )
 
 _SET_META = (

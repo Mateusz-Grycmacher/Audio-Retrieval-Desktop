@@ -21,7 +21,7 @@ Conventions:
 
 ## 1. Package structure `[in progress]`
 
-The skeleton exists (M0): every module below is present, with a docstring only unless its section is marked `[implemented]` or `[in progress]` (M1 so far: `core/errors.py`, §9.1; `core/appdirs.py`, §2.1; the data model, validation, loading and saving in `core/config.py`, §2.2–§2.4; the relative paths, root folder and name validation in `core/paths.py`, §3.1–§3.3; the platform layer in `core/platform/`, §3.4; the database connections, lock, schema, migrations, backups and repositories in `core/db/connection.py`, `lock.py`, `schema.py`, `migrations/`, `backups.py`, `types.py` and `repo.py`, §4.1–§4.4, §4.6; device detection and the model registry in `core/models/device.py` and `registry.py`, §5.1–§5.2; the error messages in `ui/strings.py`, §9.2). `__main__.py` parses the commands, prints the version (`--version`), runs `selftest` (§11.3) and opens the placeholder window for `gui` (§8.2); the other commands are reported as not implemented. The import directions are enforced by `lint-imports` (contracts in `pyproject.toml`).
+The skeleton exists (M0): every module below is present, with a docstring only unless its section is marked `[implemented]` or `[in progress]` (M1 so far: `core/errors.py`, §9.1; `core/appdirs.py`, §2.1; the data model, validation, loading and saving in `core/config.py`, §2.2–§2.4; the relative paths, root folder and name validation in `core/paths.py`, §3.1–§3.3; the platform layer in `core/platform/`, §3.4; the database connections, lock, schema, migrations, backups and repositories in `core/db/connection.py`, `lock.py`, `schema.py`, `migrations/`, `backups.py`, `types.py` and `repo.py`, §4.1–§4.4, §4.6; device detection and the model registry in `core/models/device.py` and `registry.py`, §5.1–§5.2; the text normalization and lemmatization in `core/text/normalize.py` and `lemma.py`, §7.1; the error messages in `ui/strings.py`, §9.2). `__main__.py` parses the commands, prints the version (`--version`), runs `selftest` (§11.3) and opens the placeholder window for `gui` (§8.2); the other commands are reported as not implemented. The import directions are enforced by `lint-imports` (contracts in `pyproject.toml`).
 
 ```
 src/ard/
@@ -36,7 +36,7 @@ src/ard/
 │   ├── paths.py         # RelPath, RootFolder, locate, name validation
 │   ├── platform/        # __init__.py (implementation selection), linux.py, windows.py
 │   ├── db/              # connection.py, lock.py, schema.py, migrations/, backups.py, types.py, repo.py, transfer.py
-│   ├── text/            # normalize.py, stem.py, highlight.py
+│   ├── text/            # normalize.py, lemma.py, highlight.py
 │   └── models/          # registry.py, mode_manager.py, onnx.py, device.py (no Qt)
 ├── ingest/              # scan.py, audio.py, asr.py, glossary.py, chunking.py, pipeline.py, worker.py
 ├── retrieval/           # search.py, fusion.py, rerank.py, locate.py
@@ -489,10 +489,10 @@ def lock_db(db_path: Path, *, create: bool = False) -> FileLock: ...  # DbLocked
 
 ### 4.3 Schema (`schema.py`, `migrations/`) `[implemented]`
 
-DDL, meta access, creation and migrations. The index keys (`embedding_model`, `embedding_model_revision`, `embedding_dim`) are written and checked by `commit_index` and `check_embedding` (§4.4). Schema 2 (M2 S2): per-recording app versions and chunking parameters (ADR-0025, ADR-0026).
+DDL, meta access, creation and migrations. The index keys (`embedding_model`, `embedding_model_revision`, `embedding_dim`) are written and checked by `commit_index` and `check_embedding` (§4.4). Schema 2 (M2 S2): per-recording app versions and chunking parameters (ADR-0025, ADR-0026). Schema 3 (M2 S3): the full-text index folds diacritics (ADR-0028).
 
 ```python
-CURRENT_SCHEMA_VERSION = 2
+CURRENT_SCHEMA_VERSION = 3
 DDL: str                                            # the current schema, below
 
 def read_meta(conn: sqlite3.Connection) -> dict[str, str]: ...
@@ -569,13 +569,13 @@ CREATE TABLE chunks (
   seg_from      INTEGER NOT NULL,
   seg_to        INTEGER NOT NULL,
   text          TEXT NOT NULL,
-  text_stem     TEXT NOT NULL               -- normalized and stemmed (§7)
+  text_stem     TEXT NOT NULL               -- surface forms and lemmas (§7.1)
 );
 CREATE INDEX ix_chunks_rec ON chunks(recording_id);
 
 CREATE VIRTUAL TABLE chunks_fts USING fts5(
   text_stem, content='chunks', content_rowid='id',
-  tokenize = 'unicode61 remove_diacritics 0'
+  tokenize = 'unicode61 remove_diacritics 2'   -- schema 3 (ADR-0028); 0 in schemas 1–2
 );
 
 CREATE VIRTUAL TABLE chunks_vec USING vec0(
@@ -592,7 +592,9 @@ CREATE VIRTUAL TABLE chunks_vec USING vec0(
 - Filtered KNN: `WHERE embedding MATCH ? AND k = ? AND session_id IN (…)`, with every session id bound as a parameter. M0 confirmed that `IN` works on `vec0` metadata columns (sqlite-vec 0.1.9); a 50k-vector brute-force KNN takes ~0.1 s on the dev machine.
 - FTS rows (`chunks_fts`, external content) are written explicitly in the same transaction as `chunks`, without triggers.
 - **Migrations** (`db-migration` skill): one module per step, `migrations/v<NNNN>_<name>.py` with `upgrade(conn)`, registered by hand in `MIGRATIONS` (no module discovery, which is fragile in a PyInstaller bundle). A fresh database is created from `DDL` directly at `CURRENT_SCHEMA_VERSION`. `migrate` runs every migration with a version above the stored one (and not above `CURRENT_SCHEMA_VERSION`), **each in its own `transaction`**, which also sets `schema_version`, `updated_at` and `app_version`; a failing migration rolls back its step and propagates, leaving the database at the last completed version. Inside each step's transaction the stored version is read again (a step applied meanwhile by another connection is skipped). A step that ends the transaction itself (e.g. `executescript`, which COMMITs first; use `schema.statements` instead) raises `RuntimeError`. A step with `foreign_keys_off=True` (SQLite's table rebuild: new table, copy, `DROP` old, rename; with foreign keys on, `DROP TABLE` would cascade-delete `segments` and `chunks`) runs with `PRAGMA foreign_keys=OFF` set around its transaction (the pragma is a no-op inside one), and a non-empty `PRAGMA foreign_key_check` before the commit raises `sqlite3.IntegrityError` and rolls the step back; foreign keys are switched on again afterwards. `MIGRATIONS` must be contiguous from 2 to `CURRENT_SCHEMA_VERSION` (checked by a test). `open_db` makes the backup (§4.6) before the first step; `migrate` makes none itself. Migrations:
-  - **v0002 `app_versions_chunking_params`** (M2 S2; additive; `migrations/v0002_app_versions_chunking_params.py`): adds `asr_app_version`, `index_app_version` and `chunking_params` to `recordings` (all `NULL`, so existing rows mean "unknown version"); every recording that has chunks gets `chunking_params = '{"legacy_chunking_version": "<old meta.chunking_version>"}'` (`"unknown"` when the key is missing), so the mixed-parameters check (§6.4) reports it as different from the current settings (a `done` recording without chunks keeps `NULL`, counted under `""` by `chunking_summary`); the `meta` key `chunking_version` is deleted. Stored fingerprints are not touched: the scan recomputes old-format ones (§6.2). Fixtures: `tests/fixtures/db/schema_v1.sql` and `schema_v2.sql`, loaded by `tests/dbdata.py::build_schema_db`; a chain test migrates every stored fixture to the current schema.
+  - **v0002 `app_versions_chunking_params`** (M2 S2; additive; `migrations/v0002_app_versions_chunking_params.py`): adds `asr_app_version`, `index_app_version` and `chunking_params` to `recordings` (all `NULL`, so existing rows mean "unknown version"); every recording that has chunks gets `chunking_params = '{"legacy_chunking_version": "<old meta.chunking_version>"}'` (`"unknown"` when the key is missing), so the mixed-parameters check (§6.4) reports it as different from the current settings (a `done` recording without chunks keeps `NULL`, counted under `""` by `chunking_summary`); the `meta` key `chunking_version` is deleted. Stored fingerprints are not touched: the scan recomputes old-format ones (§6.2).
+  - **v0003 `fts_fold_diacritics`** (M2 S3; `migrations/v0003_fts_fold_diacritics.py`): drops `chunks_fts` and creates it again with `remove_diacritics 2` (ADR-0028), then fills it with `INSERT INTO chunks_fts(chunks_fts) VALUES ('rebuild')` from `chunks.text_stem`. Plain SQL; `text_stem` itself is not recomputed (no released version wrote it, ADR-0028). 
+  Fixtures: `tests/fixtures/db/schema_v1.sql`, `schema_v2.sql` and `schema_v3.sql`, loaded by `tests/dbdata.py::build_schema_db`; a chain test migrates every stored fixture to the current schema.
 
 ### 4.4 Repositories and stage transactions (`repo.py`, `types.py`) `[implemented]`
 
@@ -654,7 +656,7 @@ class ChunkIn:                        # from chunking in stage B (§6.2)
     seg_from: int                     # segment idx range, inclusive
     seg_to: int
     text: str
-    text_stem: str                    # normalized and stemmed (§7)
+    text_stem: str                    # index_text(text, lemmatizer) (§7.1)
 
 @dataclass(frozen=True)
 class IndexInfo:                      # what the vectors and chunks were made with
@@ -1221,7 +1223,7 @@ MAX_TOKENS = 512                             # embedding model limit, including 
 - Segments are added to the current chunk in order. Before adding one, the chunk is closed if adding it would exceed `max_s`, `max_words` or `MAX_TOKENS` (counted on `context + text`). After adding one, the chunk is closed if it has reached `target_s` or `target_words` and the segment ends a sentence (`.`, `?`, `!`, `…`, optionally followed by a closing quote or bracket) or the gap to the next segment is at least `pause_s`.
 - A single segment longer than a hard limit is split at word boundaries (word timestamps; without them, by words with times interpolated over the segment).
 - **Overlap:** the next chunk starts with the trailing whole segments of the closed chunk whose total duration is at most `overlap_s`; never the whole closed chunk (it always advances by at least one segment).
-- `start_s`/`end_s` come from the first and last word when word timestamps exist, else from the segments. `seg_from`/`seg_to` are segment `idx` values; `text` joins segment texts with single spaces; `text_stem` is `ard.core.text.stem_text(text)` (§7). Every segment belongs to at least one chunk.
+- `start_s`/`end_s` come from the first and last word when word timestamps exist, else from the segments. `seg_from`/`seg_to` are segment `idx` values; `text` joins segment texts with single spaces; `text_stem` is `index_text(text, lemmatizer)` (§7.1). Every segment belongs to at least one chunk.
 - `ChunkReport` (the quality checks, design for M2 S7): chunk count; length in seconds and words (min, median, p90, max); maximum token count; coverage (every segment in a chunk); share of boundaries at a sentence end or pause; actual overlap per boundary; violations of the hard limits (must be 0). `ard ingest`/`ard rechunk` print it; tests assert the invariants on generated and synthetic transcripts.
 
 ### 6.4 Errors in the worker `[design]`
@@ -1237,13 +1239,44 @@ MAX_TOKENS = 512                             # embedding model limit, including 
 - **`mark_error` on a `done` recording** (design, M2 S9): in the same transaction it deletes the recording's chunks, their FTS rows and vectors, and clears its chunking parameters and `index_app_version`; the segments stay, so a later retry starts at stage B. A `done` recording with an error therefore never keeps vectors that block a model change or take KNN slots.
 - **Mixed chunking parameters (ADR-0026):** before stage B and when the database is opened, `chunking_summary(conn)` counts `done` recordings per parameter set; recordings that differ from the current `ChunkingConfig` are reported (CLI: a warning; GUI: the dialog „Przelicz” / „Pozostaw”). „Przelicz” resets them to `transcribed` (`reset_to_transcribed`, §4.4) and runs stage B. Search is not blocked.
 
-## 7. Retrieval (`ard.retrieval`) `[design]`
+## 7. Retrieval (`ard.retrieval`) `[in progress]`
+
+Implemented: text analysis (§7.1, in `ard.core.text`). Missing: the search pipeline (§7.2, M3).
+
+### 7.1 Text analysis (`ard.core.text`) `[implemented]`
+
+Builds `chunks.text_stem` at ingestion and the lexical terms of a query (HLD §7, ADR-0028). Pure functions over a `Lemmatizer`; no database or Qt.
+
+```python
+# ard.core.text.normalize
+def normalize(text: str) -> str: ...            # NFC, every whitespace run -> one space, stripped
+
+# ard.core.text.lemma
+class Lemmatizer:                               # wraps morfeusz2.Morfeusz(generate=False, expand_tags=False)
+    def __init__(self) -> None: ...             # ~0.04 s; one per process or thread (not thread-safe)
+    @property
+    def dictionary_id(self) -> str: ...         # e.g. "pl.sgjp.sgjp-2026.11.16" (selftest, diagnostics)
+    def analyse(self, text: str) -> list[tuple[str, ...]]: ...   # per word: its terms
+
+def index_text(text: str, lemmatizer: Lemmatizer) -> str: ...      # chunks.text_stem
+def query_terms(query: str, lemmatizer: Lemmatizer) -> list[tuple[str, ...]]: ...  # per query word
+```
+
+- **`normalize`**: Unicode NFC, then `\s+` → one space, stripped. Applied to every text before analysis.
+- **Words** (`analyse` expects normalized text; `index_text` and `query_terms` normalize first): Morfeusz analyses the text into segments, edges of a DAG between nodes. Segments tagged `interp` (punctuation) are dropped. A word is the span between two nodes that no remaining edge crosses, so the alternative segmentations of one form (e.g. an agglutinated past-tense verb) stay in one word. Its surface form is the orth of an edge spanning the whole word, else the orths along the path of shortest edges; a word whose surface has no letter or digit is dropped (`"§"`). Words keep their text order.
+- **Terms of a word** (`analyse`): the lower-cased surface form first, then every distinct lower-cased lemma of the word's interpretations with the homonym suffix removed (`"mieć:Vb"` → `"mieć"`), without duplicates and without lemmas that have no letter or digit; lemmas of agglutinate segments (tag `aglt…`, the personal ending of a past-tense verb) are skipped. Abbreviations keep their surface and add the full lemma (`"art."` → `("art", "artykuł")`). Unknown words (`ign`) give only the surface form. Acronyms and numbers stay as written (lower-cased).
+- **`index_text`**: the terms of every word with `ł` replaced by `l` (duplicates in a word dropped), joined with single spaces (`"umowie umowa …"`). FTS5 (`unicode61 remove_diacritics 2`, §4.3) then tokenizes and folds the other diacritics (`ł` is not a combining mark, so FTS5 would not fold it), so a query without Polish characters matches the same surface forms (`"zrodla"` → „źródła”).
+- **`query_terms`**: the same analysis and `ł` folding for a query, one tuple per word; building the FTS5 `MATCH` expression from it (each word's terms as quoted strings joined by `OR`, words joined by `AND`, quotes doubled; phrases) belongs to the BM25 branch (M3).
+- Lower-casing uses `str.lower()`; FTS5 folds case again.
+- `morfeusz2` is a native module (C++ library with the SGJP dictionary); PyInstaller collects it (`hiddenimports` in `build/ard.spec`: `morfeusz2`, `_morfeusz2`, `ard.core.text.lemma`; the native library through binary dependency analysis), and `ard selftest` checks it (`lemmatizer`: `analyse("umowie")` contains `umowa`; the detail is the dictionary id), so the installer builds verify it on Linux and Windows.
+
+### 7.2 Search pipeline (`search.py`, `fusion.py`, `rerank.py`, `locate.py`) `[design]`
 
 ```python
 def search(query: str, top_n: int, sessions: set[int] | None) -> list[SearchResult]: ...
 ```
 
-Steps, in order: `normalize` → `bm25_candidates` and `dense_candidates` in parallel (50 each) → `rrf(k=60)` → `rerank` → `dedupe_overlapping` → `locate_segment` (3 s pre-roll).
+Steps, in order: `query_terms` (§7.1) → `bm25_candidates` and `dense_candidates` in parallel (50 each) → `rrf(k=60)` → `rerank` → `dedupe_overlapping` → `locate_segment` (3 s pre-roll).
 
 - TODO: the `SearchResult` structure, quoted phrase handling (FTS5 syntax), highlighting, time budgets; progress reporting and cancellation of a running query (CPU reranking takes ~15–25 s; a new query cancels the running one, ADR-0014).
 
@@ -1374,7 +1407,7 @@ The „Pełna weryfikacja modeli” (*Full model verification*) button runs `reg
 
 ## 10. Tests `[in progress]`
 
-Exists: the directory layout, the pytest configuration (§10.1), the `ard_home` fixture, the platform-marker hook, unit tests from M1 (`tests/unit/test_errors.py`, `test_appdirs.py`, `test_paths_rel.py` and `test_paths_names.py` (both with Hypothesis property tests), `test_paths_root.py`, `test_paths_structure.py`, `test_platform.py`, `test_config_validate.py` (with a Hypothesis property test that `validate` never raises), `test_config_load.py` (with a Hypothesis property test that `load_config` never raises on arbitrary file content), `test_config_save.py` (with a Hypothesis property test that `save_config` then `load_config` round-trips valid configs), `test_config_store.py`, `test_db_open.py`, `test_db_schema.py`, `test_db_migrations.py` (the migration runner, with fake steps injected with monkeypatch on a schema-1 database built from the stored fixture), `test_db_migration_v0002.py` (migration v0002 on the stored schema-1 fixture: columns, unchanged old rows, FTS and vectors still searchable, legacy `chunking_params`, `meta.chunking_version` removed, an interrupted step leaving schema 1 intact, the `open_db` backup, a chain test over every stored fixture), `test_db_transaction.py`, `test_db_backups.py`, `test_db_lock.py` (real OS locks via `platform.current()`; symlink cases skip where symlinks are unavailable), `test_db_repo_reads.py`, `test_db_repo_writes.py`, `test_db_repo_index.py` and `test_db_repo_versions.py` (a real database; the schema-2 columns written by the stage writes and cleared by the resets, `chunking_summary`; KNN through `chunks_vec`; stage B rows inserted by raw SQL through `tests/dbdata.py`; every transition, nothing written on `InvalidTransition`, `ValueError` or a failure injected by a trigger), `test_models_device.py` (`FakeGpuProbe`, `FakeClock` and `FakePlatform.cuda_report`; the `NvmlProbe` tests replace the pynvml functions, so no real NVML call is made), `test_models_registry.py` (synthetic packs in `tmp_path` with small files and their SHA-256; symlink cases skip where symlinks are unavailable), `test_selftest.py` (fake checks; one `slow` test runs the real self-test)), `tests/integration/test_db_portable.py` with `tests/portable_db.py` (a database built through the public repository API with NFD-written Polish paths; a same-OS round trip always runs, the cross-OS build and open only with `ARD_PORTABLE_DB_OUT` / `ARD_PORTABLE_DB` set, §10.6), the first integration test `tests/integration/test_db_lock_processes.py` (a spawned child holds `lock_db`; the parent gets `DbLocked` with the database path, and can lock again after the child closes the lock or is killed, retrying for up to 5 s because Windows releases a killed holder late), the `fake_platform` fixture, `FakePlatform`, `FakeGpuProbe` and `FakeClock` (§10.2, §10.3), the `tests/dbdata.py` helpers and the stored schema fixtures `tests/fixtures/db/schema_v1.sql`, `schema_v2.sql` (§10.2), the CI workflow (§10.6) and the release workflows (§10.7). Missing: the other fixtures (§10.2, including `db` and `fake_clock`), the other fakes (§10.3) and the media manifest (§10.5).
+Exists: the directory layout, the pytest configuration (§10.1), the `ard_home` fixture, the platform-marker hook, unit tests from M1 (`tests/unit/test_errors.py`, `test_appdirs.py`, `test_paths_rel.py` and `test_paths_names.py` (both with Hypothesis property tests), `test_paths_root.py`, `test_paths_structure.py`, `test_platform.py`, `test_config_validate.py` (with a Hypothesis property test that `validate` never raises), `test_config_load.py` (with a Hypothesis property test that `load_config` never raises on arbitrary file content), `test_config_save.py` (with a Hypothesis property test that `save_config` then `load_config` round-trips valid configs), `test_config_store.py`, `test_db_open.py`, `test_db_schema.py`, `test_db_migrations.py` (the migration runner, with fake steps injected with monkeypatch on a schema-1 database built from the stored fixture), `test_db_migration_v0002.py` (steps after v0002 held back by setting `CURRENT_SCHEMA_VERSION` to 2; migration v0002 on the stored schema-1 fixture: columns, unchanged old rows, FTS and vectors still searchable, legacy `chunking_params`, `meta.chunking_version` removed, an interrupted step leaving schema 1 intact, the `open_db` backup, a chain test over every stored fixture), `test_db_migration_v0003.py` (migration v0003 on the stored schema-2 fixture: FTS recreated with `remove_diacritics 2`, external content kept, the rebuilt index passes the integrity check, data and `text_stem` unchanged, queries without diacritics find fixture chunks, an interrupted step leaving schema 2 intact, the `open_db` backup), `test_text_normalize.py`, `test_text_lemma.py` (real `morfeusz2`, synthetic words), `test_db_transaction.py`, `test_db_backups.py`, `test_db_lock.py` (real OS locks via `platform.current()`; symlink cases skip where symlinks are unavailable), `test_db_repo_reads.py`, `test_db_repo_writes.py`, `test_db_repo_index.py` and `test_db_repo_versions.py` (a real database; the schema-2 columns written by the stage writes and cleared by the resets, `chunking_summary`; KNN through `chunks_vec`; stage B rows inserted by raw SQL through `tests/dbdata.py`; every transition, nothing written on `InvalidTransition`, `ValueError` or a failure injected by a trigger), `test_models_device.py` (`FakeGpuProbe`, `FakeClock` and `FakePlatform.cuda_report`; the `NvmlProbe` tests replace the pynvml functions, so no real NVML call is made), `test_models_registry.py` (synthetic packs in `tmp_path` with small files and their SHA-256; symlink cases skip where symlinks are unavailable), `test_selftest.py` (fake checks; the `lemmatizer` check runs real `morfeusz2`; one `slow` test runs the real self-test)), `tests/integration/test_db_portable.py` with `tests/portable_db.py` (a database built through the public repository API with NFD-written Polish paths; a same-OS round trip always runs, the cross-OS build and open only with `ARD_PORTABLE_DB_OUT` / `ARD_PORTABLE_DB` set, §10.6), the first integration test `tests/integration/test_db_lock_processes.py` (a spawned child holds `lock_db`; the parent gets `DbLocked` with the database path, and can lock again after the child closes the lock or is killed, retrying for up to 5 s because Windows releases a killed holder late), the `fake_platform` fixture, `FakePlatform`, `FakeGpuProbe` and `FakeClock` (§10.2, §10.3), the `tests/dbdata.py` helpers and the stored schema fixtures `tests/fixtures/db/schema_v1.sql`, `schema_v2.sql`, `schema_v3.sql` (§10.2), `tests/integration/test_text_fts.py` (lemmatized `text_stem` with the schema-3 tokenizer on a fresh database: inflected forms, queries without diacritics, `ł` folding, bound `MATCH` expressions), the CI workflow (§10.6) and the release workflows (§10.7). Missing: the other fixtures (§10.2, including `db` and `fake_clock`), the other fakes (§10.3) and the media manifest (§10.5).
 
 Tests cover the meaningful parts of the project (ADR-0012): pure logic, the DB layer, the cross-cutting invariants, GUI state mapping, security-relevant input handling and bug fixes. Those parts follow **TDD**: test first, then implementation. Scaffolding, thin library wrappers, widget layout, spikes, packaging and `tools/` have no tests. The process is described by the skill `.claude/skills/tdd/SKILL.md`.
 
@@ -1464,7 +1497,7 @@ Exists: `FakePlatform` (with `ReplaceCall`), `FakeGpuProbe`, `FakeClock`. Missin
 |---|---|
 | `FakeASR` | Implements the ASR interface of `ard.ingest.asr`. Returns scripted segments and words with timestamps for a given duration. Options: `delay_per_segment` (cooperative-interruption tests), `oom_at_batch_size` (raises a CUDA out-of-memory error at or above the given batch size, for ADR-0004), `fail_on` (raises for given files) |
 | `FakeEmbedder` | `embed_query` / `embed_passages` return L2-normalized 1024-dim vectors: the sum of hashed one-hot vectors of normalized tokens, so texts sharing words are similar. Fully deterministic |
-| `FakeReranker` | Scores by the share of query stems present in the passage |
+| `FakeReranker` | Scores by the share of query terms present in the passage |
 | `FakeModelLoader` | Implements `RetrievalLoader` and the worker's model loading. It records every load and unload with a timestamp and mode, and exposes `loaded_now()` and `max_concurrent()`. Tests assert that it never holds an ingestion model and a retrieval model at the same time, and never Whisper and the embedding model together |
 | `FakeGpuProbe` | Implements `GpuProbe` (§5.1). `gpu_info()` returns the configured `info`; `free_mb()` steps through `free_values` (the last one repeats; an empty list gives `None`). Counts `gpu_info_calls` and `free_calls`; with a `clock`, records the virtual time of each `free_mb()` call in `free_call_times`. Also drives `free_vram_mb()` / `wait_for_vram()` for the low-VRAM prompt and the VRAM-not-released warning |
 | `FakeClock` | Implements `Clock` (§5.1): `monotonic()` returns the virtual `now`; `sleep(s)` adds `s` to `now` and appends it to `sleeps`. No real waiting |
@@ -1591,7 +1624,7 @@ Build from the repository root: `uv run --group build pyinstaller build/ard.spec
   - binaries added explicitly, as found in M0: the `lib/` (Linux) or `bin/` (Windows) folders of the `nvidia-*-cu12` namespace packages (`cuda_runtime`, `nvjitlink`, `cublas`, `cufft`, `curand`, `cuda_nvrtc`, `cudnn`), `collect_dynamic_libs` of `ctranslate2` and `onnxruntime`, `sqlite_vec/vec0.*`;
   - `copy_metadata("ard")`, so `importlib.metadata.version("ard")` works frozen (§11.1); `collect_data_files("faster_whisper")`;
   - `excludes`: the dev-only libraries (`torch`, `transformers`, `onnx`, `mlflow`, `ranx`, `jiwer`, `ollama`, `pytest`, `hypothesis`, `mypy`), `tkinter`, `scipy`, `pyarrow`, `numba`, `pandas`, `matplotlib`, `IPython`, and the Qt modules the app does not use (`QtWebEngine*`, `QtWebChannel`, `QtWebSockets`, `Qt3D*`, `QtQuick3D`, `QtPdf*`, `QtCharts`, `QtDataVisualization`, `QtGraphs*`, `QtDesigner`, `QtHelp`, `QtBluetooth`, `QtNfc`, `QtPositioning`, `QtLocation`, `QtSensors`, `QtSerialPort`, `QtRemoteObjects`, `QtScxml`, `QtSql`, `QtTest`, `QtTextToSpeech`, `QtSpatialAudio`, `QtHttpServer`);
-  - `hiddenimports`: `ard.selftest`, `ard.ui.main_window` (imported lazily by `__main__`), `sqlite_vec`, `ctranslate2`, `pynvml`, `onnxruntime`, `faster_whisper`, `av`;
+  - `hiddenimports`: `ard.selftest`, `ard.ui.main_window` (imported lazily by `__main__`), `sqlite_vec`, `ctranslate2`, `pynvml`, `onnxruntime`, `faster_whisper`, `av`, `morfeusz2`, `_morfeusz2`, `ard.core.text.lemma` (Morfeusz is imported lazily; its native library comes in through binary dependency analysis);
   - Linux: one executable `ard`. Windows: two executables in one folder, `ARD.exe` (windowed, no console; the GUI) and `ard-cli.exe` (console; `selftest` and the CLI), sharing the same libraries; both with `build/icons/ard.ico`.
   - Icons: `build/icons/ard.png` (256×256) and `ard.ico`, an original design drawn with Qt by `build/icons/make_icons.py` (no third-party artwork).
   - Size (Linux, 2026-12-07): `dist/ard/` 3.6 GB, of which the CUDA libraries are 2.7 GB (cuDNN 1.1 GB, cuBLAS 0.8 GB) and ONNX Runtime's CUDA provider 0.4 GB; a `tar` of it compresses to ~1.5 GiB (zstd -19 or xz -6), under the 2 GiB release asset limit.
@@ -1630,6 +1663,7 @@ def main(argv: Sequence[str] | None = None) -> int: ...  # 0 = all passed, 1 = a
   - `database`: `open_db(work_dir / "selftest.db", create=True)` (§4.1), `sqlite_version()` and `vec_version()`;
   - `onnxruntime`: the available execution providers;
   - `ctranslate2`: the CUDA device count;
+  - `lemmatizer`: `Lemmatizer().analyse("umowie")` contains `umowa`; the detail is `morfeusz2, dictionary <dictionary_id>`;
   - `device`: `detect_device("auto")` (§5.1); never fails, the detail is `cuda` or `cpu (<fallback>)`, so a machine without a GPU passes. NVML does not honour `CUDA_VISIBLE_DEVICES`, so hiding the GPU that way still reports `cuda`.
 - `ard --version` prints `ard <version>` and exits 0 (argparse `version` action, `SystemExit(0)`). Without distribution metadata the version is `0.0.0+unknown` (frozen builds carry it, §11.2).
 - `ard selftest` imports `ard.selftest` lazily and returns `selftest.main([])`.
@@ -1788,3 +1822,4 @@ queries:
 | 2026-12-09 | §12.1: MLflow and Ollama storage in Docker named volumes only, ports on 127.0.0.1, git-ignored outputs |
 | 2026-12-09 | §6.1 `RecordingFailed` with path, stage and error, `StageFinished.failed` (R7a, ADR-0027) |
 | 2026-12-09 | M2 S2: schema 2 (`asr_app_version`, `index_app_version`, `chunking_params`; migration v0002; `meta.chunking_version` dropped), `IndexInfo` without `chunking_version`, `commit_transcription`/`commit_index` take `app_version` and `chunking_params`, `chunking_summary` (§4, §4.3, §4.4, §5.2, §10, §10.2; ADR-0025, ADR-0026) |
+| 2026-12-09 | M2 S3: §7.1 text analysis with Morfeusz 2 (`normalize`, `Lemmatizer` with `dictionary_id`, `index_text`, `query_terms`, `ł` folding), §7 in progress, §7.2 split out; §4.3 schema 3 (`chunks_fts` with `remove_diacritics 2`, migration v0003, fixture `schema_v3.sql`); §11.2 `morfeusz2` hidden imports; §11.3 selftest `lemmatizer` check; §1 `text/stem.py` → `lemma.py`; §10 tests `test_text_normalize.py`, `test_text_lemma.py`, `test_db_migration_v0003.py`, `tests/integration/test_text_fts.py` (ADR-0028) |

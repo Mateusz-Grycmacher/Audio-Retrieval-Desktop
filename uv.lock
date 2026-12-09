@@ -136,6 +136,7 @@ source = { editable = "." }
 dependencies = [
     { name = "av" },
     { name = "faster-whisper" },
+    { name = "morfeusz2" },
     { name = "numpy" },
     { name = "nvidia-cublas-cu12" },
     { name = "nvidia-cuda-runtime-cu12" },
@@ -147,7 +148,6 @@ dependencies = [
     { name = "platformdirs" },
     { name = "pypdfium2" },
     { name = "pyside6" },
-    { name = "pystempel" },
     { name = "rapidfuzz" },
     { name = "sqlite-vec" },
     { name = "tokenizers" },
@@ -192,6 +192,7 @@ spike = [
 requires-dist = [
     { name = "av", specifier = ">=14" },
     { name = "faster-whisper", specifier = ">=1.1" },
+    { name = "morfeusz2", specifier = ">=1.99.16" },
     { name = "numpy", specifier = ">=2" },
     { name = "nvidia-cublas-cu12", specifier = "<12.9.3" },
     { name = "nvidia-cuda-runtime-cu12" },
@@ -203,7 +204,6 @@ requires-dist = [
     { name = "platformdirs", specifier = ">=4.3" },
     { name = "pypdfium2", specifier = ">=4.30" },
     { name = "pyside6", specifier = ">=6.8" },
-    { name = "pystempel", specifier = ">=1.2" },
     { name = "rapidfuzz", specifier = ">=3.10" },
     { name = "sqlite-vec", specifier = ">=0.1.6" },
     { name = "tokenizers", specifier = ">=0.21" },
@@ -1542,6 +1542,16 @@ wheels = [
 ]
 
 [[package]]
+name = "morfeusz2"
+version = "1.99.16"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/36/88/18b656e3623553f71c401ea538ac993c4d8e85224caaddd4574ece0c0b41/morfeusz2-1.99.16-20261115-cp310-abi3-macosx_11_0_universal2.whl", hash = "sha256:74302f8f36808ed8d6a43e707e67a5f5063b1dde24ae0a436dbad1b455f87f51", size = 15840875, upload-time = "2026-11-30T10:57:18.452Z" },
+    { url = "https://files.pythonhosted.org/packages/c3/3e/d8744c65859fe086560f3fbac52bcf985e2afb90cc0a33ed28c9b6a66f87/morfeusz2-1.99.16-20261115-cp310-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:366f07443340a444b6f4441f1dd6aa09f93389c6aeccbc1e9ade49a1ff89d519", size = 9243880, upload-time = "2026-11-30T10:57:42.138Z" },
+    { url = "https://files.pythonhosted.org/packages/4d/89/3c8f7b75f324687e912c09128eab16add92e387d27001fd4b10e527e6507/morfeusz2-1.99.16-20261115-cp310-abi3-win_amd64.whl", hash = "sha256:f7e03b6c7e148ba6b6d51f56e0d988d91b722687da005984ad7f9cc265ed141e", size = 9721771, upload-time = "2026-11-30T10:58:08.036Z" },
+]
+
+[[package]]
 name = "mpmath"
 version = "1.3.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2296,19 +2306,6 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/1b/34/75944ed126293868fcbcc589fa2254e3310016920e5d32d21c29be021524/pyside6_webengine-6.12.0.140-cp310-abi3-manylinux_2_39_aarch64.whl", hash = "sha256:66a842ccb7f06fa7e357f6d4d63bc2739e3cbc1f93583f314e38c43024fe5f74", size = 114053128, upload-time = "2026-10-08T09:06:21.275Z" },
     { url = "https://files.pythonhosted.org/packages/21/0d/260c7c286f2d4e8a49c099152a385414a872f022117f937824ca0a3f38e5/pyside6_webengine-6.12.0.140-cp310-abi3-win_amd64.whl", hash = "sha256:f9b61b1d457a591ee590a6b80515f25a3e61e2576a2a0a70566380f9d9de4ab0", size = 131697708, upload-time = "2026-10-08T09:06:29.606Z" },
     { url = "https://files.pythonhosted.org/packages/76/34/7a2d1d7b95c96adf173c77d1862c2587789f7afb8754430fcfc2c9e4e47a/pyside6_webengine-6.12.0.140-cp310-abi3-win_arm64.whl", hash = "sha256:44d1fac2a057a71b8f947fc5177a95fab8a0ea4e2fda068f223a00fd0193a8c7", size = 65723, upload-time = "2026-10-08T09:06:32.559Z" },
-]
-
-[[package]]
-name = "pystempel"
-version = "2.0.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "sortedcontainers" },
-    { name = "tqdm" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/d0/d4/ea46cc1cff1ad84bf0ba838405b8a527e5b13ed820ed1c6374e332dcc41b/pystempel-2.0.0.tar.gz", hash = "sha256:201f68397c08a1ed5a7b6751355d40576acbbf0cad6d519836210175ed62a80e", size = 2721022, upload-time = "2024-07-10T17:16:07.35Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/0d/96/84f748e2f0368c9f7259b23838413fe5d2b4f76a31738c07a00de92747f9/pystempel-2.0.0-py3-none-any.whl", hash = "sha256:5271ab3d8640372567aaf9b8feaa4824ebede08362e4e34c4a24c64ad910abd3", size = 2717909, upload-time = "2024-07-10T17:16:03.302Z" },
 ]
 
 [[package]]

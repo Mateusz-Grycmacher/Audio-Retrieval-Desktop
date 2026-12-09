@@ -108,8 +108,12 @@ def v1_db(tmp_path: Path) -> Path:
 
 
 def _migrate_v1(conn: sqlite3.Connection) -> None:
-    """Runs the real migrations on a schema-1 connection; exactly v0002 must apply."""
-    assert migrate(conn) == [2]
+    """Runs the real migrations up to schema 2 on a schema-1 connection; exactly v0002 must
+    apply. Later steps (e.g. v0003 rebuilding the FTS index) are held back so these tests see
+    v0002 alone; the full chain is covered by `open_db` and the fixture chain test."""
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(schema, "CURRENT_SCHEMA_VERSION", 2)
+        assert migrate(conn) == [2]
 
 
 def _columns(conn: sqlite3.Connection, table: str) -> list[str]:
@@ -195,10 +199,6 @@ def _index_info() -> IndexInfo:
 # --- registry and constants -------------------------------------------------------------------
 
 
-def test_current_schema_version_is_2() -> None:
-    assert schema.CURRENT_SCHEMA_VERSION == 2
-
-
 def test_migration_v0002_is_registered_as_additive_step() -> None:
     step = _v2_step()
     assert step.name == "app_versions_chunking_params"
@@ -235,9 +235,9 @@ def test_migrate_v1_new_columns_are_nullable_text_without_default(v1_db: Path) -
 def test_fresh_database_and_migrated_v1_have_same_schema(tmp_path: Path, v1_db: Path) -> None:
     with _opened(tmp_path / "fresh" / "index.db", create=True) as fresh:
         fresh_structure = _structure(fresh)
-        assert schema_version(fresh) == 2
+        assert schema_version(fresh) == schema.CURRENT_SCHEMA_VERSION
     with _opened(v1_db) as migrated:
-        assert schema_version(migrated) == 2
+        assert schema_version(migrated) == schema.CURRENT_SCHEMA_VERSION
         migrated_structure = _structure(migrated)
     assert [c[1] for c in fresh_structure["columns"]["recordings"]][-3:] == NEW_COLUMNS
     assert migrated_structure == fresh_structure
@@ -466,9 +466,9 @@ def test_v0002_succeeds_after_an_interrupted_attempt(
 # --- open_db ----------------------------------------------------------------------------------
 
 
-def test_open_db_on_v1_file_migrates_to_schema_2(v1_db: Path) -> None:
+def test_open_db_on_v1_file_migrates_to_current_schema_with_v0002_columns(v1_db: Path) -> None:
     with _opened(v1_db) as conn:
-        assert schema_version(conn) == 2
+        assert schema_version(conn) == schema.CURRENT_SCHEMA_VERSION
         assert _columns(conn, "recordings") == V1_COLUMNS + NEW_COLUMNS
         assert "chunking_version" not in read_meta(conn)
         row = repo.get_recording(conn, 3)
@@ -481,7 +481,7 @@ def test_open_db_on_v1_file_makes_one_backup_of_schema_1(v1_db: Path) -> None:
         data_before = _old_data(conn)
         meta_before = read_meta(conn)
     with _opened(v1_db) as conn:
-        assert schema_version(conn) == 2
+        assert schema_version(conn) == schema.CURRENT_SCHEMA_VERSION
     backups = _backups(v1_db)
     assert len(backups) == 1
     with _plain(backups[0]) as conn:
@@ -491,12 +491,13 @@ def test_open_db_on_v1_file_makes_one_backup_of_schema_1(v1_db: Path) -> None:
         assert _old_data(conn) == data_before
 
 
-def test_open_db_schema_newer_than_2_is_refused_without_modification(v1_db: Path) -> None:
+def test_open_db_schema_newer_than_current_is_refused_without_modification(v1_db: Path) -> None:
+    newer = schema.CURRENT_SCHEMA_VERSION + 1
     with _plain(v1_db) as conn:
-        conn.execute("UPDATE meta SET value = '3' WHERE key = 'schema_version'")
+        conn.execute("UPDATE meta SET value = ? WHERE key = 'schema_version'", (str(newer),))
     original = v1_db.read_bytes()
     with pytest.raises(SchemaTooNew) as info:
         open_db(v1_db)
-    assert info.value.params == {"found": 3, "supported": 2}
+    assert info.value.params == {"found": newer, "supported": schema.CURRENT_SCHEMA_VERSION}
     assert v1_db.read_bytes() == original
     assert _backups(v1_db) == []

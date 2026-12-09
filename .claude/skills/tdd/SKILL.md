@@ -10,7 +10,7 @@ Tests cover the **meaningful parts** of the project, not every change (ADR-0012)
 ## What to test (and what not)
 
 **Test, test-first:**
-- pure logic: chunking, RRF fusion, dedupe, locating the best segment, stemming and text normalization, `paths` / name validation, merge rules, glossary scoring, config validation, version and pack compatibility checks;
+- pure logic: chunking, RRF fusion, dedupe, locating the best segment, lemmatization and text normalization, `paths` / name validation, merge rules, glossary scoring, config validation, version and pack compatibility checks;
 - the database layer: schema, migrations, stage transactions and status transitions, export/import/merge, backups;
 - the cross-cutting invariants (section "Project invariants" below): exclusive modes, interruptibility, DB consistency, portable paths, AVI timing, offline;
 - GUI **state mapping** classes (mode → enabled controls), not the widgets;
@@ -109,7 +109,7 @@ Markers:
 ```
 tests/
 ├── conftest.py            # shared fixtures: tmp db, root folder builder, fakes, media generator
-├── unit/                  # pure logic: chunking, RRF, dedupe, locate, stemming, paths, merge rules, glossary scoring
+├── unit/                  # pure logic: chunking, RRF, dedupe, locate, lemmatization, paths, merge rules, glossary scoring
 ├── integration/           # db + pipeline stages with fakes, worker process + IPC, export/import, CLI
 ├── gpu/                   # real models on CUDA (marker gpu/models)
 ├── platform/              # linux.py / windows.py behaviour

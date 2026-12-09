@@ -20,7 +20,7 @@ __all__ = [
     "utc_now",
 ]
 
-CURRENT_SCHEMA_VERSION = 2
+CURRENT_SCHEMA_VERSION = 3
 
 DDL = """
 CREATE TABLE meta (
@@ -84,7 +84,7 @@ CREATE INDEX ix_chunks_rec ON chunks(recording_id);
 
 CREATE VIRTUAL TABLE chunks_fts USING fts5(
   text_stem, content='chunks', content_rowid='id',
-  tokenize = 'unicode61 remove_diacritics 0'
+  tokenize = 'unicode61 remove_diacritics 2'
 );
 
 CREATE VIRTUAL TABLE chunks_vec USING vec0(

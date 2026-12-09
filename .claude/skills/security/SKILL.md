@@ -100,7 +100,7 @@ If you find identifying information already in the repository, stop and tell the
 
 - **Always bind values as parameters** (`?` or `:name`). Never build SQL with f-strings, `%`, `.format()` or concatenation of values, also not for "safe" internal values such as IDs or statuses.
 - Identifiers (table, column, `ORDER BY` direction) cannot be bound: take them only from a fixed allow-list defined in code, never from input.
-- **FTS5 `MATCH` is a query language of its own.** A user query passed raw can inject operators (`NEAR`, `OR`, `*`, `^`, column filters) or raise syntax errors. Build the `MATCH` expression in code: tokenize (after stemming), wrap every token in double quotes with inner `"` doubled, join with the intended operator, then bind the whole expression as a parameter. Test with queries containing `"`, `*`, `:`, `-`, `(`, `NEAR`, `OR` and empty input.
+- **FTS5 `MATCH` is a query language of its own.** A user query passed raw can inject operators (`NEAR`, `OR`, `*`, `^`, column filters) or raise syntax errors. Build the `MATCH` expression in code: tokenize (after lemmatization), wrap every token in double quotes with inner `"` doubled, join with the intended operator, then bind the whole expression as a parameter. Test with queries containing `"`, `*`, `:`, `-`, `(`, `NEAR`, `OR` and empty input.
 - Vectors for `sqlite-vec` are bound as blobs, never formatted into SQL text.
 - `ATTACH DATABASE ? AS src`: the path is a bound parameter; the alias is a literal from code.
 - **Imported databases (`.ardb`) are untrusted input:**

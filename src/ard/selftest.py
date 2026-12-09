@@ -94,6 +94,16 @@ def _check_ctranslate2() -> str:
     return f"ctranslate2 {ctranslate2.__version__}, CUDA devices: {devices}"
 
 
+def _check_lemmatizer() -> str:
+    from ard.core.text.lemma import Lemmatizer
+
+    lemmatizer = Lemmatizer()
+    words = lemmatizer.analyse("umowie")
+    if not words or "umowa" not in words[0]:
+        raise RuntimeError(f"unexpected analysis of a test word: {words!r}")
+    return f"morfeusz2, dictionary {lemmatizer.dictionary_id}"
+
+
 def _check_device() -> str:
     from ard.core.models.device import detect_device
 
@@ -111,6 +121,7 @@ def default_checks(work_dir: Path) -> list[tuple[str, Check]]:
         ("database", _database_check(work_dir)),
         ("onnxruntime", _check_onnxruntime),
         ("ctranslate2", _check_ctranslate2),
+        ("lemmatizer", _check_lemmatizer),
         ("device", _check_device),
     ]
 

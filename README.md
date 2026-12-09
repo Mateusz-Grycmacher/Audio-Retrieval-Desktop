@@ -14,7 +14,7 @@ All models run **locally**. Recordings, transcripts and the database never leave
 
 ## Engineering highlights
 
-- **Hybrid retrieval for Polish:** BM25 with Polish stemming plus dense embeddings (`mmlw-retrieval-roberta-large` / `bge-m3`), fused with Reciprocal Rank Fusion and reranked by a cross-encoder.
+- **Hybrid retrieval for Polish:** BM25 with Polish lemmatization (Morfeusz 2) plus dense embeddings (`mmlw-retrieval-roberta-large` / `bge-m3`), fused with Reciprocal Rank Fusion and reranked by a cross-encoder.
 - **Offline, GPU-aware pipeline:** Whisper large-v3 via faster-whisper (CTranslate2, fp16) and ONNX Runtime with a CUDA/CPU fallback. Indexing and search models are never in VRAM at the same time, so the full pipeline fits a 6 GB laptop GPU.
 - **Domain-aware transcription:** technical terms extracted from lecture PDFs are fed to the ASR as hints and measured with a dedicated *Term Error Rate*.
 - **Evaluation-driven model choice:** Recall@10, MRR@10 and nDCG@10 on a labelled test set, WER for ASR, significance tests with `ranx`, experiments tracked in MLflow, and an accepted baseline checked on every parameter change.

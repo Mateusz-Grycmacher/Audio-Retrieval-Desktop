@@ -21,7 +21,16 @@ from types import ModuleType
 
 import pytest
 
-DEFAULT_CHECK_NAMES = ["version", "qt", "av", "database", "onnxruntime", "ctranslate2", "device"]
+DEFAULT_CHECK_NAMES = [
+    "version",
+    "qt",
+    "av",
+    "database",
+    "onnxruntime",
+    "ctranslate2",
+    "lemmatizer",
+    "device",
+]
 
 
 def _selftest() -> ModuleType:
@@ -214,6 +223,38 @@ def test_default_checks_names_in_documented_order(tmp_path: Path) -> None:
     checks = _selftest().default_checks(tmp_path)
     assert [name for name, _ in checks] == DEFAULT_CHECK_NAMES
     assert all(callable(check) for _, check in checks)
+
+
+def _default_check(work_dir: Path, name: str) -> Callable[[], str]:
+    found: list[Callable[[], str]] = [
+        check for check_name, check in _selftest().default_checks(work_dir) if check_name == name
+    ]
+    assert len(found) == 1, f"no default check {name!r}"
+    return found[0]
+
+
+def test_lemmatizer_check_passes_and_reports_dictionary_id(tmp_path: Path) -> None:
+    import morfeusz2
+
+    dictionary_id = morfeusz2.Morfeusz(generate=False, expand_tags=False).dict_id()
+    [result] = _selftest().run_checks([("lemmatizer", _default_check(tmp_path, "lemmatizer"))])
+    assert result.ok, result.detail
+    assert dictionary_id in result.detail
+
+
+@pytest.mark.parametrize(
+    "analysis",
+    [[("umowie",)], [], [("umowie", "umowy")]],
+    ids=["surface_only", "no_words", "wrong_lemma"],
+)
+def test_lemmatizer_check_fails_without_expected_lemma(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, analysis: list[tuple[str, ...]]
+) -> None:
+    from ard.core.text import lemma
+
+    monkeypatch.setattr(lemma.Lemmatizer, "analyse", lambda self, text: analysis)
+    [result] = _selftest().run_checks([("lemmatizer", _default_check(tmp_path, "lemmatizer"))])
+    assert result.ok is False
 
 
 # --- ard.__main__ -----------------------------------------------------------------------

@@ -52,7 +52,8 @@ a = Analysis(
     binaries=binaries,
     datas=datas,
     hiddenimports=["ard.selftest", "ard.ui.main_window", "sqlite_vec", "ctranslate2", "pynvml",
-                   "onnxruntime", "faster_whisper", "av"],
+                   "onnxruntime", "faster_whisper", "av", "morfeusz2", "_morfeusz2",
+                   "ard.core.text.lemma"],
     excludes=EXCLUDES,
     noarchive=False,
 )
