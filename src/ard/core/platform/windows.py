@@ -51,6 +51,20 @@ def _unlock(fd: int) -> None:
         msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
 
 
+class _MemoryStatusEx(ctypes.Structure):
+    _fields_ = [
+        ("dwLength", ctypes.c_ulong),
+        ("dwMemoryLoad", ctypes.c_ulong),
+        ("ullTotalPhys", ctypes.c_ulonglong),
+        ("ullAvailPhys", ctypes.c_ulonglong),
+        ("ullTotalPageFile", ctypes.c_ulonglong),
+        ("ullAvailPageFile", ctypes.c_ulonglong),
+        ("ullTotalVirtual", ctypes.c_ulonglong),
+        ("ullAvailVirtual", ctypes.c_ulonglong),
+        ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+    ]
+
+
 class WindowsPlatform:
     name: Literal["linux", "windows"] = "windows"
 
@@ -67,6 +81,21 @@ class WindowsPlatform:
         self._sleep = sleep or time.sleep
         self._dll_dirs: list[object] = []  # the handles keep the directories registered
         self._cuda_report: CudaLibsReport | None = None
+
+    def available_memory(self) -> int | None:
+        """Free RAM within the commit limit (``GlobalMemoryStatusEx``); ``None`` on failure.
+
+        ADR-0030: ``min(ullAvailPhys, ullAvailPageFile)``.
+        """
+        try:
+            status = _MemoryStatusEx()
+            status.dwLength = ctypes.sizeof(_MemoryStatusEx)
+            if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):  # type: ignore[attr-defined,unused-ignore]
+                return None
+            # Allocations are bounded by the commit charge too (small or no page file).
+            return int(min(status.ullAvailPhys, status.ullAvailPageFile))
+        except (AttributeError, OSError):
+            return None
 
     def prepare_cuda_libs(self) -> CudaLibsReport:
         """Register each bundled ``nvidia/*/bin`` and load its DLLs by full path; never raises."""

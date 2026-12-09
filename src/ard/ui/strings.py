@@ -39,6 +39,11 @@ ERROR_MESSAGES: dict[str, str] = {
     "model.init_failed": "Nie udało się uruchomić modelu.",
     "mode.wrong": "Ta operacja nie jest teraz dostępna.",
     "mode.preflight_failed": "Nie można rozpocząć indeksowania: {reasons}",
+    "ingest.insufficient_memory": (
+        "Za mało wolnej pamięci RAM na dźwięk tego nagrania: potrzeba ok. {needed_mb} MB, "
+        "dostępne {available_mb} MB. Zamknij inne programy i spróbuj ponownie."
+    ),
+    "ingest.cancelled": "Indeksowanie przerwano.",
     "ingest.audio_decode": "Nie udało się odczytać dźwięku z nagrania.",
     "ingest.asr": "Transkrypcja nagrania nie powiodła się.",
     "ingest.gpu_failure": "Błąd karty graficznej podczas indeksowania.",

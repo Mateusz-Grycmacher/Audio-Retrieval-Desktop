@@ -84,7 +84,7 @@ Invariants that span multiple modules:
   Correctness relies on these points:
   - Each DB write is one SQLite transaction.
   - Status transitions are `pending → transcribed → done`, so interrupted work resumes from the right stage.
-  - Temp WAVs are named by PID and orphans are cleaned up.
+  - Audio is decoded into memory, not into temp files (ADR-0030); other temp files are named by PID and orphans are cleaned up.
 
   Never write partial recordings.
 - **Portable DB across Linux ↔ Windows (§4.2, §6.6).** The DB stores only `rel_path`, relative to the user-chosen root folder ("Wybierz folder źródłowy"): `/` separators, NFC-normalized. Session = first-level subfolder. The DB moves between machines via export/import. Import modes are "Zastąp" (replace, with backup) or "Scal" (merge per recording, by `rel_path`/`fingerprint`; the more advanced status wins, then the newer `processed_at`). Opening or importing a DB validates `meta` (`schema_version`, `embedding_model` + revision + dim).

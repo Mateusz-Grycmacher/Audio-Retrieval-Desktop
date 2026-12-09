@@ -41,9 +41,26 @@ class LinuxPlatform:
         self,
         cuda_roots: Sequence[Path] | None = None,
         load: Callable[[str], object] | None = None,
+        meminfo: Path | None = None,
     ) -> None:
         self._cuda_roots = cuda_roots
         self._load = load or _load_global
+        self._meminfo = meminfo or Path("/proc/meminfo")
+
+    def available_memory(self) -> int | None:
+        """``MemAvailable`` in bytes; ``None`` when it cannot be read (ADR-0030)."""
+        try:
+            text = self._meminfo.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            return None
+        for line in text.splitlines():
+            key, _, rest = line.partition(":")
+            if key.strip() == "MemAvailable":
+                parts = rest.split()
+                if parts and parts[0].isdigit():
+                    return int(parts[0]) * 1024
+                return None
+        return None
 
     def prepare_cuda_libs(self) -> CudaLibsReport:
         """Preload the bundled CUDA libraries with RTLD_GLOBAL (M0 order); never raises."""

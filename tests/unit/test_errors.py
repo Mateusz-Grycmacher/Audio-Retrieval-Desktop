@@ -42,6 +42,13 @@ LEAF_TABLE: list[tuple[str, str, str, frozenset[str]]] = [
     ("AsrFailed", "IngestError", "ingest.asr", frozenset()),
     ("GpuFailure", "IngestError", "ingest.gpu_failure", frozenset()),
     ("ScanCancelled", "IngestError", "ingest.scan_cancelled", frozenset()),
+    (
+        "InsufficientMemory",
+        "IngestError",
+        "ingest.insufficient_memory",
+        frozenset({"needed_mb", "available_mb"}),
+    ),
+    ("IngestCancelled", "IngestError", "ingest.cancelled", frozenset()),
 ]
 
 CATEGORY_NAMES = [
@@ -235,3 +242,12 @@ def test_errors_survive_pickle_across_process_boundary(cls: type[ArdError]) -> N
     assert type(back) is cls
     assert back.detail == "disk read failed"
     assert back.params == {"found": 3, "reasons": ["a", "b"]}
+
+
+def test_error_message_insufficient_memory_names_both_values() -> None:
+    msg = strings.error_message(
+        errors.InsufficientMemory("no room", needed_mb=1767, available_mb=912)
+    )
+    assert "1767" in msg
+    assert "912" in msg
+    assert "{" not in msg

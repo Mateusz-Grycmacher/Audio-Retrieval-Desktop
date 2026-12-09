@@ -36,6 +36,8 @@ class FakePlatform:
         default_factory=lambda: CudaLibsReport(loaded=(), missing=(), error=None)
     )
     cuda_calls: int = 0
+    memory: int | None = None  # what available_memory() reports (bytes; None = unknown)
+    memory_calls: int = 0
 
     def prepare_cuda_libs(self) -> CudaLibsReport:
         self.cuda_calls += 1
@@ -55,6 +57,10 @@ class FakePlatform:
 
     def system_dirs(self) -> tuple[Path, ...]:
         return ()
+
+    def available_memory(self) -> int | None:
+        self.memory_calls += 1
+        return self.memory
 
 
 @dataclass

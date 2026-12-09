@@ -836,3 +836,72 @@ def test_file_lock_close_ignores_release_failure(tmp_path: Path) -> None:
     lock.close()  # closing the handle releases the lock anyway
     with pytest.raises(OSError):
         os.fstat(fd)
+
+
+# --- available_memory (M2 S5, ADR-0030) -----------------------------------------
+#
+# LinuxPlatform takes the meminfo path as a test-only constructor parameter
+# (`meminfo`, default /proc/meminfo), like `cuda_roots` and `load`.
+
+MEMINFO = """\
+MemTotal:       32617844 kB
+MemFree:         1234567 kB
+MemAvailable:   20123456 kB
+Buffers:          345678 kB
+Cached:         12345678 kB
+SwapTotal:       8388604 kB
+"""
+
+
+def _meminfo(tmp_path: Path, text: str) -> Path:
+    path = tmp_path / "meminfo"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_linux_available_memory_reads_mem_available_in_bytes(tmp_path: Path) -> None:
+    linux = LinuxPlatform(meminfo=_meminfo(tmp_path, MEMINFO))
+    assert linux.available_memory() == 20123456 * 1024
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("MemTotal:       32617844 kB\nMemFree:         1234567 kB\n", id="no_line"),
+        pytest.param("MemAvailable:   lots kB\n", id="not_a_number"),
+        pytest.param("MemAvailable:\n", id="no_value"),
+        pytest.param("", id="empty"),
+        pytest.param("\x00\xff garbage", id="garbage"),
+    ],
+)
+def test_linux_available_memory_unparsable_gives_none(tmp_path: Path, text: str) -> None:
+    linux = LinuxPlatform(meminfo=_meminfo(tmp_path, text))
+    assert linux.available_memory() is None
+
+
+def test_linux_available_memory_unreadable_file_gives_none(tmp_path: Path) -> None:
+    assert LinuxPlatform(meminfo=tmp_path / "missing").available_memory() is None
+
+
+def test_linux_available_memory_directory_gives_none(tmp_path: Path) -> None:
+    assert LinuxPlatform(meminfo=tmp_path).available_memory() is None
+
+
+@pytest.mark.linux_only
+def test_linux_available_memory_real_system_is_positive_int() -> None:
+    value = LinuxPlatform().available_memory()
+    assert isinstance(value, int)
+    assert value > 0
+
+
+@pytest.mark.windows_only
+def test_windows_available_memory_real_system_is_positive_int() -> None:
+    value = WindowsPlatform().available_memory()
+    assert isinstance(value, int)
+    assert value > 0
+
+
+@pytest.mark.linux_only
+def test_windows_available_memory_off_windows_gives_none() -> None:
+    # GlobalMemoryStatusEx is unavailable off Windows: the failure gives None, never a crash.
+    assert WindowsPlatform().available_memory() is None

@@ -125,6 +125,14 @@ class PreflightFailed(ModeError):
 # --- ingestion (LLD §6) -------------------------------------------------------
 
 
+class InsufficientMemory(IngestError):
+    code = "ingest.insufficient_memory"  # params: needed_mb, available_mb (MiB, int)
+
+
+class IngestCancelled(IngestError):
+    code = "ingest.cancelled"
+
+
 class AudioDecodeFailed(IngestError):
     code = "ingest.audio_decode"
 
