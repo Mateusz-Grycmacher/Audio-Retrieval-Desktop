@@ -36,6 +36,7 @@ Rules:
 | [ADR-0022](#adr-0022-enforced-source-folder-structure-recordings-by-extension-one-session-script) | Enforced source folder structure; recordings by extension, one session script | Accepted | 2026-12-03 |
 | [ADR-0023](#adr-0023-windows-installer-installs-per-user) | Windows installer installs per user | Accepted | 2026-12-07 |
 | [ADR-0024](#adr-0024-linux-minimum-raised-to-glibc-234) | Linux minimum raised to glibc 2.34 | Accepted | 2026-12-07 |
+| [ADR-0025](#adr-0025-larger-sha-256-file-fingerprint-and-app-version-per-recording) | Larger SHA-256 file fingerprint and app version per recording | Accepted | 2026-12-09 |
 
 ---
 
@@ -574,3 +575,24 @@ The Linux minimum is glibc 2.34 (Ubuntu 22.04+, Debian 12+, Fedora 35+). The App
 ### Consequences
 - Ubuntu 20.04 and Debian 11 are no longer supported.
 - The minimum follows the newest manylinux tag among the bundled wheels; a future dependency that requires a newer glibc needs a new decision.
+
+## ADR-0025: Larger SHA-256 file fingerprint and app version per recording
+
+Status: Accepted · Date: 2026-12-09 · Supersedes: —
+Affects: HLD §5 (`recordings`), §6.2, §6.6
+
+### Context
+The file fingerprint identifies a recording across moves, copies and merges between computers (§6.2, §6.6). It was SHA-1 of the size and three 1 MB samples. A hash of the whole file is exact but reads every recording completely (hundreds of GB for ~500 h). The database also recorded only which app version created or last migrated it, not which version transcribed or indexed each recording, so recordings affected by a fixed bug could not be found in a database built by several versions.
+
+### Decision
+- The fingerprint is SHA-256 of the file size and 16 samples of 1 MB spread evenly over the file, including the first and the last MB; a file under 16 MB is hashed whole. It is computed only for new files and for files whose size or mtime differ from the database, so a scan of unchanged files reads nothing.
+- Every recording stores the app version that wrote its transcription (stage A) and the one that wrote its chunks and vectors (stage B).
+
+### Alternatives considered
+- SHA-256 of the whole file: exact, but every changed or new file is read completely, and a moved folder of recordings means a full read of all of them.
+- Keeping three samples: a change inside a file with the same size is missed more easily.
+- The app version only in `meta`: no per-recording information.
+
+### Consequences
+- Schema migration (version 2): two nullable columns; stored fingerprints of the old format are recomputed by the next scan when size and mtime still match, without reprocessing.
+- 16 MB read per new or changed file.

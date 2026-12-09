@@ -3,7 +3,7 @@
 
 | | |
 |---|---|
-| Version | 0.24 (draft) |
+| Version | 0.25 (draft) |
 | Date | 2026-12-09 |
 | Platform | One application, **Audio Retrieval Desktop (ARD)**, **installed on Linux x64 and Windows 10/11 x64** (equal target platforms). Development happens on Linux first, then the Windows version is verified and polished (§13). Machines: Linux (dev: indexing + tests) and Windows (client: mainly search). Both machines: Lenovo Legion, RTX 3060 Laptop 6 GB, different NVIDIA driver versions; CPU fallback |
 
@@ -238,7 +238,7 @@ One SQLite file holds everything. The full DDL, the `meta` keys and the migratio
 
 - `meta`: key/value metadata, checked on open and import: the database identity (`db_id`, `host_name`), `schema_version`, the embedding model with revision and dimension, `chunking_version`, timestamps and the app version that last wrote the database (`app_version`).
 - `sessions`: one row per first-level folder (session name).
-- `recordings`: one row per recording, by `rel_path` relative to the root folder, with size, mtime and a `fingerprint` (sha1 of the size and three 1 MB samples), the duration from decoded audio, codecs, `seek_warning`, the `status` (`pending | transcribed | done | error`) and the provenance used when merging (`processed_at`, `origin_host`, `origin_db_id`).
+- `recordings`: one row per recording, by `rel_path` relative to the root folder, with size, mtime and a `fingerprint` (SHA-256 of the size and 16 evenly spread 1 MB samples, the whole file below 16 MB; ADR-0025), the app versions that wrote its transcription and its index (ADR-0025), the duration from decoded audio, codecs, `seek_warning`, the `status` (`pending | transcribed | done | error`) and the provenance used when merging (`processed_at`, `origin_host`, `origin_db_id`).
 - `segments`: the full transcript per recording, with word timestamps (context view in the GUI).
 - `chunks`: the search units, with the segment range, the text and the normalized, stemmed text.
 - `chunks_fts` (FTS5 over the stemmed text) and `chunks_vec` (`sqlite-vec`, 1024-dim cosine vectors with the session as a filter column).
@@ -283,7 +283,7 @@ mode switch: load the retrieval models, re-enable search
 ### 6.2 Change detection
 
 - **New:** `rel_path` not in the database.
-- **Changed:** different `file_size`/`file_mtime` and a different `fingerprint`. When only the mtime changes (e.g. after copying), the fingerprint avoids reprocessing.
+- **Changed:** different `file_size`/`file_mtime` and a different `fingerprint`. When only the mtime changes (e.g. after copying), the fingerprint avoids reprocessing. The fingerprint is computed only when size or mtime differ, or for a new file (ADR-0025).
 - **Deleted from disk:** marked in the GUI; removed from the database at the user's request.
 - **Renamed / moved** files with the same fingerprint within the root are detected as a path change, without re-transcription.
 
@@ -629,6 +629,7 @@ Decisions about models and parameters (embedding, reranker, chunk size, overlap,
 - **Retrieval metrics:** Recall@10, MRR@10, nDCG@10. A result counts as a hit when its range overlaps the labelled fragment.
 - **ASR metrics:** WER on 2–3 manually corrected 10-minute fragments, plus a separate *Term Error Rate* for glossary terms (measures the effect of the session script, §11).
 - **Baseline comparisons:** BM25 vs dense vs hybrid vs hybrid + reranker; mmlw vs bge-m3; with and without the session script.
+- **Localization error:** for hits, how far the playback start is from the start of the labelled statement, in seconds (median and 90th percentile); it guides the chunk size and the pre-roll (§7.3).
 - **Performance:** query latency (p50/p95) on GPU and CPU, indexing throughput (audio hours per hour), peak VRAM per stage.
 - **Cross-platform consistency:** top-10 results for the same queries on Linux and Windows (§8.2).
 - The `tools/eval` script runs on every parameter change (quality regression).
