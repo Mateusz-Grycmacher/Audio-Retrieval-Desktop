@@ -41,6 +41,7 @@ LEAF_TABLE: list[tuple[str, str, str, frozenset[str]]] = [
     ("AudioDecodeFailed", "IngestError", "ingest.audio_decode", frozenset()),
     ("AsrFailed", "IngestError", "ingest.asr", frozenset()),
     ("GpuFailure", "IngestError", "ingest.gpu_failure", frozenset()),
+    ("ScanCancelled", "IngestError", "ingest.scan_cancelled", frozenset()),
 ]
 
 CATEGORY_NAMES = [

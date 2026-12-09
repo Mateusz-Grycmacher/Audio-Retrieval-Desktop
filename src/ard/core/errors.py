@@ -135,3 +135,7 @@ class AsrFailed(IngestError):
 
 class GpuFailure(IngestError):
     code = "ingest.gpu_failure"
+
+
+class ScanCancelled(IngestError):
+    code = "ingest.scan_cancelled"

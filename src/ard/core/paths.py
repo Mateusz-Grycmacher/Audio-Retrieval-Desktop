@@ -317,6 +317,7 @@ class RootFolder:
         self._location: list[FolderProblem] | None = None
         # directory -> (names of subdirectories, names of files); LRU by insertion order
         self._listings: OrderedDict[Path, tuple[list[str], list[str]]] = OrderedDict()
+        self._unlisted: set[Path] = set()  # folders whose listing failed (scan, §6.2)
 
     @property
     def path(self) -> Path:
@@ -395,6 +396,15 @@ class RootFolder:
         found = sorted(self._iter_recordings(session_dir), key=lambda item: item[0])
         return [path for _, path in found]
 
+    def unlisted(self) -> list[Path]:
+        """Folders below the root that could not be listed while looking for recordings."""
+        return sorted(self._unlisted)
+
+    def invalidate(self) -> None:
+        """Forget cached listings and unlisted folders, e.g. before a new scan."""
+        self._listings.clear()
+        self._unlisted.clear()
+
     def _has_recording(self, folder: Path) -> bool:
         return next(self._iter_recordings(folder), None) is not None
 
@@ -417,7 +427,8 @@ class RootFolder:
             try:
                 dirs, files = self._list(folder)
             except OSError:
-                continue  # unreadable or gone: skip only this folder
+                self._unlisted.add(folder)
+                continue  # unreadable or gone: skip only this folder, reported by unlisted()
             for name in files:
                 if self._is_recording(name):
                     yield prefix + name, folder / name

@@ -51,6 +51,7 @@ __all__ = [
     "mark_error",
     "move_recording",
     "read_index_info",
+    "refresh_file_info",
     "reset_to_pending",
     "reset_to_transcribed",
 ]
@@ -301,6 +302,15 @@ def reset_to_pending(
                 "UPDATE recordings SET file_size = ?, file_mtime = ?, fingerprint = ? WHERE id = ?",
                 (info.file_size, info.file_mtime, info.fingerprint, recording_id),
             )
+
+
+def refresh_file_info(conn: sqlite3.Connection, recording_id: int, info: FileInfo) -> None:
+    with transaction(conn):
+        _require(conn, recording_id, _ANY)
+        conn.execute(
+            "UPDATE recordings SET file_size = ?, file_mtime = ?, fingerprint = ? WHERE id = ?",
+            (info.file_size, info.file_mtime, info.fingerprint, recording_id),
+        )
 
 
 def reset_to_transcribed(conn: sqlite3.Connection, recording_id: int) -> None:

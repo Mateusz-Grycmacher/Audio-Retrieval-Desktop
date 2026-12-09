@@ -566,3 +566,38 @@ def test_locate_missing_when_exact_path_cannot_be_checked(root: Path) -> None:
     finally:
         session.chmod(0o755)
     assert result == LocateResult(None, "missing")
+
+
+# --- invalidate / unlisted folders (M2 S4 review) -----------------------------------------------
+
+
+def test_invalidate_drops_cached_listings(tmp_path: Path) -> None:
+    root = tmp_path / "root"
+    (root / "S1").mkdir(parents=True)
+    (root / "S1" / "a.avi").write_bytes(b"x")
+    folder = RootFolder(root, home=tmp_path / "home", system_dirs=())
+    assert [p.name for p in folder.recordings(root / "S1")] == ["a.avi"]
+    (root / "S1" / "a.avi").rename(root / "S1" / "b.avi")
+    folder.invalidate()
+    assert [p.name for p in folder.recordings(root / "S1")] == ["b.avi"]
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+    reason="needs POSIX permissions",
+)
+def test_unlisted_reports_folders_that_could_not_be_listed(tmp_path: Path) -> None:
+    root = tmp_path / "root"
+    sub = root / "S1" / "sub"
+    sub.mkdir(parents=True)
+    (root / "S1" / "a.avi").write_bytes(b"x")
+    (sub / "b.avi").write_bytes(b"y")
+    folder = RootFolder(root, home=tmp_path / "home", system_dirs=())
+    sub.chmod(0)
+    try:
+        assert [p.name for p in folder.recordings(root / "S1")] == ["a.avi"]
+        assert folder.unlisted() == [sub]
+        folder.invalidate()
+        assert folder.unlisted() == []
+    finally:
+        sub.chmod(0o755)
