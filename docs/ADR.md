@@ -40,6 +40,7 @@ Rules:
 | [ADR-0026](#adr-0026-chunking-parameters-configurable-and-stored-per-recording) | Chunking parameters configurable and stored per recording | Accepted | 2026-12-09 |
 | [ADR-0027](#adr-0027-failed-recordings-listed-during-and-after-every-stage) | Failed recordings listed during and after every stage | Accepted | 2026-12-09 |
 | [ADR-0028](#adr-0028-morfeusz-2-lemmas-instead-of-pystempel-diacritic-insensitive-full-text-search) | Morfeusz 2 lemmas instead of pystempel; diacritic-insensitive full-text search | Accepted | 2026-12-09 |
+| [ADR-0029](#adr-0029-changed-files-are-flagged-not-reprocessed-automatically) | Changed files are flagged, not reprocessed automatically | Accepted | 2026-12-09 |
 
 ---
 
@@ -662,3 +663,21 @@ A check of `pystempel` before implementing the text module showed inconsistent s
 - New runtime dependency `morfeusz2` (~26 MB with the dictionary); PyInstaller collects its native library (checked by the self-test of every built package); its BSD notice ships with the third-party licences.
 - Schema migration: the FTS table is recreated with the new tokenizer and rebuilt from `text_stem` (seconds; no re-transcription or re-embedding). No released version wrote `text_stem`, so no stored stems need recomputing.
 - Ambiguous forms add their alternative lemmas, which may add a few false lexical matches; the reranker and the evaluation (M3) control the effect.
+
+## ADR-0029: Changed files are flagged, not reprocessed automatically
+
+Status: Accepted · Date: 2026-12-09 · Supersedes: —
+Affects: HLD §6.2, §6.5
+
+### Context
+HLD §6.2 treated a recording whose file changed on disk (different size or mtime and a different fingerprint) as one to reprocess. Reprocessing deletes its transcription and index, which cost about an hour of GPU work per recording, and a file can change by accident (re-encoded, replaced by another copy).
+
+### Decision
+The scan only flags such a recording as changed on disk and lists it with the other scan findings. Its transcription and chunks stay and remain searchable, and indexing skips it, until the user confirms reprocessing („Przetwórz ponownie”, or `ard ingest --reprocess-changed`). A changed file of a recording that has no derived data yet (`pending`) just gets its new file information.
+
+### Alternatives considered
+- Reset to `pending` automatically on the scan: no question, but an accidental change discards hours of work.
+
+### Consequences
+- The scan report has a "changed" list; the GUI and the CLI show it and offer reprocessing.
+- Until confirmed, the playback position of an old result may not fit the new file; the result shows the recording as changed.

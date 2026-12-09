@@ -3,7 +3,7 @@
 
 | | |
 |---|---|
-| Version | 0.29 (draft) |
+| Version | 0.30 (draft) |
 | Date | 2026-12-09 |
 | Platform | One application, **Audio Retrieval Desktop (ARD)**, **installed on Linux x64 and Windows 10/11 x64** (equal target platforms). Development happens on Linux first, then the Windows version is verified and polished (§13). Machines: Linux (dev: indexing + tests) and Windows (client: mainly search). Both machines: Lenovo Legion, RTX 3060 Laptop 6 GB, different NVIDIA driver versions; CPU fallback |
 
@@ -284,7 +284,7 @@ mode switch: load the retrieval models, re-enable search
 ### 6.2 Change detection
 
 - **New:** `rel_path` not in the database.
-- **Changed:** different `file_size`/`file_mtime` and a different `fingerprint`. When only the mtime changes (e.g. after copying), the fingerprint avoids reprocessing. The fingerprint is computed only when size or mtime differ, or for a new file (ADR-0025).
+- **Changed:** different `file_size`/`file_mtime` and a different `fingerprint`. The recording is **flagged** as changed on disk; its transcription and chunks stay searchable and it is not reprocessed until the user confirms it („Przetwórz ponownie”; ADR-0029). When only the mtime changes (e.g. after copying), the fingerprint avoids any flag. The fingerprint is computed only when size or mtime differ, or for a new file (ADR-0025).
 - **Deleted from disk:** marked in the GUI; removed from the database at the user's request.
 - **Renamed / moved** files with the same fingerprint within the root are detected as a path change, without re-transcription.
 
@@ -339,7 +339,7 @@ The parameters are settings in the advanced settings (ADR-0026), and every index
   - **„Skanuj”** (*Scan*);
   - **„Uruchom indeksowanie”** (*Start indexing*): selected / all new; switches the mode, §2.1;
   - **„Przerwij teraz”** (*Stop now*) and **„Zatrzymaj po bieżącym nagraniu”** (*Stop after current recording*): active for the whole indexing run, §2.2;
-  - **„Przetwórz ponownie”** (*Reprocess*).
+  - **„Przetwórz ponownie”** (*Reprocess*), also for recordings flagged as changed on disk (ADR-0029).
 - Before starting, a confirmation dialog shows the number of recordings, the estimated time, and a note that search will be unavailable until indexing ends.
 - Progress bar: stage (switching / A: transcription / B: embedding), current recording, whole queue, estimated time left; log panel; VRAM indicator.
 - **Failed recordings** (R7a, ADR-0027): a list that fills during the run (path relative to the source folder, stage, reason in Polish) and stays after it, with „Przetwórz ponownie” for the failed recordings.
