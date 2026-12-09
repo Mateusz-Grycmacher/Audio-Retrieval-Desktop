@@ -1,6 +1,6 @@
 # M1a — Release pipeline
 
-Status: in progress · Branch: milestone/m1a-release-pipeline · Start: 2026-12-07
+Status: closed · Branch: milestone/m1a-release-pipeline · Start: 2026-12-07 · End: 2026-12-09
 
 ## Scope (HLD §13)
 
@@ -51,3 +51,7 @@ Decisions taken when planning (2026-12-07):
 - Risk: the M0 smoke package was 3.5 GB unpacked with dev-only libraries included. If a compressed package exceeds 2 GiB, the release asset upload fails; S3 measures it first.
 - CI sizes (2026-12-08): AppImage 1 807 211 000 B (1.68 GiB, `6704bcd`), Windows installer 1 428 702 387 B (1.33 GiB, `34599ab`). Build times ~20 min (AppImage) and ~35 min (Windows, including install and uninstall). On Windows the bundled SQLite is 3.49.1 (from the Python build), on Linux 3.53.1.
 - First CI build found that PySide6 ≥ 6.10 needs glibc 2.34: ADR-0024 raised the Linux minimum and moved the build to `ubuntu:22.04`.
+- Close (2026-12-09): `invariant-reviewer` over the milestone found no blockers. Fixed: `sync-dev` no longer waits for the installers (a failed build would have left `dev` without the release commit), a PSR failure now fails the preview instead of skipping the „Co nowego” check, a regression test for offline mode and `spawn` in `ard.__main__`, no extra builds for the release tag and `main`, no `contents: write` for the `release` job, no `semantic-release publish`. Not changed: the build container pinned by tag rather than digest, no per-check timeout in `selftest`, quoting in the local `docker_build.sh`.
+- Full `docs-sync` audit: LLD 0.4 (status markers, job and check names, command dispatch); HLD 0.24 with the user's approval (package sizes, build-time downloads by the packaging scripts, icons folder).
+- Heavy tests were not run at close: the GPU was busy with other work, and M1a adds only one `slow` test (the real self-test, which passed earlier on the dev machine and on the CI packages).
+- Learned: packaging found two problems the fast suite could not (PySide6's glibc floor, missing desktop libraries in the container); the CUDA libraries make up ~75 % of the package, so the 2 GiB asset limit is the constraint to watch when dependencies change.
