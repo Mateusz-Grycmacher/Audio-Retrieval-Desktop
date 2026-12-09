@@ -102,6 +102,7 @@ def _commit(
         media=media,
         asr_model=asr_model,
         glossary_hash=glossary_hash,
+        app_version="0.2.0-test",
     )
 
 
@@ -361,7 +362,11 @@ def _op_index(conn: sqlite3.Connection, rid: int) -> None:
         [ChunkIn(start_s=0.0, end_s=1.0, seg_from=0, seg_to=0, text="x", text_stem="x")],
         unit_vectors(1, 0),
         fingerprint=_fp(conn, rid),
-        index=IndexInfo("emb-1", "rev-1", 1024, 1),
+        index=IndexInfo(
+            embedding_model="emb-1", embedding_model_revision="rev-1", embedding_dim=1024
+        ),
+        chunking_params='{"chunk_words": 180}',
+        app_version="0.2.0-test",
     )
 
 

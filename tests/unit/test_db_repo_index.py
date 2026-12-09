@@ -50,17 +50,22 @@ SEGMENTS = [
     SegmentIn(10.0, 20.0, "drugi"),
     SegmentIn(20.0, 30.0, "trzeci"),
 ]
-INDEX = IndexInfo(
-    embedding_model="emb-model-a",
-    embedding_model_revision="rev-1",
-    embedding_dim=1024,
-    chunking_version=1,
-)
+# Index keys as (model, revision, dim); `IndexInfo` is built at call time by `_ii`, since
+# schema 2 drops its `chunking_version` field (ADR-0026).
+Idx = tuple[str, str, int]
+INDEX: Idx = ("emb-model-a", "rev-1", 1024)
 UTC_ISO = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$")
 NAN = math.nan
 INF = math.inf
 
 Vectors = npt.NDArray[Any]
+CHUNKING_PARAMS = '{"chunk_words": 180}'
+APP_VERSION = "0.2.0-test"
+
+
+def _ii(index: Idx) -> IndexInfo:
+    model, revision, dim = index
+    return IndexInfo(embedding_model=model, embedding_model_revision=revision, embedding_dim=dim)
 
 
 @pytest.fixture
@@ -111,6 +116,7 @@ def _transcribed(conn: sqlite3.Connection, raw: str, n: int = 1) -> int:
         media=MEDIA,
         asr_model="asr-1",
         glossary_hash=None,
+        app_version=APP_VERSION,
     )
     return rid
 
@@ -121,7 +127,7 @@ def _index(
     chunks: list[ChunkIn],
     vectors: Vectors | None = None,
     *,
-    index: IndexInfo = INDEX,
+    index: Idx = INDEX,
     fingerprint: str | None = None,
 ) -> None:
     repo.commit_index(
@@ -130,7 +136,9 @@ def _index(
         chunks,
         unit_vectors(len(chunks), rid) if vectors is None else vectors,
         fingerprint=_fp(conn, rid) if fingerprint is None else fingerprint,
-        index=index,
+        index=_ii(index),
+        chunking_params=CHUNKING_PARAMS,
+        app_version=APP_VERSION,
     )
 
 
@@ -172,9 +180,10 @@ def _f32(vector: Vectors) -> bytes:
     return np.asarray(vector, dtype="<f4").tobytes()
 
 
-def _fmt(info: IndexInfo, *, chunking: bool) -> str:
-    text = f"{info.embedding_model}@{info.embedding_model_revision} ({info.embedding_dim})"
-    return f"{text}, chunking v{info.chunking_version}" if chunking else text
+def _fmt(index: Idx) -> str:
+    """`EmbeddingMismatch` params: "<model>@<revision> (<dim>)" (schema 2, no chunking)."""
+    model, revision, dim = index
+    return f"{model}@{revision} ({dim})"
 
 
 # --- constants and types -----------------------------------------------------------------------
@@ -343,7 +352,7 @@ def test_commit_index_empty_chunks_is_valid(conn: sqlite3.Connection) -> None:
 
 def test_commit_index_replaces_previous_chunks_fts_and_vectors(conn: sqlite3.Connection) -> None:
     rid = _transcribed(conn, "s1/a.avi")
-    write_index_meta(conn, "emb-model-a", "rev-1", 1024, 1)
+    write_index_meta(conn, "emb-model-a", "rev-1", 1024)
     insert_chunks(conn, rid, "starytoken", count=3)  # leftovers by raw SQL
     _index(conn, rid, _chunks("nowytoken"))
     assert fts_rowids(conn, "starytoken") == set()
@@ -362,36 +371,29 @@ def test_read_index_info_is_none_on_new_database(conn: sqlite3.Connection) -> No
 
 def test_first_commit_index_writes_index_meta_as_text(conn: sqlite3.Connection) -> None:
     rid = _transcribed(conn, "s1/a.avi")
-    index = IndexInfo("emb-model-a", "rev-1", 1024, 3)
-    _index(conn, rid, _chunks("alfa"), index=index)
+    _index(conn, rid, _chunks("alfa"), index=("emb-model-a", "rev-1", 1024))
     meta = read_meta(conn)
     assert {
-        k: meta[k]
-        for k in (
-            "embedding_model",
-            "embedding_model_revision",
-            "embedding_dim",
-            "chunking_version",
-        )
+        k: meta[k] for k in ("embedding_model", "embedding_model_revision", "embedding_dim")
     } == {
         "embedding_model": "emb-model-a",
         "embedding_model_revision": "rev-1",
         "embedding_dim": "1024",
-        "chunking_version": "3",
     }
+    assert "chunking_version" not in meta
 
 
 def test_read_index_info_returns_stored_index(conn: sqlite3.Connection) -> None:
     rid = _transcribed(conn, "s1/a.avi")
-    index = IndexInfo("emb-model-a", "rev-1", 1024, 3)
+    index: Idx = ("emb-model-a", "rev-7", 1024)
     _index(conn, rid, _chunks("alfa"), index=index)
-    assert repo.read_index_info(conn) == index
+    assert repo.read_index_info(conn) == _ii(index)
 
 
 def test_commit_index_with_empty_chunks_writes_index_meta(conn: sqlite3.Connection) -> None:
     rid = _transcribed(conn, "s1/a.avi")
     _index(conn, rid, [], np.zeros((0, DIM), dtype=np.float32))
-    assert repo.read_index_info(conn) == INDEX
+    assert repo.read_index_info(conn) == _ii(INDEX)
 
 
 def test_commit_index_with_same_index_on_second_recording_succeeds(
@@ -406,16 +408,16 @@ def test_commit_index_with_same_index_on_second_recording_succeeds(
     assert meta_rows(conn) == meta_before
 
 
-MISMATCHES: list[tuple[str, IndexInfo]] = [
-    ("model", IndexInfo("emb-model-b", "rev-1", 1024, 1)),
-    ("revision", IndexInfo("emb-model-a", "rev-2", 1024, 1)),
-    ("chunking_version", IndexInfo("emb-model-a", "rev-1", 1024, 2)),
+# The dimension is pinned to VEC_DIM by validation; a stored other dim is tested below.
+MISMATCHES: list[tuple[str, Idx]] = [
+    ("model", ("emb-model-b", "rev-1", 1024)),
+    ("revision", ("emb-model-a", "rev-2", 1024)),
 ]
 
 
 @pytest.mark.parametrize("other", [m[1] for m in MISMATCHES], ids=[m[0] for m in MISMATCHES])
 def test_commit_index_with_different_index_while_chunks_exist_raises_and_writes_nothing(
-    conn: sqlite3.Connection, other: IndexInfo
+    conn: sqlite3.Connection, other: Idx
 ) -> None:
     a = _transcribed(conn, "s1/a.avi", 1)
     b = _transcribed(conn, "s1/b.avi", 2)
@@ -424,8 +426,8 @@ def test_commit_index_with_different_index_while_chunks_exist_raises_and_writes_
     with pytest.raises(EmbeddingMismatch) as exc_info:
         _index(conn, b, _chunks("beta"), index=other)
     assert exc_info.value.params == {
-        "local": _fmt(other, chunking=True),
-        "other": _fmt(INDEX, chunking=True),
+        "local": _fmt(other),
+        "other": _fmt(INDEX),
     }
     assert _state(conn) == before
     assert _status(conn, b) == "transcribed"
@@ -439,13 +441,13 @@ def test_commit_index_with_stored_dim_different_while_chunks_exist_raises(
     a = _transcribed(conn, "s1/a.avi", 1)
     b = _transcribed(conn, "s1/b.avi", 2)
     _index(conn, a, _chunks("alfa"))
-    write_index_meta(conn, "emb-model-a", "rev-1", 768, 1)
+    write_index_meta(conn, "emb-model-a", "rev-1", 768)
     before = _state(conn)
     with pytest.raises(EmbeddingMismatch) as exc_info:
         _index(conn, b, _chunks("beta"))
     assert exc_info.value.params == {
-        "local": "emb-model-a@rev-1 (1024), chunking v1",
-        "other": "emb-model-a@rev-1 (768), chunking v1",
+        "local": "emb-model-a@rev-1 (1024)",
+        "other": "emb-model-a@rev-1 (768)",
     }
     assert _state(conn) == before
     assert _status(conn, b) == "transcribed"
@@ -457,10 +459,10 @@ def test_commit_index_after_reset_of_only_done_recording_replaces_index_meta(
     rid = _transcribed(conn, "s1/a.avi")
     _index(conn, rid, _chunks("alfa"))
     repo.reset_to_transcribed(conn, rid)  # re-embedding: no chunks left in the database
-    new = IndexInfo("emb-model-b", "rev-9", 1024, 4)
+    new: Idx = ("emb-model-b", "rev-9", 1024)
     _index(conn, rid, _chunks("alfa"), index=new)
     assert _status(conn, rid) == "done"
-    assert repo.read_index_info(conn) == new
+    assert repo.read_index_info(conn) == _ii(new)
 
 
 def test_commit_index_when_meta_set_but_no_chunks_replaces_index_meta(
@@ -469,29 +471,29 @@ def test_commit_index_when_meta_set_but_no_chunks_replaces_index_meta(
     a = _transcribed(conn, "s1/a.avi", 1)
     b = _transcribed(conn, "s1/b.avi", 2)
     _index(conn, a, [], np.zeros((0, DIM), dtype=np.float32))  # meta written, zero chunks
-    new = IndexInfo("emb-model-b", "rev-9", 1024, 4)
+    new: Idx = ("emb-model-b", "rev-9", 1024)
     _index(conn, b, _chunks("beta"), index=new)
     assert _status(conn, b) == "done"
-    assert repo.read_index_info(conn) == new
+    assert repo.read_index_info(conn) == _ii(new)
 
 
 # --- check_embedding -----------------------------------------------------------------------------
 
 
 def test_check_embedding_without_meta_passes(conn: sqlite3.Connection) -> None:
-    repo.check_embedding(conn, INDEX)
+    repo.check_embedding(conn, _ii(INDEX))
 
 
 def test_check_embedding_with_same_index_passes(conn: sqlite3.Connection) -> None:
     rid = _transcribed(conn, "s1/a.avi")
     _index(conn, rid, _chunks("alfa"))
-    repo.check_embedding(conn, INDEX)
+    repo.check_embedding(conn, _ii(INDEX))
 
 
-EMBEDDING_MISMATCHES: list[tuple[str, IndexInfo]] = [
-    ("model", IndexInfo("emb-model-b", "rev-1", 1024, 1)),
-    ("revision", IndexInfo("emb-model-a", "rev-2", 1024, 1)),
-    ("dim", IndexInfo("emb-model-a", "rev-1", 768, 1)),
+EMBEDDING_MISMATCHES: list[tuple[str, Idx]] = [
+    ("model", ("emb-model-b", "rev-1", 1024)),
+    ("revision", ("emb-model-a", "rev-2", 1024)),
+    ("dim", ("emb-model-a", "rev-1", 768)),
 ]
 
 
@@ -499,16 +501,16 @@ EMBEDDING_MISMATCHES: list[tuple[str, IndexInfo]] = [
     "local", [m[1] for m in EMBEDDING_MISMATCHES], ids=[m[0] for m in EMBEDDING_MISMATCHES]
 )
 def test_check_embedding_with_different_embedding_and_chunks_raises(
-    conn: sqlite3.Connection, local: IndexInfo
+    conn: sqlite3.Connection, local: Idx
 ) -> None:
     rid = _transcribed(conn, "s1/a.avi")
     _index(conn, rid, _chunks("alfa"))
     before = _state(conn)
     with pytest.raises(EmbeddingMismatch) as exc_info:
-        repo.check_embedding(conn, local)
+        repo.check_embedding(conn, _ii(local))
     assert exc_info.value.params == {
-        "local": _fmt(local, chunking=False),
-        "other": _fmt(INDEX, chunking=False),
+        "local": _fmt(local),
+        "other": _fmt(INDEX),
     }
     assert _state(conn) == before
 
@@ -517,18 +519,23 @@ def test_check_embedding_with_different_embedding_and_chunks_raises(
     "local", [m[1] for m in EMBEDDING_MISMATCHES], ids=[m[0] for m in EMBEDDING_MISMATCHES]
 )
 def test_check_embedding_with_different_embedding_but_no_chunks_passes(
-    conn: sqlite3.Connection, local: IndexInfo
+    conn: sqlite3.Connection, local: Idx
 ) -> None:
     rid = _transcribed(conn, "s1/a.avi")
     _index(conn, rid, _chunks("alfa"))
     repo.reset_to_transcribed(conn, rid)
-    repo.check_embedding(conn, local)
+    repo.check_embedding(conn, _ii(local))
 
 
-def test_check_embedding_ignores_chunking_version(conn: sqlite3.Connection) -> None:
+def test_check_embedding_ignores_chunking_params(conn: sqlite3.Connection) -> None:
+    # Schema 2: chunking is per recording (ADR-0026) and never part of the embedding check.
     rid = _transcribed(conn, "s1/a.avi")
     _index(conn, rid, _chunks("alfa"))
-    repo.check_embedding(conn, IndexInfo("emb-model-a", "rev-1", 1024, 7))
+    conn.execute(
+        'UPDATE recordings SET chunking_params = \'{"legacy_chunking_version": "1"}\' WHERE id = ?',
+        (rid,),
+    )
+    repo.check_embedding(conn, _ii(INDEX))
 
 
 # --- strict transitions --------------------------------------------------------------------------
@@ -554,7 +561,7 @@ def test_commit_index_from_non_transcribed_raises_invalid_transition(
     if status == "done":
         insert_chunks(conn, rid, "stary")
         fill_stage_results(conn, rid)
-        write_index_meta(conn, "emb-model-a", "rev-1", 1024, 1)
+        write_index_meta(conn, "emb-model-a", "rev-1", 1024)
     force_status(conn, rid, status)
     _assert_invalid(conn, rid, status)
 
@@ -587,6 +594,7 @@ def test_stale_commit_index_after_reprocess_with_new_file_is_rejected(
         media=MEDIA,
         asr_model="asr-1",
         glossary_hash=None,
+        app_version=APP_VERSION,
     )
     _assert_invalid(conn, rid, "transcribed", fingerprint=job_fingerprint)
 
@@ -594,7 +602,7 @@ def test_stale_commit_index_after_reprocess_with_new_file_is_rejected(
 # --- validation ----------------------------------------------------------------------------------
 
 
-def _one(chunk: ChunkIn) -> tuple[list[ChunkIn], Vectors, IndexInfo]:
+def _one(chunk: ChunkIn) -> tuple[list[ChunkIn], Vectors, Idx]:
     return [chunk], unit_vectors(1, 1), INDEX
 
 
@@ -604,15 +612,15 @@ def _vec_with(value: float) -> Vectors:
     return vectors
 
 
-Case = tuple[list[ChunkIn], Vectors, IndexInfo]
+Case = tuple[list[ChunkIn], Vectors, Idx]
 TWO = _chunks("x")
 
 INVALID_INPUTS: list[tuple[str, Case]] = [
     (
         "index_dim_not_vec_dim",
-        (TWO, unit_vectors(2, 1, dim=768), IndexInfo("emb-model-a", "rev-1", 768, 1)),
+        (TWO, unit_vectors(2, 1, dim=768), ("emb-model-a", "rev-1", 768)),
     ),
-    ("index_dim_differs_from_vectors", (TWO, unit_vectors(2, 1), IndexInfo("m", "r", 768, 1))),
+    ("index_dim_differs_from_vectors", (TWO, unit_vectors(2, 1), ("m", "r", 768))),
     ("vectors_1d", ([TWO[0]], unit_vectors(1, 1)[0], INDEX)),
     ("vectors_3d", (TWO, unit_vectors(2, 1).reshape(2, 1, DIM), INDEX)),
     ("more_rows_than_chunks", ([TWO[0]], unit_vectors(2, 1), INDEX)),
@@ -697,7 +705,7 @@ def test_commit_index_failing_on_recordings_row_keeps_previous_chunks(
     conn: sqlite3.Connection,
 ) -> None:
     rid = _transcribed(conn, "s1/a.avi")
-    write_index_meta(conn, "emb-model-a", "rev-1", 1024, 1)
+    write_index_meta(conn, "emb-model-a", "rev-1", 1024)
     insert_chunks(conn, rid, "starytoken")
     conn.execute(
         "CREATE TRIGGER t_fail_upd BEFORE UPDATE ON recordings "
@@ -730,21 +738,16 @@ def test_check_embedding_with_chunks_but_no_index_meta_raises(conn: sqlite3.Conn
     rid = _transcribed(conn, "s1/a.avi")
     insert_chunks(conn, rid, "alfa")
     with pytest.raises(EmbeddingMismatch) as exc_info:
-        repo.check_embedding(conn, INDEX)
+        repo.check_embedding(conn, _ii(INDEX))
     assert exc_info.value.params["other"] == "unknown"
 
 
-@pytest.mark.parametrize(
-    ("dim", "chunking"), [("x", "1"), ("1024", "v1"), ("", "1"), ("01024", "1"), ("1024", "-1")]
-)
-def test_read_index_info_with_damaged_numbers_is_none(
-    conn: sqlite3.Connection, dim: str, chunking: str
-) -> None:
+@pytest.mark.parametrize("dim", ["x", "", "01024", "-1", "1024 ", "1.5"])
+def test_read_index_info_with_damaged_dim_is_none(conn: sqlite3.Connection, dim: str) -> None:
     for key, value in (
         ("embedding_model", "emb-1"),
         ("embedding_model_revision", "rev-1"),
         ("embedding_dim", dim),
-        ("chunking_version", chunking),
     ):
         conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (key, value))
     assert repo.read_index_info(conn) is None
@@ -772,6 +775,13 @@ def test_commit_index_rejects_vectors_not_representable_as_float32(
     before = _state(conn)
     with pytest.raises(ValueError):
         repo.commit_index(
-            conn, rid, _chunks("alfa")[:1], vectors, fingerprint=_fp(conn, rid), index=INDEX
+            conn,
+            rid,
+            _chunks("alfa")[:1],
+            vectors,
+            fingerprint=_fp(conn, rid),
+            index=_ii(INDEX),
+            chunking_params=CHUNKING_PARAMS,
+            app_version=APP_VERSION,
         )
     assert _state(conn) == before

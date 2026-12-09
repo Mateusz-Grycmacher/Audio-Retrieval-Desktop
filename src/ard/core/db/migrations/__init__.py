@@ -25,7 +25,11 @@ class Migration:
     foreign_keys_off: bool = False
 
 
-MIGRATIONS: tuple[Migration, ...] = ()  # versions 2..CURRENT_SCHEMA_VERSION, in order
+from ard.core.db.migrations import v0002_app_versions_chunking_params  # noqa: E402
+
+MIGRATIONS: tuple[Migration, ...] = (  # versions 2..CURRENT_SCHEMA_VERSION, in order
+    Migration(2, "app_versions_chunking_params", v0002_app_versions_chunking_params.upgrade),
+)
 
 _SET_META = (
     "INSERT INTO meta (key, value) VALUES (?, ?) "

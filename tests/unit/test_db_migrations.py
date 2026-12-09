@@ -1,10 +1,12 @@
 """Forward migrations: `migrate` and the migration path of `open_db` (LLD §4.1, §4.3, §4.6).
 
-Schema 1 has no migrations yet, so the tests register fake ones. They patch the module
+These tests cover the migration runner, so they register fake steps instead of the real
+ones (v0002 itself is tested in ``test_db_migration_v0002.py``). They patch the module
 attributes ``ard.core.db.schema.CURRENT_SCHEMA_VERSION`` and
 ``ard.core.db.migrations.MIGRATIONS``; `open_db` and `migrate` must read both at call
-time (not copy them with ``from … import``). A v1 database is always created *before*
-patching, with the real schema version.
+time (not copy them with ``from … import``). A v1 database is built from the DDL of the
+stored schema-1 fixture (``dbdata.build_schema_db``), independent of the current schema;
+tests that need it "up to date" install no steps (``_install(monkeypatch)``: version 1).
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ from ard.core.db import migrations, schema
 from ard.core.db.connection import open_db
 from ard.core.db.migrations import Migration, migrate
 from ard.core.db.schema import read_meta, schema_version
+from dbdata import build_schema_db
 
 BACKUP_NAME = re.compile(r"^index\.db\.bak-\d{8}-\d{6}(-\d+)?$")
 OLD_UPDATED_AT = "2000-01-01T00:00:00Z"
@@ -72,8 +75,9 @@ def _backups(path: Path) -> list[Path]:
 
 def _make_v1(tmp_path: Path) -> Path:
     """A schema-1 database with synthetic rows, a recording per status, and old meta stamps."""
-    path = tmp_path / "index.db"
-    with _opened(path, create=True) as conn:
+    path = build_schema_db(tmp_path / "index.db", 1, data=False)
+    with contextlib.closing(sqlite3.connect(path, isolation_level=None)) as conn:
+        conn.execute("BEGIN")
         conn.execute("INSERT INTO sessions (id, name) VALUES (1, 'Sesja_źdźbło')")
         for i, status in enumerate(STATUSES, start=1):
             conn.execute(
@@ -87,6 +91,7 @@ def _make_v1(tmp_path: Path) -> Path:
         )
         conn.execute("UPDATE meta SET value = ? WHERE key = 'updated_at'", (OLD_UPDATED_AT,))
         conn.execute("UPDATE meta SET value = ? WHERE key = 'app_version'", (OLD_APP_VERSION,))
+        conn.execute("COMMIT")
     return path
 
 
@@ -255,15 +260,21 @@ def test_open_db_failing_migration_still_leaves_backup(
         )
 
 
-def test_open_db_up_to_date_database_makes_no_backup(tmp_path: Path) -> None:
+def test_open_db_up_to_date_database_makes_no_backup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     v1_db = _make_v1(tmp_path)
+    _install(monkeypatch)
     with _opened(v1_db) as conn:
         assert schema_version(conn) == 1
     assert _backups(v1_db) == []
 
 
-def test_open_db_up_to_date_database_keeps_updated_at(tmp_path: Path) -> None:
+def test_open_db_up_to_date_database_keeps_updated_at(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     v1_db = _make_v1(tmp_path)
+    _install(monkeypatch)
     with _opened(v1_db) as conn:
         assert read_meta(conn)["updated_at"] == OLD_UPDATED_AT
 
@@ -286,8 +297,11 @@ def test_open_db_read_only_older_schema_neither_migrates_nor_backs_up(
 # --- migrate() directly ---------------------------------------------------------------
 
 
-def test_migrate_up_to_date_returns_empty_list(tmp_path: Path) -> None:
+def test_migrate_up_to_date_returns_empty_list(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     v1_db = _make_v1(tmp_path)
+    _install(monkeypatch)
     with _opened(v1_db) as conn:
         assert migrate(conn) == []
         assert schema_version(conn) == 1
@@ -297,6 +311,7 @@ def test_migrate_returns_applied_versions_in_order(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     v1_db = _make_v1(tmp_path)
+    _install(monkeypatch)  # opened at version 1, without running the real migrations
     with _opened(v1_db) as conn:
         _install(monkeypatch, V2, V3)
         assert migrate(conn) == [2, 3]
@@ -316,6 +331,7 @@ def test_migrate_sets_schema_version_after_each_step(
             conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()[0]
         )
 
+    _install(monkeypatch)  # opened at version 1, without running the real migrations
     with _opened(v1_db) as conn:
         _install(monkeypatch, V2, Migration(3, "check", check_v3))
         migrate(conn)
@@ -331,6 +347,7 @@ def test_migrate_runs_each_step_inside_a_transaction(
     def probe(conn: sqlite3.Connection) -> None:
         states.append(conn.in_transaction)
 
+    _install(monkeypatch)  # opened at version 1, without running the real migrations
     with _opened(v1_db) as conn:
         _install(monkeypatch, Migration(2, "probe", probe))
         migrate(conn)
@@ -342,6 +359,7 @@ def test_migrate_failing_step_rolls_back_only_that_step(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     v1_db = _make_v1(tmp_path)
+    _install(monkeypatch)  # opened at version 1, without running the real migrations
     with _opened(v1_db) as conn:
         _install(monkeypatch, V2, Migration(3, "broken", _failing_after_ddl))
         with pytest.raises(RuntimeError, match="migration v3 failed"):
@@ -356,6 +374,7 @@ def test_migrate_failing_step_rolls_back_only_that_step(
 def test_migrate_does_not_create_backup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # The backup is made by open_db before the first step (LLD §4.3), not by migrate.
     v1_db = _make_v1(tmp_path)
+    _install(monkeypatch)  # opened at version 1, without running the real migrations
     with _opened(v1_db) as conn:
         _install(monkeypatch, V2)
         migrate(conn)

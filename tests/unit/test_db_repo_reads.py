@@ -65,6 +65,9 @@ def test_add_recording_row_round_trips_as_pending(conn: sqlite3.Connection) -> N
         processed_at=None,
         origin_host=None,
         origin_db_id=None,
+        asr_app_version=None,
+        index_app_version=None,
+        chunking_params=None,
     )
 
 

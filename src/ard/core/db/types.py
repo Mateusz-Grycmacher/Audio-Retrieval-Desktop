@@ -95,7 +95,6 @@ class IndexInfo:
     embedding_model: str
     embedding_model_revision: str
     embedding_dim: int
-    chunking_version: int
 
 
 @dataclass(frozen=True)
@@ -120,3 +119,6 @@ class RecordingRow:
     processed_at: str | None
     origin_host: str | None
     origin_db_id: str | None
+    asr_app_version: str | None
+    index_app_version: str | None
+    chunking_params: str | None

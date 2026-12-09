@@ -20,7 +20,7 @@ __all__ = [
     "utc_now",
 ]
 
-CURRENT_SCHEMA_VERSION = 1
+CURRENT_SCHEMA_VERSION = 2
 
 DDL = """
 CREATE TABLE meta (
@@ -51,7 +51,10 @@ CREATE TABLE recordings (
   glossary_hash TEXT,
   processed_at  TEXT,
   origin_host   TEXT,
-  origin_db_id  TEXT
+  origin_db_id  TEXT,
+  asr_app_version   TEXT,
+  index_app_version TEXT,
+  chunking_params   TEXT
 );
 CREATE INDEX ix_recordings_session ON recordings(session_id);
 

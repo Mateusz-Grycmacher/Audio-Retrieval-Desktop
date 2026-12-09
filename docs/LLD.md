@@ -442,7 +442,7 @@ The constructor parameters exist for tests: `None` means the real roots, `ctypes
 
 Plain `sqlite3` from the standard library, no ORM. Vectors are stored and searched with the `sqlite-vec` extension from the start (Python package `sqlite-vec`, loaded per connection).
 
-Implemented (M1 S9–S12): connections and transactions (§4.1), the database lock (§4.2), the schema, meta and migrations (§4.3), the repositories, stage writes and the embedding meta check (§4.4), `create_backup` (§4.6). Missing: export/import (§4.5), `list_backups`/`restore_backup` (§4.6) and the `chunking_version` constant itself (chunking, §6.2).
+Implemented (M1 S9–S12, M2 S2): connections and transactions (§4.1), the database lock (§4.2), the schema, meta and migrations including schema 2 (§4.3), the repositories, stage writes, the embedding meta check and the per-recording app versions and chunking parameters (§4.4), `create_backup` (§4.6). Missing: export/import (§4.5; it must carry the schema-2 columns) and `list_backups`/`restore_backup` (§4.6).
 
 ### 4.1 Connections (`connection.py`) `[implemented]`
 
@@ -489,10 +489,10 @@ def lock_db(db_path: Path, *, create: bool = False) -> FileLock: ...  # DbLocked
 
 ### 4.3 Schema (`schema.py`, `migrations/`) `[implemented]`
 
-DDL, meta access, creation and migrations. The index keys (`embedding_model`, `embedding_model_revision`, `embedding_dim`, `chunking_version`) are written and checked by `commit_index` and `check_embedding` (§4.4).
+DDL, meta access, creation and migrations. The index keys (`embedding_model`, `embedding_model_revision`, `embedding_dim`) are written and checked by `commit_index` and `check_embedding` (§4.4). Schema 2 (M2 S2): per-recording app versions and chunking parameters (ADR-0025, ADR-0026).
 
 ```python
-CURRENT_SCHEMA_VERSION = 1
+CURRENT_SCHEMA_VERSION = 2
 DDL: str                                            # the current schema, below
 
 def read_meta(conn: sqlite3.Connection) -> dict[str, str]: ...
@@ -542,7 +542,10 @@ CREATE TABLE recordings (
   glossary_hash TEXT,
   processed_at  TEXT,                       -- UTC ISO-8601; resolves merge conflicts
   origin_host   TEXT,
-  origin_db_id  TEXT
+  origin_db_id  TEXT,
+  asr_app_version   TEXT,          -- schema 2: app version of the stage A write (ADR-0025)
+  index_app_version TEXT,          -- schema 2: app version of the stage B write
+  chunking_params   TEXT           -- schema 2: canonical JSON of the chunking parameters of its chunks (ADR-0026); NULL unless indexed
 );
 CREATE INDEX ix_recordings_session ON recordings(session_id);
 
@@ -585,14 +588,15 @@ CREATE VIRTUAL TABLE chunks_vec USING vec0(
 - **`meta` keys** (all values are text):
   - written when the database is created: `db_id` (`uuid4().hex`), `host_name` (`platform.node()`), `schema_version`, `created_at` and `updated_at` (`utc_now()`: UTC ISO-8601 with microseconds and `Z`, e.g. `2026-12-04T10:15:30.123456Z`), `app_version` (the installed `ard` distribution version, `0.0.0+unknown` when it has no metadata);
   - after each migration: `schema_version`, `updated_at`, `app_version`;
-  - written later by other functions: `embedding_model`, `embedding_model_revision`, `embedding_dim` and `chunking_version`, by `commit_index` when the database has no chunks (§4.4; `open_db` does not know the model, `check_embedding` compares them).
+  - written later by other functions: `embedding_model`, `embedding_model_revision` and `embedding_dim`, by `commit_index` when the database has no chunks (§4.4; `open_db` does not know the model, `check_embedding` compares them).
 - Filtered KNN: `WHERE embedding MATCH ? AND k = ? AND session_id IN (…)`, with every session id bound as a parameter. M0 confirmed that `IN` works on `vec0` metadata columns (sqlite-vec 0.1.9); a 50k-vector brute-force KNN takes ~0.1 s on the dev machine.
 - FTS rows (`chunks_fts`, external content) are written explicitly in the same transaction as `chunks`, without triggers.
-- **Migrations** (`db-migration` skill): one module per step, `migrations/v<NNNN>_<name>.py` with `upgrade(conn)`, registered by hand in `MIGRATIONS` (no module discovery, which is fragile in a PyInstaller bundle). A fresh database is created from `DDL` directly at `CURRENT_SCHEMA_VERSION`. `migrate` runs every migration with a version above the stored one (and not above `CURRENT_SCHEMA_VERSION`), **each in its own `transaction`**, which also sets `schema_version`, `updated_at` and `app_version`; a failing migration rolls back its step and propagates, leaving the database at the last completed version. Inside each step's transaction the stored version is read again (a step applied meanwhile by another connection is skipped). A step that ends the transaction itself (e.g. `executescript`, which COMMITs first; use `schema.statements` instead) raises `RuntimeError`. A step with `foreign_keys_off=True` (SQLite's table rebuild: new table, copy, `DROP` old, rename; with foreign keys on, `DROP TABLE` would cascade-delete `segments` and `chunks`) runs with `PRAGMA foreign_keys=OFF` set around its transaction (the pragma is a no-op inside one), and a non-empty `PRAGMA foreign_key_check` before the commit raises `sqlite3.IntegrityError` and rolls the step back; foreign keys are switched on again afterwards. `MIGRATIONS` must be contiguous from 2 to `CURRENT_SCHEMA_VERSION` (checked by a test). `open_db` makes the backup (§4.6) before the first step; `migrate` makes none itself. Migrations: none yet (schema 1).
+- **Migrations** (`db-migration` skill): one module per step, `migrations/v<NNNN>_<name>.py` with `upgrade(conn)`, registered by hand in `MIGRATIONS` (no module discovery, which is fragile in a PyInstaller bundle). A fresh database is created from `DDL` directly at `CURRENT_SCHEMA_VERSION`. `migrate` runs every migration with a version above the stored one (and not above `CURRENT_SCHEMA_VERSION`), **each in its own `transaction`**, which also sets `schema_version`, `updated_at` and `app_version`; a failing migration rolls back its step and propagates, leaving the database at the last completed version. Inside each step's transaction the stored version is read again (a step applied meanwhile by another connection is skipped). A step that ends the transaction itself (e.g. `executescript`, which COMMITs first; use `schema.statements` instead) raises `RuntimeError`. A step with `foreign_keys_off=True` (SQLite's table rebuild: new table, copy, `DROP` old, rename; with foreign keys on, `DROP TABLE` would cascade-delete `segments` and `chunks`) runs with `PRAGMA foreign_keys=OFF` set around its transaction (the pragma is a no-op inside one), and a non-empty `PRAGMA foreign_key_check` before the commit raises `sqlite3.IntegrityError` and rolls the step back; foreign keys are switched on again afterwards. `MIGRATIONS` must be contiguous from 2 to `CURRENT_SCHEMA_VERSION` (checked by a test). `open_db` makes the backup (§4.6) before the first step; `migrate` makes none itself. Migrations:
+  - **v0002 `app_versions_chunking_params`** (M2 S2; additive; `migrations/v0002_app_versions_chunking_params.py`): adds `asr_app_version`, `index_app_version` and `chunking_params` to `recordings` (all `NULL`, so existing rows mean "unknown version"); every recording that has chunks gets `chunking_params = '{"legacy_chunking_version": "<old meta.chunking_version>"}'` (`"unknown"` when the key is missing), so the mixed-parameters check (§6.4) reports it as different from the current settings (a `done` recording without chunks keeps `NULL`, counted under `""` by `chunking_summary`); the `meta` key `chunking_version` is deleted. Stored fingerprints are not touched: the scan recomputes old-format ones (§6.2). Fixtures: `tests/fixtures/db/schema_v1.sql` and `schema_v2.sql`, loaded by `tests/dbdata.py::build_schema_db`; a chain test migrates every stored fixture to the current schema.
 
 ### 4.4 Repositories and stage transactions (`repo.py`, `types.py`) `[implemented]`
 
-Implemented (M1 S11–S12): sessions and recordings, segments, the stage writes `commit_transcription`, `commit_index` and `mark_error`, every status transition, and the index `meta` keys with the embedding check.
+Implemented (M1 S11–S12, M2 S2): sessions and recordings, segments, the stage writes `commit_transcription`, `commit_index` and `mark_error`, every status transition, the index `meta` keys with the embedding check, the per-recording app versions and chunking parameters, and `chunking_summary`.
 
 Plain module functions over one connection (no repository classes). Input and output types are frozen dataclasses in `ard.core.db.types`. **Every write function is one transaction of its own** (`transaction()`, §4.1): it raises `RuntimeError` if the caller is already inside one, and on any error nothing is written. The current status is read and checked inside that transaction (`BEGIN IMMEDIATE`), so the check and the write are atomic.
 
@@ -657,7 +661,6 @@ class IndexInfo:                      # what the vectors and chunks were made wi
     embedding_model: str
     embedding_model_revision: str
     embedding_dim: int
-    chunking_version: int
 
 @dataclass(frozen=True)
 class RecordingRow:                   # every column of `recordings` (§4.3)
@@ -679,6 +682,9 @@ class RecordingRow:                   # every column of `recordings` (§4.3)
     processed_at: str | None
     origin_host: str | None
     origin_db_id: str | None
+    asr_app_version: str | None       # schema 2
+    index_app_version: str | None
+    chunking_params: str | None
 
 # ard.core.db.repo
 ERROR_MSG_MAX = 2000
@@ -696,9 +702,11 @@ def delete_recording(conn, recording_id: int) -> None: ...
 def reset_to_pending(conn, recording_id: int, info: FileInfo | None = None) -> None: ...
 def reset_to_transcribed(conn, recording_id: int) -> None: ...
 def commit_transcription(conn, recording_id: int, segments: Sequence[SegmentIn], *, fingerprint: str,
-                         media: MediaInfo, asr_model: str, glossary_hash: str | None) -> None: ...
+                         media: MediaInfo, asr_model: str, glossary_hash: str | None,
+                         app_version: str) -> None: ...
 def commit_index(conn, recording_id: int, chunks: Sequence[ChunkIn], vectors: np.ndarray, *,
-                 fingerprint: str, index: IndexInfo) -> None: ...
+                 fingerprint: str, index: IndexInfo, chunking_params: str, app_version: str) -> None: ...
+def chunking_summary(conn) -> dict[str, int]: ...                             # done recordings per chunking_params
 def read_index_info(conn) -> IndexInfo | None: ...                            # None until the first commit_index
 def check_embedding(conn, local: IndexInfo) -> None: ...                      # EmbeddingMismatch
 def mark_error(conn, recording_id: int, message: str, *, fingerprint: str) -> None: ...
@@ -709,26 +717,29 @@ def mark_error(conn, recording_id: int, message: str, *, fingerprint: str) -> No
 | Function | From | To | Also, in the same transaction |
 |---|---|---|---|
 | `add_recording` | — (scan finds a new file) | `pending` | session created if needed |
-| `commit_transcription` | `pending` | `transcribed` | derived data replaced by the segments; `MediaInfo`, `asr_model`, `glossary_hash` stored; `error_msg` cleared |
-| `commit_index` | `transcribed` | `done` | chunks, FTS rows and vectors replaced; `processed_at`, `origin_host`, `origin_db_id`; the index `meta` keys written when the database has no chunks |
+| `commit_transcription` | `pending` | `transcribed` | derived data replaced by the segments; `MediaInfo`, `asr_model`, `glossary_hash`, `asr_app_version` stored; `error_msg` cleared |
+| `commit_index` | `transcribed` | `done` | chunks, FTS rows and vectors replaced; `processed_at`, `origin_host`, `origin_db_id`, `index_app_version`, `chunking_params`; the index `meta` keys written when the database has no chunks |
 | `mark_error` | any | `error` | `error_msg` set; derived data kept |
 | `reset_to_pending` | any | `pending` | derived data deleted; stage results cleared; with `info`, the file columns replaced |
-| `reset_to_transcribed` | `done` | `transcribed` | chunks, FTS rows and vectors deleted; `processed_at`, `origin_*` cleared; segments kept |
+| `reset_to_transcribed` | `done` | `transcribed` | chunks, FTS rows and vectors deleted; `processed_at`, `origin_*`, `index_app_version`, `chunking_params` cleared; segments kept |
 | `move_recording` | any | unchanged | `rel_path`, session and the vectors' `session_id` updated |
 | `delete_recording` | any | — | the recording and all derived rows deleted |
 
 - **Derived data** of a recording: its segments, chunks, `chunks_fts` rows and `chunks_vec` rows. `chunks_fts` is an external-content table, so its rows are deleted explicitly with `INSERT INTO chunks_fts(chunks_fts, rowid, text_stem) SELECT 'delete', id, text_stem FROM chunks WHERE recording_id = ?` before the chunks; `chunks_vec` rows are deleted by `chunk_id`. Segments and chunks then go by `DELETE` (the foreign keys also cascade).
-- **Stage results** cleared by `reset_to_pending`: `duration_s`, `container`, `video_codec`, `audio_codec`, `seek_warning` (back to 0), `error_msg`, `asr_model`, `glossary_hash`, `processed_at`, `origin_host`, `origin_db_id`. Used by „Przetwórz ponownie” and by the scan when the fingerprint changed (then with the new `FileInfo`).
-- **`reset_to_transcribed`** is the re-embedding step (the embedding model or `chunking_version` changed). It is not allowed from `error`: a recording that failed in stage B keeps its segments, but „Przetwórz ponownie” is a full reprocess (`reset_to_pending`), as in HLD §6.5. A stage-B-only retry would be a new user action.
+- **Stage results** cleared by `reset_to_pending`: `duration_s`, `container`, `video_codec`, `audio_codec`, `seek_warning` (back to 0), `error_msg`, `asr_model`, `glossary_hash`, `processed_at`, `origin_host`, `origin_db_id`, `asr_app_version`, `index_app_version`, `chunking_params`. Used by „Przetwórz ponownie” and by the scan when the fingerprint changed (then with the new `FileInfo`).
+- **`reset_to_transcribed`** is the re-embedding step (the embedding model or the chunking parameters changed). It is not allowed from `error`: a recording that failed in stage B keeps its segments, but „Przetwórz ponownie” is a full reprocess (`reset_to_pending`), as in HLD §6.5. A stage-B-only retry would be a new user action.
 - **`rel` arguments** must be normalized (`normalize_rel(rel) == rel`, §3.1): `add_recording` and `move_recording` raise `InvalidRelPath` otherwise, before the transaction opens (`RelPath` is a `NewType`, so mypy is the only other check).
 - **Sessions** are derived from the path: `add_recording` and `move_recording` use `session_of(rel)` (§3.1) and create the session row when it is missing. A session left without recordings by `move_recording` or `delete_recording` is deleted in the same transaction, so `list_sessions` only lists sessions that have recordings.
 - **`move_recording`** is a file moved or renamed within the root with an unchanged fingerprint (HLD §6.2): the status and the derived data stay. Moving onto a `rel_path` that another recording has raises `sqlite3.IntegrityError`, like `add_recording` with an existing `rel_path`.
 - **`commit_transcription` validation**, before the transaction opens and before the status check (`ValueError`, nothing written): every time is finite, `0 <= start_s <= end_s` for segments and words, segment `start_s` does not decrease, and word `prob` is in `[0, 1]`. An empty sequence is valid (a recording with no speech). Words are not required to lie inside their segment. `idx` is the position in the sequence. Words are stored as `words_json` (`[[text, start, end, prob], ...]`, `json.dumps(ensure_ascii=False, allow_nan=False)`); `None` stays `NULL` and `()` stays `[]`.
 - **`commit_index`** (stage B):
   - Validation before the transaction opens (`ValueError`, nothing written): `index.embedding_dim == VEC_DIM`; `vectors` is a 2-D real floating-point array of shape `(len(chunks), VEC_DIM)` whose values are finite and within the float32 range (checked before the cast, stored as little-endian float32); chunk times as for segments (finite, `0 <= start_s <= end_s`, `start_s` not decreasing); `0 <= seg_from <= seg_to`. Inside the transaction, after the status and fingerprint check, `seg_to` must be below the recording's segment count (`ValueError`, rolled back). An empty `chunks` with a `(0, VEC_DIM)` array is valid (a recording with no speech is `done` with no chunks).
-  - **Index `meta`** (`embedding_model`, `embedding_model_revision`, `embedding_dim`, `chunking_version`, all text): when the database has no chunks at all (a new database, or every recording was reset by re-embedding), `commit_index` writes `index` there in the same transaction, replacing older values. "No chunks" is checked after the recording's own previous chunks are deleted. Otherwise all four must equal the stored ones, or `EmbeddingMismatch(local=…, other=…)` is raised and nothing is written; chunks without the index keys (a foreign or damaged database) also raise it, with `other="unknown"`, so they are never labelled with the local model. Vectors of two models therefore never mix, and a model change works by resetting every `done` recording with `reset_to_transcribed` and running stage B again.
+  - **Index `meta`** (`embedding_model`, `embedding_model_revision`, `embedding_dim`, all text): when the database has no chunks at all (a new database, or every recording was reset by re-embedding), `commit_index` writes `index` there in the same transaction, replacing older values. "No chunks" is checked after the recording's own previous chunks are deleted. Otherwise all three must equal the stored ones, or `EmbeddingMismatch(local=…, other=…)` is raised and nothing is written; chunks without the index keys (a foreign or damaged database) also raise it, with `other="unknown"`, so they are never labelled with the local model. Vectors of two models therefore never mix, and a model change works by resetting every `done` recording with `reset_to_transcribed` and running stage B again.
+  - `chunking_params` must be the text of a JSON object (`json.loads` gives a `dict`) and `app_version` must be non-empty (`ValueError` before the transaction); both are stored as given. The caller passes the canonical JSON of its `ChunkingConfig` (§2.2), so equal parameters give equal text. Recordings may differ in `chunking_params`; only the embedding keys must match (ADR-0026).
   - Then the chunks are inserted (`idx` = position), each FTS row with `INSERT INTO chunks_fts(rowid, text_stem)` and each vector with the recording's `session_id`; `processed_at = utc_now()`, `origin_host = platform.node()`, `origin_db_id = meta.db_id`.
-- **`read_index_info`** returns the stored index `meta`, or `None` when any of the four keys is missing or `embedding_dim`/`chunking_version` is not a canonical positive integer (`[1-9][0-9]{0,8}`); such a database counts as "unknown". **`check_embedding`** (to be called when a database is opened in the GUI or CLI) raises `EmbeddingMismatch` when the database has chunks **and** their stored embedding model, revision or dimension differ from `local` or are unknown (`other="unknown"`); `chunking_version` is not compared (old chunks stay searchable; re-chunking is offered separately). The params are `"<model>@<revision> (<dim>)"`, plus `", chunking v<N>"` from `commit_index`.
+- **`read_index_info`** returns the stored index `meta`, or `None` when any of the three keys is missing or `embedding_dim` is not a canonical positive integer (`[1-9][0-9]{0,8}`); such a database counts as "unknown". **`check_embedding`** (to be called when a database is opened in the GUI or CLI) raises `EmbeddingMismatch` when the database has chunks **and** their stored embedding model, revision or dimension differ from `local` or are unknown (`other="unknown"`); chunking parameters are not compared (old chunks stay searchable; re-chunking is offered separately, §6.4). The params are `"<model>@<revision> (<dim>)"`, from both functions.
+- **`chunking_summary`** counts `done` recordings per `chunking_params` (`""` for a `done` recording without parameters); the mixed-parameters check (§6.4) compares its keys with the current settings.
+- **`commit_transcription`** also requires a non-empty `app_version` (`ValueError` before the transaction).
 - **`mark_error`** stores the message cut to `ERROR_MSG_MAX` characters (the English `detail` of the error, for the log and the GUI tooltip). Recordings in `error` are **not** retried automatically by „Uruchom indeksowanie → wszystkie nowe”, so a broken file does not slow down every run; „Przetwórz ponownie” resets them.
 - An interrupted stage writes nothing, so the recording keeps its status and the next run resumes from the right stage (HLD §2.2). A `GpuFailure` likewise leaves the previous status (§6.1).
 - Search reads only `done` recordings.
@@ -774,7 +785,7 @@ The result is a standalone `.ardb`, i.e. an SQLite file with the same schema.
 2. **`apply_merge`** first backs up the database (as for „Zastąp”). Then, in **one transaction**:
    - sessions are upserted by name;
    - for every `replace`, the local recording and its derived rows are deleted;
-   - for every `add`/`replace`, the recording is inserted with a new local ID, then its segments and chunks are copied with ID remapping (`old_chunk_id → new_chunk_id`), and the FTS rows and vectors are written for the new chunk IDs and the local `session_id`.
+   - for every `add`/`replace`, the recording is inserted with a new local ID (with every column, including the schema-2 `asr_app_version`, `index_app_version` and `chunking_params`, copied unchanged: they travel with the winning row; a schema-1 source is migrated first, so its indexed recordings arrive with the legacy `chunking_params`), then its segments and chunks are copied with ID remapping (`old_chunk_id → new_chunk_id`), and the FTS rows and vectors are written for the new chunk IDs and the local `session_id`.
 
    The plan carries a hash of the source copy and of the local `meta.updated_at`. If either changed since planning, `apply_merge` refuses (`StalePlan`).
 
@@ -932,7 +943,7 @@ The model pack is described by `manifest.json` at the root of the models directo
   - `embedding`;
   - `reranker`.
 - **`vram_mb`** is the measured peak VRAM of the model at the default batch size, used for the pre-check in §5.3. M0 values on the RTX 3060: `asr` large-v3 fp16 batch 2 ~4600, `embedding` fp16 ~1200, `reranker` fp16 ~1200.
-- **`dim`** is the vector dimension; required for `embedding`, optional elsewhere. With `id` and `source.revision` it is what `commit_index` and `check_embedding` compare with the database (`IndexInfo`, §4.4); `chunking_version` comes from the app, not the pack.
+- **`dim`** is the vector dimension; required for `embedding`, optional elsewhere. With `id` and `source.revision` it is what `commit_index` and `check_embedding` compare with the database (`IndexInfo`, §4.4); the chunking parameters come from the app settings (`ChunkingConfig`, §2.2), not the pack, and are stored per recording.
 
 ```python
 ModelRole = Literal["asr", "asr_light", "embedding", "reranker"]
@@ -1167,7 +1178,7 @@ class WorkerEvents:
 
 ### 6.2 Scan, audio, ASR, chunking, glossary
 
-- `scan.py`: `scan(root) -> list[ScanEntry]` (new / changed / moved / deleted); fingerprint = sha1(size + 3×1 MB).
+- `scan.py`: `scan(root) -> list[ScanEntry]` (new / changed / moved / deleted); `fingerprint` per the "Fingerprint (ADR-0025)" bullet below.
 - `audio.py`: `extract_wav(src, dst, cancel) -> AudioInfo` (time from sample count, AVI checks, HLD §6.7).
 - `asr.py`: parameters from HLD §6.3, hallucination filter.
 - `chunking.py`: `make_chunks(segments, params) -> list[Chunk]` (HLD §6.4).
@@ -1363,7 +1374,7 @@ The „Pełna weryfikacja modeli” (*Full model verification*) button runs `reg
 
 ## 10. Tests `[in progress]`
 
-Exists: the directory layout, the pytest configuration (§10.1), the `ard_home` fixture, the platform-marker hook, unit tests from M1 (`tests/unit/test_errors.py`, `test_appdirs.py`, `test_paths_rel.py` and `test_paths_names.py` (both with Hypothesis property tests), `test_paths_root.py`, `test_paths_structure.py`, `test_platform.py`, `test_config_validate.py` (with a Hypothesis property test that `validate` never raises), `test_config_load.py` (with a Hypothesis property test that `load_config` never raises on arbitrary file content), `test_config_save.py` (with a Hypothesis property test that `save_config` then `load_config` round-trips valid configs), `test_config_store.py`, `test_db_open.py`, `test_db_schema.py`, `test_db_migrations.py` (migrations injected with monkeypatch, since `MIGRATIONS` is empty), `test_db_transaction.py`, `test_db_backups.py`, `test_db_lock.py` (real OS locks via `platform.current()`; symlink cases skip where symlinks are unavailable), `test_db_repo_reads.py`, `test_db_repo_writes.py` and `test_db_repo_index.py` (a real database; KNN through `chunks_vec`; stage B rows inserted by raw SQL through `tests/dbdata.py`; every transition, nothing written on `InvalidTransition`, `ValueError` or a failure injected by a trigger), `test_models_device.py` (`FakeGpuProbe`, `FakeClock` and `FakePlatform.cuda_report`; the `NvmlProbe` tests replace the pynvml functions, so no real NVML call is made), `test_models_registry.py` (synthetic packs in `tmp_path` with small files and their SHA-256; symlink cases skip where symlinks are unavailable), `test_selftest.py` (fake checks; one `slow` test runs the real self-test)), `tests/integration/test_db_portable.py` with `tests/portable_db.py` (a database built through the public repository API with NFD-written Polish paths; a same-OS round trip always runs, the cross-OS build and open only with `ARD_PORTABLE_DB_OUT` / `ARD_PORTABLE_DB` set, §10.6), the first integration test `tests/integration/test_db_lock_processes.py` (a spawned child holds `lock_db`; the parent gets `DbLocked` with the database path, and can lock again after the child closes the lock or is killed, retrying for up to 5 s because Windows releases a killed holder late), the `fake_platform` fixture, `FakePlatform`, `FakeGpuProbe` and `FakeClock` (§10.2, §10.3), the `tests/dbdata.py` helpers (§10.2) the CI workflow (§10.6) and the release workflows (§10.7). Missing: the other fixtures (§10.2, including `db`, `schema_fixture` and `fake_clock`), the other fakes (§10.3) and the media manifest (§10.5).
+Exists: the directory layout, the pytest configuration (§10.1), the `ard_home` fixture, the platform-marker hook, unit tests from M1 (`tests/unit/test_errors.py`, `test_appdirs.py`, `test_paths_rel.py` and `test_paths_names.py` (both with Hypothesis property tests), `test_paths_root.py`, `test_paths_structure.py`, `test_platform.py`, `test_config_validate.py` (with a Hypothesis property test that `validate` never raises), `test_config_load.py` (with a Hypothesis property test that `load_config` never raises on arbitrary file content), `test_config_save.py` (with a Hypothesis property test that `save_config` then `load_config` round-trips valid configs), `test_config_store.py`, `test_db_open.py`, `test_db_schema.py`, `test_db_migrations.py` (the migration runner, with fake steps injected with monkeypatch on a schema-1 database built from the stored fixture), `test_db_migration_v0002.py` (migration v0002 on the stored schema-1 fixture: columns, unchanged old rows, FTS and vectors still searchable, legacy `chunking_params`, `meta.chunking_version` removed, an interrupted step leaving schema 1 intact, the `open_db` backup, a chain test over every stored fixture), `test_db_transaction.py`, `test_db_backups.py`, `test_db_lock.py` (real OS locks via `platform.current()`; symlink cases skip where symlinks are unavailable), `test_db_repo_reads.py`, `test_db_repo_writes.py`, `test_db_repo_index.py` and `test_db_repo_versions.py` (a real database; the schema-2 columns written by the stage writes and cleared by the resets, `chunking_summary`; KNN through `chunks_vec`; stage B rows inserted by raw SQL through `tests/dbdata.py`; every transition, nothing written on `InvalidTransition`, `ValueError` or a failure injected by a trigger), `test_models_device.py` (`FakeGpuProbe`, `FakeClock` and `FakePlatform.cuda_report`; the `NvmlProbe` tests replace the pynvml functions, so no real NVML call is made), `test_models_registry.py` (synthetic packs in `tmp_path` with small files and their SHA-256; symlink cases skip where symlinks are unavailable), `test_selftest.py` (fake checks; one `slow` test runs the real self-test)), `tests/integration/test_db_portable.py` with `tests/portable_db.py` (a database built through the public repository API with NFD-written Polish paths; a same-OS round trip always runs, the cross-OS build and open only with `ARD_PORTABLE_DB_OUT` / `ARD_PORTABLE_DB` set, §10.6), the first integration test `tests/integration/test_db_lock_processes.py` (a spawned child holds `lock_db`; the parent gets `DbLocked` with the database path, and can lock again after the child closes the lock or is killed, retrying for up to 5 s because Windows releases a killed holder late), the `fake_platform` fixture, `FakePlatform`, `FakeGpuProbe` and `FakeClock` (§10.2, §10.3), the `tests/dbdata.py` helpers and the stored schema fixtures `tests/fixtures/db/schema_v1.sql`, `schema_v2.sql` (§10.2), the CI workflow (§10.6) and the release workflows (§10.7). Missing: the other fixtures (§10.2, including `db` and `fake_clock`), the other fakes (§10.3) and the media manifest (§10.5).
 
 Tests cover the meaningful parts of the project (ADR-0012): pure logic, the DB layer, the cross-cutting invariants, GUI state mapping, security-relevant input handling and bug fixes. Those parts follow **TDD**: test first, then implementation. Scaffolding, thin library wrappers, widget layout, spikes, packaging and `tools/` have no tests. The process is described by the skill `.claude/skills/tdd/SKILL.md`.
 
@@ -1430,7 +1441,7 @@ markers = [
 
 ### 10.2 Shared fixtures (`tests/conftest.py`, `tests/dbdata.py`, `tests/media.py`, `tests/rootfs.py`) `[in progress]`
 
-Exists: `ard_home`, `fake_platform`, `tests/dbdata.py` (and `tests/portable_db.py`, §10). Missing: `db`, `make_root` (`tests/rootfs.py`), `media.*` (`tests/media.py`), `fake_clock`, `schema_fixture`.
+Exists: `ard_home`, `fake_platform`, `tests/dbdata.py` (including `build_schema_db`, which replaces the planned `schema_fixture`) and `tests/portable_db.py` (§10). Missing: `db`, `make_root` (`tests/rootfs.py`), `media.*` (`tests/media.py`), `fake_clock`.
 
 | Fixture / helper | Provides |
 |---|---|
@@ -1439,9 +1450,9 @@ Exists: `ard_home`, `fake_platform`, `tests/dbdata.py` (and `tests/portable_db.p
 | `make_root(tmp_path, layout)` | Builds a source folder from a dict, e.g. `{"Session_1": ["a.avi", "sub/b.mp4"], "loose.avi": None}`. Files are created by `media.py`, so they are valid media unless marked `"broken"` |
 | `media.tone(path, seconds, codec)` | Short generated media via PyAV (a few kB); also `silence`, `avi_mpeg4_mp3_vbr`, `avi_without_index`, `avi_pcm`, `truncated` |
 | `fake_platform` | A `FakePlatform` (§10.3) set as `platform._instance`, so `platform.current()` returns it; the previous instance is restored afterwards. Used by the config tests (`atomic_replace`) and the DB lock tests (`lock_file`), later by `ModeManager` and import tests |
-| `dbdata` (`tests/dbdata.py`) | Raw-SQL helpers for database tests: `insert_chunks` (chunks, FTS rows and 1024-dim vectors without the repository), `unit_vectors`, `write_index_meta`, `meta_rows`, `insert_segments`, `force_status`, `fill_stage_results`, counts, `check_fts_integrity` (`INSERT INTO chunks_fts(chunks_fts, rank) VALUES('integrity-check', 1)`: the form that compares an external-content index with `chunks`) and a `snapshot` of every table except `meta`. The repository tests use a local `conn` fixture until `db` exists |
+| `dbdata` (`tests/dbdata.py`) | Raw-SQL helpers for database tests: `insert_chunks` (chunks, FTS rows and 1024-dim vectors without the repository), `unit_vectors`, `write_index_meta`, `meta_rows`, `fill_versions` (the schema-2 columns by raw SQL), `insert_segments`, `force_status`, `fill_stage_results`, counts, `check_fts_integrity` (`INSERT INTO chunks_fts(chunks_fts, rank) VALUES('integrity-check', 1)`: the form that compares an external-content index with `chunks`) and a `snapshot` of every table except `meta`. Stored schema fixtures: `FIXTURES_DB` (`tests/fixtures/db/`), `fixture_versions()` and `build_schema_db(path, version=1, *, data=True)` (a database file from the stored fixture on a plain connection with sqlite-vec loaded, not migrated; `data=False` keeps only the DDL and the `meta` rows). The repository tests use a local `conn` fixture until `db` exists |
 | `fake_clock` | A `FakeClock` (§10.3) for timeouts in `ModeManager` (no real waiting) |
-| `schema_fixture(version)` | Loads `tests/fixtures/db/schema_v<N>.sql` into a new database (the `db-migration` skill) |
+| `build_schema_db(path, version, *, data)` (`tests/dbdata.py`) | Loads `tests/fixtures/db/schema_v<N>.sql` into a new database file without migrating it (the `db-migration` skill). A helper, not a pytest fixture |
 
 Generated media are created in `tmp_path` (or a session-scoped cache directory) and **never committed** (`.gitignore` allows only explicit tiny assets in `tests/fixtures/`).
 
@@ -1776,3 +1787,4 @@ queries:
 | 2026-12-09 | M2 S1 design: §2.2 `ChunkingConfig` (ADR-0026); §6.1 `IngestJob`, `WorkerEvents`, `models_dir`; §6.2 scan twins, moves, fingerprint `fp2:` (ADR-0025); new §6.3 chunking algorithm and `ChunkReport`; new §6.4 worker error classes, `sqlite3` error mapping, `mark_error` on `done`, mixed chunking parameters; §9.1 new codes (design) |
 | 2026-12-09 | §12.1: MLflow and Ollama storage in Docker named volumes only, ports on 127.0.0.1, git-ignored outputs |
 | 2026-12-09 | §6.1 `RecordingFailed` with path, stage and error, `StageFinished.failed` (R7a, ADR-0027) |
+| 2026-12-09 | M2 S2: schema 2 (`asr_app_version`, `index_app_version`, `chunking_params`; migration v0002; `meta.chunking_version` dropped), `IndexInfo` without `chunking_version`, `commit_transcription`/`commit_index` take `app_version` and `chunking_params`, `chunking_summary` (§4, §4.3, §4.4, §5.2, §10, §10.2; ADR-0025, ADR-0026) |

@@ -29,12 +29,17 @@ from ard.core.db.repo import add_recording as _add_recording
 from ard.core.db.types import ChunkIn, FileInfo, IndexInfo, MediaInfo, SegmentIn, Word
 from ard.core.paths import normalize_rel
 
-INDEX = IndexInfo(
-    embedding_model="test-embedding",
-    embedding_model_revision="rev-1",
-    embedding_dim=VEC_DIM,
-    chunking_version=1,
-)
+CHUNKING_PARAMS = '{"chunk_words": 180, "overlap_s": 10.0}'
+APP_VERSION = "0.2.0-portable"
+
+
+def index_info() -> IndexInfo:
+    """Built at call time (schema 2 fields, ADR-0026), so import never fails."""
+    return IndexInfo(
+        embedding_model="test-embedding", embedding_model_revision="rev-1", embedding_dim=VEC_DIM
+    )
+
+
 # Polish diacritics written in NFD, so the stored NFC form is what is checked.
 RAW_REL = unicodedata.normalize("NFD", "Sesja żółta/podfolder/nagranie ąę.avi")
 FINGERPRINT = "fp-portable-1"
@@ -77,8 +82,18 @@ def build_portable_db(path: Path) -> None:
             media=media,
             asr_model="test-asr/cpu-int8",
             glossary_hash=None,
+            app_version=APP_VERSION,
         )
-        commit_index(conn, rid, CHUNKS, vectors(), fingerprint=FINGERPRINT, index=INDEX)
+        commit_index(
+            conn,
+            rid,
+            CHUNKS,
+            vectors(),
+            fingerprint=FINGERPRINT,
+            index=index_info(),
+            chunking_params=CHUNKING_PARAMS,
+            app_version=APP_VERSION,
+        )
     finally:
         conn.close()
 
@@ -93,13 +108,18 @@ def verify_portable_db(path: Path) -> None:
 
 
 def _verify(conn: sqlite3.Connection) -> None:
-    check_embedding(conn, INDEX)
+    check_embedding(conn, index_info())
     assert [s.name for s in list_sessions(conn)] == [unicodedata.normalize("NFC", "Sesja żółta")]
     rec = find_recording(conn, normalize_rel(RAW_REL))
     assert rec is not None
     assert rec.rel_path == unicodedata.normalize("NFC", RAW_REL)
     assert rec.status == "done"
     assert rec.fingerprint == FINGERPRINT
+    assert (rec.asr_app_version, rec.index_app_version, rec.chunking_params) == (
+        APP_VERSION,
+        APP_VERSION,
+        CHUNKING_PARAMS,
+    )
     segments = list_segments(conn, rec.id)
     assert [s.text for s in segments] == [s.text for s in SEGMENTS]
     assert segments[0].words == SEGMENTS[0].words

@@ -39,6 +39,7 @@ __all__ = [
     "VEC_DIM",
     "add_recording",
     "check_embedding",
+    "chunking_summary",
     "commit_index",
     "commit_transcription",
     "delete_recording",
@@ -57,14 +58,15 @@ __all__ = [
 ERROR_MSG_MAX = 2000
 VEC_DIM = 1024  # fixed by chunks_vec in the schema
 
-_INDEX_KEYS = ("embedding_model", "embedding_model_revision", "embedding_dim", "chunking_version")
+_INDEX_KEYS = ("embedding_model", "embedding_model_revision", "embedding_dim")
 
 _ANY: frozenset[Status] = frozenset({"pending", "transcribed", "done", "error"})
 
 _SELECT_RECORDINGS = (
     "SELECT id, session_id, rel_path, file_size, file_mtime, fingerprint, duration_s, container, "
     "video_codec, audio_codec, seek_warning, status, error_msg, asr_model, glossary_hash, "
-    "processed_at, origin_host, origin_db_id FROM recordings"
+    "processed_at, origin_host, origin_db_id, asr_app_version, index_app_version, chunking_params "
+    "FROM recordings"
 )
 
 
@@ -290,7 +292,8 @@ def reset_to_pending(
             "UPDATE recordings SET status = 'pending', duration_s = NULL, container = NULL, "
             "video_codec = NULL, audio_codec = NULL, seek_warning = 0, error_msg = NULL, "
             "asr_model = NULL, glossary_hash = NULL, processed_at = NULL, origin_host = NULL, "
-            "origin_db_id = NULL WHERE id = ?",
+            "origin_db_id = NULL, asr_app_version = NULL, index_app_version = NULL, "
+            "chunking_params = NULL WHERE id = ?",
             (recording_id,),
         )
         if info is not None:
@@ -306,7 +309,8 @@ def reset_to_transcribed(conn: sqlite3.Connection, recording_id: int) -> None:
         _delete_chunks(conn, recording_id)
         conn.execute(
             "UPDATE recordings SET status = 'transcribed', processed_at = NULL, "
-            "origin_host = NULL, origin_db_id = NULL WHERE id = ?",
+            "origin_host = NULL, origin_db_id = NULL, index_app_version = NULL, "
+            "chunking_params = NULL WHERE id = ?",
             (recording_id,),
         )
 
@@ -320,7 +324,9 @@ def commit_transcription(
     media: MediaInfo,
     asr_model: str,
     glossary_hash: str | None,
+    app_version: str,
 ) -> None:
+    _check_app_version(app_version)
     _validate(segments)
     rows = [
         (recording_id, idx, seg.start_s, seg.end_s, seg.text, _dump_words(seg.words))
@@ -337,7 +343,7 @@ def commit_transcription(
         conn.execute(
             "UPDATE recordings SET status = 'transcribed', duration_s = ?, container = ?, "
             "video_codec = ?, audio_codec = ?, seek_warning = ?, asr_model = ?, "
-            "glossary_hash = ?, error_msg = NULL WHERE id = ?",
+            "glossary_hash = ?, asr_app_version = ?, error_msg = NULL WHERE id = ?",
             (
                 media.duration_s,
                 media.container,
@@ -346,9 +352,33 @@ def commit_transcription(
                 int(media.seek_warning),
                 asr_model,
                 glossary_hash,
+                app_version,
                 recording_id,
             ),
         )
+
+
+def chunking_summary(conn: sqlite3.Connection) -> dict[str, int]:
+    """Done recordings per ``chunking_params`` (``""`` for none); LLD §4.4."""
+    rows = conn.execute(
+        "SELECT coalesce(chunking_params, ''), count(*) FROM recordings "
+        "WHERE status = 'done' GROUP BY 1"
+    )
+    return {str(params): int(count) for params, count in rows}
+
+
+def _check_app_version(app_version: str) -> None:
+    if not app_version:
+        raise ValueError("app_version must not be empty")
+
+
+def _check_chunking_params(chunking_params: str) -> None:
+    try:
+        parsed = json.loads(chunking_params)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("chunking_params is not JSON") from exc
+    if not isinstance(parsed, dict):
+        raise ValueError("chunking_params must be a JSON object")
 
 
 def mark_error(
@@ -373,21 +403,19 @@ def read_index_info(conn: sqlite3.Connection) -> IndexInfo | None:
     meta = read_meta(conn)
     if not all(key in meta for key in _INDEX_KEYS):
         return None
-    if not all(_POSITIVE_INT.fullmatch(meta[k]) for k in ("embedding_dim", "chunking_version")):
+    if not _POSITIVE_INT.fullmatch(meta["embedding_dim"]):
         return None
     return IndexInfo(
         embedding_model=meta["embedding_model"],
         embedding_model_revision=meta["embedding_model_revision"],
         embedding_dim=int(meta["embedding_dim"]),
-        chunking_version=int(meta["chunking_version"]),
     )
 
 
-def _describe(info: IndexInfo | None, *, chunking: bool) -> str:
+def _describe(info: IndexInfo | None) -> str:
     if info is None:
         return "unknown"
-    text = f"{info.embedding_model}@{info.embedding_model_revision} ({info.embedding_dim})"
-    return f"{text}, chunking v{info.chunking_version}" if chunking else text
+    return f"{info.embedding_model}@{info.embedding_model_revision} ({info.embedding_dim})"
 
 
 def _has_chunks(conn: sqlite3.Connection) -> bool:
@@ -400,15 +428,11 @@ def check_embedding(conn: sqlite3.Connection, local: IndexInfo) -> None:
     if not _has_chunks(conn):
         return
     stored = read_index_info(conn)
-
-    def key(info: IndexInfo) -> tuple[str, str, int]:
-        return (info.embedding_model, info.embedding_model_revision, info.embedding_dim)
-
-    if stored is None or key(stored) != key(local):
+    if stored != local:
         raise EmbeddingMismatch(
             "database vectors come from another embedding model",
-            local=_describe(local, chunking=False),
-            other=_describe(stored, chunking=False),
+            local=_describe(local),
+            other=_describe(stored),
         )
 
 
@@ -441,7 +465,6 @@ def _write_index_meta(conn: sqlite3.Connection, index: IndexInfo) -> None:
         index.embedding_model,
         index.embedding_model_revision,
         str(index.embedding_dim),
-        str(index.chunking_version),
     )
     conn.executemany(
         "INSERT INTO meta(key, value) VALUES (?, ?) "
@@ -458,7 +481,11 @@ def commit_index(
     *,
     fingerprint: str,
     index: IndexInfo,
+    chunking_params: str,
+    app_version: str,
 ) -> None:
+    _check_chunking_params(chunking_params)
+    _check_app_version(app_version)
     rows = _validate_index(chunks, vectors, index)
     with transaction(conn):
         _require(conn, recording_id, {"transcribed"}, fingerprint)
@@ -475,9 +502,9 @@ def commit_index(
                 _write_index_meta(conn, index)
         elif stored != index:
             raise EmbeddingMismatch(
-                "chunks of this database were made with another model or chunking",
-                local=_describe(index, chunking=True),
-                other=_describe(stored, chunking=True),
+                "chunks of this database were made with another embedding model",
+                local=_describe(index),
+                other=_describe(stored),
             )
         session_id = _session_of_recording(conn, recording_id)
         for idx, (chunk, vector) in enumerate(zip(chunks, rows, strict=True)):
@@ -507,6 +534,6 @@ def commit_index(
         db_id = read_meta(conn).get("db_id")
         conn.execute(
             "UPDATE recordings SET status = 'done', processed_at = ?, origin_host = ?, "
-            "origin_db_id = ? WHERE id = ?",
-            (utc_now(), platform.node(), db_id, recording_id),
+            "origin_db_id = ?, index_app_version = ?, chunking_params = ? WHERE id = ?",
+            (utc_now(), platform.node(), db_id, app_version, chunking_params, recording_id),
         )

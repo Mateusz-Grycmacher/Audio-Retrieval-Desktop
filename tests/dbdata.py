@@ -9,6 +9,7 @@ going through the repository. Synthetic data only. Imported as ``from dbdata imp
 from __future__ import annotations
 
 import sqlite3
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -154,15 +155,12 @@ def unit_vectors(n: int, seed: int, dim: int = DIM) -> npt.NDArray[np.float32]:
     return out
 
 
-def write_index_meta(
-    conn: sqlite3.Connection, model: str, revision: str, dim: int, chunking_version: int
-) -> None:
-    """The four index `meta` keys (LLD §4.3), as `commit_index` would store them (text)."""
+def write_index_meta(conn: sqlite3.Connection, model: str, revision: str, dim: int) -> None:
+    """The three index `meta` keys (LLD §4.3, schema 2), as `commit_index` stores them (text)."""
     for key, value in (
         ("embedding_model", model),
         ("embedding_model_revision", revision),
         ("embedding_dim", str(dim)),
-        ("chunking_version", str(chunking_version)),
     ):
         conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (key, value))
 
@@ -170,3 +168,65 @@ def write_index_meta(
 def meta_rows(conn: sqlite3.Connection) -> list[tuple[Any, ...]]:
     """Every `meta` row, for "nothing was written" checks that include `meta`."""
     return [tuple(r) for r in conn.execute("SELECT key, value FROM meta ORDER BY key")]
+
+
+def fill_versions(
+    conn: sqlite3.Connection,
+    recording_id: int,
+    *,
+    asr_app_version: str | None = "0.1.0-asr",
+    index_app_version: str | None = "0.1.0-index",
+    chunking_params: str | None = '{"chunk_words": 180}',
+) -> None:
+    """The schema-2 columns (LLD §4.3) set by raw SQL, as stage A and stage B would."""
+    conn.execute(
+        "UPDATE recordings SET asr_app_version = ?, index_app_version = ?, chunking_params = ? "
+        "WHERE id = ?",
+        (asr_app_version, index_app_version, chunking_params, recording_id),
+    )
+
+
+# --- stored schema fixtures (db-migration skill) ---------------------------------------------
+
+FIXTURES_DB = Path(__file__).parent / "fixtures" / "db"
+
+
+def fixture_versions() -> list[int]:
+    """Schema versions with a stored fixture `tests/fixtures/db/schema_v<N>.sql`."""
+    return sorted(int(p.stem.removeprefix("schema_v")) for p in FIXTURES_DB.glob("schema_v*.sql"))
+
+
+def _fixture_statements(version: int) -> list[str]:
+    script = (FIXTURES_DB / f"schema_v{version}.sql").read_text(encoding="utf-8")
+    body = "\n".join(line for line in script.splitlines() if not line.lstrip().startswith("--"))
+    statements: list[str] = []
+    buffer = ""
+    for line in body.splitlines(keepends=True):
+        buffer += line
+        if sqlite3.complete_statement(buffer):
+            if buffer.strip():
+                statements.append(buffer.strip())
+            buffer = ""
+    assert not buffer.strip(), f"incomplete statement at the end of schema_v{version}.sql"
+    return statements
+
+
+def build_schema_db(path: Path, version: int = 1, *, data: bool = True) -> Path:
+    """A database file at ``path`` from the stored fixture of ``version``, on a plain
+    connection (no `open_db`, so nothing is migrated). ``data=False`` keeps only the DDL
+    and the `meta` rows. The file is closed and in rollback-journal mode."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path, isolation_level=None)
+    try:
+        conn.enable_load_extension(True)
+        sqlite_vec.load(conn)
+        conn.enable_load_extension(False)
+        conn.execute("BEGIN")
+        for sql in _fixture_statements(version):
+            head = " ".join(sql.split()[:3]).upper()
+            if data or head.startswith("CREATE") or head.startswith("INSERT INTO META"):
+                conn.execute(sql)
+        conn.execute("COMMIT")
+    finally:
+        conn.close()
+    return path
