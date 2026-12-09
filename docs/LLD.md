@@ -98,6 +98,16 @@ class IngestConfig:
     term_post_correction: bool = True   # HLD §11
 
 @dataclass(frozen=True)
+class ChunkingConfig:                   # ADR-0026; advanced settings; stored per recording (§4.3)
+    target_s: float = 45.0              # 10..120; a chunk may close once it reaches this length …
+    target_words: int = 180             # 30..400; … or this many words
+    max_s: float = 60.0                 # target_s..180; hard limit
+    max_words: int = 300                # target_words..500; hard limit
+    overlap_s: float = 10.0             # 0..max_s/2; trailing whole segments repeated in the next chunk
+    pause_s: float = 1.5                # 0.3..10; a gap this long is a preferred boundary
+    context_prefix: bool = True         # embed "<session> / <file>: " + text (HLD §6.4)
+
+@dataclass(frozen=True)
 class RetrievalConfig:
     candidates: int = 50                # per branch, 10..200
     rrf_k: int = 60                     # 1..1000
@@ -120,6 +130,7 @@ class Config:
     top_n: int = 10                     # 1..50
     asr: AsrConfig = field(default_factory=AsrConfig)
     ingest: IngestConfig = field(default_factory=IngestConfig)
+    chunking: ChunkingConfig = field(default_factory=ChunkingConfig)
     retrieval: RetrievalConfig = field(default_factory=RetrievalConfig)
     ui: UiConfig = field(default_factory=UiConfig)
 
@@ -128,7 +139,8 @@ class Config:
 ```
 
 - `selected_sessions` stores session **names**, not database IDs. IDs change after an import (merge renumbers them, HLD §6.6), but names are stable.
-- Values that are not user settings (ASR language `pl`, VAD parameters, hallucination thresholds, chunking parameters) are **not** in the configuration. They are constants in their modules, because changing them affects data compatibility (`meta.chunking_version`) or quality, which is controlled by evaluation (HLD §10).
+- Values that are not user settings (ASR language `pl`, VAD parameters, hallucination thresholds, the embedding model's 512-token limit) are **not** in the configuration. They are constants in their modules, because changing them affects data compatibility or quality, which is controlled by evaluation (HLD §10).
+- `ChunkingConfig` (`[chunking]`, design for M2 S7; ADR-0026) is the exception: the chunking parameters are advanced settings for experiments. Their canonical JSON (sorted keys, `repr`-exact floats) is stored with every indexed recording (§4.3), so a database may mix parameter sets; the defaults are the values chosen by evaluation (M3).
 
 ### 2.3 File format `[implemented]`
 
@@ -1110,7 +1122,29 @@ class RetrievalModels:
 
 ### 6.1 Worker process and IPC
 
-- Start: `multiprocessing.get_context("spawn").Process(target=worker.run_stage, args=(stage, job, cancel_event, queue))`.
+- Start: `multiprocessing.get_context("spawn").Process(target=worker.run_stage, args=(stage, job, events, queue))`.
+- The job is a picklable frozen dataclass; the worker never receives a `ModelRegistry` (it holds a lock and does not pickle), only `models_dir`, and builds what it needs itself (design, M2 S1):
+
+```python
+@dataclass(frozen=True)
+class IngestJob:
+    db_path: Path
+    root: Path
+    models_dir: Path
+    device: Device                       # §2.2
+    recording_ids: tuple[int, ...]       # in processing order
+    fingerprints: tuple[str, ...]        # per recording, as seen by the scan; passed to every stage write (§4.4)
+    asr: AsrConfig
+    chunking: ChunkingConfig
+    app_version: str                     # stored per recording (ADR-0025)
+
+@dataclass(frozen=True)
+class WorkerEvents:
+    cancel: multiprocessing.synchronize.Event
+    stop_after_current: multiprocessing.synchronize.Event
+```
+
+- `WorkerEvents` are created fresh by the parent for every worker (from the spawn context) and never reused or touched by the parent after `terminate()`/`kill()` (a killed process may die holding the event's internal lock). The worker only polls them with `is_set()`, never `wait()`.
 - Stages A (ASR) and B (embedding) are separate processes, started one after another (HLD §2.1).
 - Messages from the worker to the GUI (`queue`):
 
@@ -1155,7 +1189,42 @@ class RetrievalModels:
     - then the PDF terms by score;
     - prompts take terms in this order until the token budget is used.
   - Invalid lines (longer than 100 characters, or containing a control character) are skipped with an `info` issue shown in the glossary preview.
-- TODO: data structures (`Segment`, `Word`, `Chunk`), exact thresholds and algorithms.
+- Data structures: the ingest code uses the repository types of §4.4 directly (`Word`, `SegmentIn`, `ChunkIn`, `FileInfo`, `MediaInfo`); there are no parallel `Segment`/`Chunk` classes.
+- **Scan and NFC/NFD twins:** two files whose relative paths are equal after NFC (possible on Linux) map to one `RelPath`; the scan reports both as a `name_twins` problem and skips them until one is renamed (as for the Windows-name collisions of ADR-0002). Moved files: a recording whose `rel_path` is gone and a new file with the same size and fingerprint is a move (`refresh_file_info` updates path, size and mtime; no reprocessing). A stored fingerprint in the old format (before schema 2) is recomputed when size and mtime still match, without reprocessing (ADR-0025).
+- **Fingerprint (ADR-0025):** `sha256(size as 8-byte little-endian + 16 samples of 1 MiB at offsets round(i·(size−1 MiB)/15), i = 0..15)`, hex, prefixed `fp2:`; a file under 16 MiB is hashed whole after the size. Computed only for new files and for files whose size or mtime differ from the database.
+
+### 6.3 Chunking (`chunking.py`) `[design]`
+
+```python
+def make_chunks(
+    segments: Sequence[SegmentRow],
+    params: ChunkingConfig,
+    *,
+    count_tokens: Callable[[str], int],      # the embedding model's tokenizer (§5.4); tests pass a word counter
+    context: str,                            # "<session> / <file>: " or "" (params.context_prefix)
+) -> list[ChunkIn]: ...
+def chunk_report(chunks: Sequence[ChunkIn], segments: Sequence[SegmentRow], params: ChunkingConfig) -> ChunkReport: ...
+MAX_TOKENS = 512                             # embedding model limit, including the context and the model's special tokens
+```
+
+- Segments are added to the current chunk in order. Before adding one, the chunk is closed if adding it would exceed `max_s`, `max_words` or `MAX_TOKENS` (counted on `context + text`). After adding one, the chunk is closed if it has reached `target_s` or `target_words` and the segment ends a sentence (`.`, `?`, `!`, `…`, optionally followed by a closing quote or bracket) or the gap to the next segment is at least `pause_s`.
+- A single segment longer than a hard limit is split at word boundaries (word timestamps; without them, by words with times interpolated over the segment).
+- **Overlap:** the next chunk starts with the trailing whole segments of the closed chunk whose total duration is at most `overlap_s`; never the whole closed chunk (it always advances by at least one segment).
+- `start_s`/`end_s` come from the first and last word when word timestamps exist, else from the segments. `seg_from`/`seg_to` are segment `idx` values; `text` joins segment texts with single spaces; `text_stem` is `ard.core.text.stem_text(text)` (§7). Every segment belongs to at least one chunk.
+- `ChunkReport` (the quality checks, design for M2 S7): chunk count; length in seconds and words (min, median, p90, max); maximum token count; coverage (every segment in a chunk); share of boundaries at a sentence end or pause; actual overlap per boundary; violations of the hard limits (must be 0). `ard ingest`/`ard rechunk` print it; tests assert the invariants on generated and synthetic transcripts.
+
+### 6.4 Errors in the worker `[design]`
+
+| Kind | Errors | Effect |
+|---|---|---|
+| One recording | `AudioDecodeFailed`, `AsrFailed` (also ASR output that the repository checks would reject: the ASR layer sanitizes it, and a remaining `ValueError` from a stage write maps to `AsrFailed`), `OSError` on the source file (missing, unreadable), `FileChanged` (the fingerprint differs from the job's) | `mark_error` + `RecordingFailed`; the stage continues |
+| Recording reset meanwhile | `InvalidTransition` from a stage write | `RecordingFailed` only; the stage continues |
+| Whole stage | `DbDiskFull`, `DbBusy`, `DbReadOnly`, `CorruptDatabase`, `DbLocked`, `EmbeddingMismatch`, `GpuFailure` (after the batch halving ran out, ADR-0004), `ModelMissing`, `PackInvalid`, `ModelInitFailed` | the current recording keeps its previous status (nothing written); `StageFinished(interrupted=True)` with the error; the worker exits |
+| Bug | any other exception | as a whole-stage error, logged with the traceback (§9.4) |
+
+- Raw `sqlite3` errors are mapped at the repository boundary (§4.4, design): "database or disk is full" → `DbDiskFull`, "database is locked"/busy → `DbBusy`, "attempt to write a readonly database" → `DbReadOnly`, "database disk image is malformed" → `CorruptDatabase`; a duplicate `rel_path` is a bug in the caller.
+- **`mark_error` on a `done` recording** (design, M2 S9): in the same transaction it deletes the recording's chunks, their FTS rows and vectors, and clears its chunking parameters and `index_app_version`; the segments stay, so a later retry starts at stage B. A `done` recording with an error therefore never keeps vectors that block a model change or take KNN slots.
+- **Mixed chunking parameters (ADR-0026):** before stage B and when the database is opened, `chunking_summary(conn)` counts `done` recordings per parameter set; recordings that differ from the current `ChunkingConfig` are reported (CLI: a warning; GUI: the dialog „Przelicz” / „Pozostaw”). „Przelicz” resets them to `transcribed` (`reset_to_transcribed`, §4.4) and runs stage B. Search is not blocked.
 
 ## 7. Retrieval (`ard.retrieval`) `[design]`
 
@@ -1212,15 +1281,15 @@ All classes are defined in `ard.core.errors`; modules that raise them re-export 
 | `ConfigError` | `ConfigSaveFailed` (`config.save_failed`; `path`) | §2.4 |
 | `PathError` | `InvalidRelPath` (`path.invalid`), `PathOutsideRoot` (`path.outside_root`) | §3.1 |
 | `PlatformError` | `CudaLibsUnavailable` (`platform.cuda_libs`; defined, not raised yet: `prepare_cuda_libs` reports instead of raising and `detect_device` falls back; reserved for a CUDA session that fails after detection, §5.3) | §3.4 |
-| `DbError` | `NotAnArdDatabase` (`db.not_ard`), `SchemaTooNew` (`db.schema_too_new`; `found`, `supported`), `EmbeddingMismatch` (`db.embedding_mismatch`; `local`, `other`), `CorruptDatabase` (`db.corrupt`), `DbLocked` (`db.locked`; `path`), `StalePlan` (`db.stale_plan`), `InvalidTransition` (`db.invalid_transition`; `recording_id`, `status`) | §4.7 |
+| `DbError` | `DbDiskFull` (`db.disk_full`; design), `DbBusy` (`db.busy`; design), `DbReadOnly` (`db.read_only`; design), `NotAnArdDatabase` (`db.not_ard`), `SchemaTooNew` (`db.schema_too_new`; `found`, `supported`), `EmbeddingMismatch` (`db.embedding_mismatch`; `local`, `other`), `CorruptDatabase` (`db.corrupt`), `DbLocked` (`db.locked`; `path`), `StalePlan` (`db.stale_plan`), `InvalidTransition` (`db.invalid_transition`; `recording_id`, `status`) | §4.7 |
 | `ModelError` | `ModelMissing` (`model.missing`; `role`), `PackInvalid` (`model.pack_invalid`), `ModelInitFailed` (`model.init_failed`) | §5.2, §5.3, §5.4 |
 | `ModeError` | `WrongMode` (`mode.wrong`), `PreflightFailed` (`mode.preflight_failed`; `reasons`: list of str) | §5.3 |
-| `IngestError` | `AudioDecodeFailed` (`ingest.audio_decode`), `AsrFailed` (`ingest.asr`), `GpuFailure` (`ingest.gpu_failure`) | §6 |
+| `IngestError` | `AudioDecodeFailed` (`ingest.audio_decode`), `AsrFailed` (`ingest.asr`), `GpuFailure` (`ingest.gpu_failure`), `FileChanged` (`ingest.file_changed`; design) | §6 |
 
 Codes match `^[a-z]+\.[a-z_]+$` and are unique. Names after the code are the message params.
 
 - `InvalidRelPath` and `PathOutsideRoot` also derive from `ValueError`, so callers of §3.1 can catch them as ordinary invalid-argument errors.
-- Inside the worker process, `IngestError`s for one recording end as `mark_error` + `RecordingFailed` (§4.4, §6.1), and the stage continues with the next recording. An `InvalidTransition` from a stage write (also from that `mark_error`) means the recording was reset, replaced or deleted meanwhile: it ends as `RecordingFailed` only, and the stage continues. Only `GpuFailure` ends the stage (ADR-0004).
+- Inside the worker process, `IngestError`s for one recording end as `mark_error` + `RecordingFailed` (§4.4, §6.1), and the stage continues with the next recording. An `InvalidTransition` from a stage write (also from that `mark_error`) means the recording was reset, replaced or deleted meanwhile: it ends as `RecordingFailed` only, and the stage continues. Which errors end the whole stage is in §6.4 (design, M2).
 - Every `code` must have a message in `ard.ui.strings`. `tests/unit/test_errors.py` checks that every leaf `ArdError` subclass has a well-formed, unique `code` with a matching string whose placeholders are only that error's params.
 
 ### 9.2 User-facing messages `[in progress]`
@@ -1562,7 +1631,7 @@ Dev machine only (ADR-0005). The code lives outside `src/ard/`. It may import `a
 
 ```
 tools/eval/
-├── docker-compose.yml     # mlflow (port 5000) + postgres + ollama; named volumes
+├── docker-compose.yml     # mlflow (port 5000) + postgres + ollama; Docker named volumes only (no bind mounts into the repository)
 ├── README.md              # how to start the stack and run evaluations
 ├── data/                  # git-ignored: client data (HLD §8.6, ADR-0011), backed up separately
 │   ├── queries.yaml       # the labelled test set (query texts and time ranges)
@@ -1572,6 +1641,8 @@ tools/eval/
 ├── annotate.py            # CLI for building queries.yaml with local LLM suggestions
 └── suites/                # retrieval.py, asr.py, perf.py, crossplatform.py
 ```
+
+**Storage stays local and outside git:** MLflow's database, artifacts and the Ollama models live only in Docker named volumes on the dev machine (`docker volume`), never in bind mounts inside the repository; ports are published on `127.0.0.1` only. Run outputs written by `run.py` go to `tools/eval/runs/` and the test set to `tools/eval/data/`, both git-ignored, together with `mlruns/` and `mlartifacts/` as a safety net. Only `baseline.json` (aggregate metrics, no query texts) is committed.
 
 The evaluation dependencies are the `eval` group in `pyproject.toml`: `mlflow`, `ranx`, `jiwer`, `pyyaml`, `ollama` (client). Runs use `uv run --group eval python -m tools.eval.run …`.
 
@@ -1702,3 +1773,5 @@ queries:
 | 2026-12-07 | M1a: §11.2 AppImage compressed with zstd level 19 and 1 MiB blocks; `container_build.sh` installs GLib and PulseAudio for QtMultimedia |
 | 2026-12-09 | M1a close: review fixes in §10.7 (`sync-dev` depends only on `release`, PSR failure fails the preview, no `publish`, `contents: write` only for `attach`, `build-installers.yml` push trigger ignores `main` and tags); audit: §8 and §11.1 `[in progress]`, §8.2 placeholder text, §10, §10.7, §11 existing vs missing, §10.7 job and required check names, pinned runtime, §11.0 command dispatch and its test, §11.3 `av` detail; version 0.4 |
 | 2026-12-09 | M1a: §11.2 icon generator `build/icons/make_icons.py` |
+| 2026-12-09 | M2 S1 design: §2.2 `ChunkingConfig` (ADR-0026); §6.1 `IngestJob`, `WorkerEvents`, `models_dir`; §6.2 scan twins, moves, fingerprint `fp2:` (ADR-0025); new §6.3 chunking algorithm and `ChunkReport`; new §6.4 worker error classes, `sqlite3` error mapping, `mark_error` on `done`, mixed chunking parameters; §9.1 new codes (design) |
+| 2026-12-09 | §12.1: MLflow and Ollama storage in Docker named volumes only, ports on 127.0.0.1, git-ignored outputs |

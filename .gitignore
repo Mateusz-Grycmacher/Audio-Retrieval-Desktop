@@ -74,6 +74,8 @@ ARD-models-*.zip
 # --- Evaluation outputs -----------------------------------------------------
 tools/eval/runs/
 tools/eval/data/
+mlruns/
+mlartifacts/
 
 # --- Logs and temp ----------------------------------------------------------
 *.log
