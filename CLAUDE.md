@@ -53,7 +53,7 @@ Platforms: Linux x64 (AppImage) and Windows 10/11 x64 (Inno Setup). **Developmen
 - `uv run ard`: launch the GUI from source.
 - `uv run ard ingest …` / `uv run ard search …`: CLI used for development and evaluation (M2/M3).
 - `uv run pytest`: fast suite (excludes `gpu`/`models`/`media`/`slow`). `uv run pytest tests/unit/test_x.py::test_name -x` runs a single test, and `uv run pytest -m "gpu or models or media or slow"` runs the heavy tests on the dev machine. CI runs the fast suite on Ubuntu and Windows.
-- `tools/build_model_pack.py`: the only code allowed to download from the internet. It downloads, exports and quantizes the models to ONNX/CT2 and packs them.
+- `tools/build_model_pack.py`: the only code allowed to download models from the internet. It downloads, exports and quantizes the models to ONNX/CT2 and packs them. Besides it, only the packaging scripts in `build/` fetch pinned, SHA-256-verified build tools; `src/ard` never accesses the network.
 - `tools/eval/` (dev machine only, ADR-0005): MLflow in `docker compose` (`tools/eval/docker-compose.yml`), `ranx`/`jiwer` metrics, `queries.yaml` test set, `baseline.json`. Run with `uv run --group eval python -m tools.eval.run <suite>`. It may talk to localhost services only, and `src/ard` never imports it.
 - `tools/eval/`: retrieval/ASR evaluation (Recall@10, MRR, nDCG, WER, Term Error Rate, §10). Rerun it after changing models or chunking parameters.
 - Packaging: one `build/ard.spec` for PyInstaller, then `build/linux/` (AppImage) or `build/windows/ard.iss` (Inno Setup).

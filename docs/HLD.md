@@ -3,8 +3,8 @@
 
 | | |
 |---|---|
-| Version | 0.23 (draft) |
-| Date | 2026-12-07 |
+| Version | 0.24 (draft) |
+| Date | 2026-12-09 |
 | Platform | One application, **Audio Retrieval Desktop (ARD)**, **installed on Linux x64 and Windows 10/11 x64** (equal target platforms). Development happens on Linux first, then the Windows version is verified and polished (§13). Machines: Linux (dev: indexing + tests) and Windows (client: mainly search). Both machines: Lenovo Legion, RTX 3060 Laptop 6 GB, different NVIDIA driver versions; CPU fallback |
 
 > Language: all documentation is in English. Only the GUI is in Polish (R10). Polish GUI labels are quoted as they appear in the app, with an English gloss where useful.
@@ -488,7 +488,7 @@ The mockup shows the GUI as the user sees it (in Polish):
 |---|---|
 | Contents | Python runtime, PySide6, PyAV, CTranslate2, ONNX Runtime GPU, CUDA 12 / cuDNN 9 libraries |
 | Models (offline pack) | Whisper large-v3 (CT2 fp16, ~3.1 GB), Whisper large-v3-turbo (CPU fallback, ~1.6 GB), embedding ONNX (~0.85 GB), reranker ONNX (~0.85 GB; Gemma terms and NOTICE included, ADR-0015) |
-| Installer size (without models) | ~1.5 GB (Windows `.exe`), ~1.5 GB (Linux `.AppImage`); ~3.4 GB once installed (M0) |
+| Installer size (without models) | ~1.4 GB (Windows `.exe`), ~1.8 GB (Linux `.AppImage`); ~3.6 GB once installed (M1a) |
 
 Both platforms are built from the same code and the same `ard.spec`. Only the last packaging step differs:
 
@@ -508,10 +508,10 @@ Both platforms are built from the same code and the same `ard.spec`. Only the la
   - One pack `ARD-models-<version>.zip` (~6.5 GB, all models), with a `manifest.json`: model name, source revision, SHA-256 of every file, pack version.
   - The installer automatically detects a pack lying next to `Setup.exe` (e.g. on a USB drive) and unpacks it. It can also be chosen manually in the first-run wizard („Wskaż paczkę modeli”, *Choose model pack*).
   - After unpacking, the files are verified (SHA-256). Damage produces a clear message, not an error at runtime.
-  - Packs are built on the dev machine by `tools/build_model_pack.py`, which downloads the models (the only place in the project with network access), exports them to ONNX/CT2, quantizes and packs them. The pack is **identical for Linux and Windows** (ONNX/CT2 models are platform-independent).
+  - Packs are built on the dev machine by `tools/build_model_pack.py`, which downloads the models (the only code that downloads models; besides it, only the packaging scripts fetch pinned, SHA-256-verified build tools, and `src/ard` never accesses the network), exports them to ONNX/CT2, quantizes and packs them. The pack is **identical for Linux and Windows** (ONNX/CT2 models are platform-independent).
   - At runtime the app sets `HF_HUB_OFFLINE=1` and loads models only from local paths, so **no network connection is ever made**.
   - Updating a model means a new pack with a new version. Changing the embedding model requires re-embedding the database (§12), which the app announces when the pack is imported.
-- **Requirements:** Linux x64 (glibc ≥ 2.34, ADR-0024) or Windows 10/11 x64; an NVIDIA driver meeting the minimum from §8.1. Without a GPU the app runs on CPU (slower). Free space: ~12 GB (app ~3.4 GB + models ~6.5 GB + temporary space) plus the database. Nothing else should have to be installed; on Windows this is confirmed on a clean system in M8 (the M0 smoke package ran in a VM that already had Git, uv and Python).
+- **Requirements:** Linux x64 (glibc ≥ 2.34, ADR-0024) or Windows 10/11 x64; an NVIDIA driver meeting the minimum from §8.1. Without a GPU the app runs on CPU (slower). Free space: ~12 GB (app ~3.6 GB + models ~6.5 GB + temporary space) plus the database. Nothing else should have to be installed; on Windows this is confirmed on a clean system in M8 (the M0 smoke package ran in a VM that already had Git, uv and Python).
 
 ### 8.1 NVIDIA driver compatibility
 
@@ -614,7 +614,8 @@ Audio-Retrieval-Desktop/
 │   └── eval/                      # evaluation runner, test-set tools, baseline.json, docker-compose.yml (§10); the test set itself is git-ignored (ADR-0011)
 ├── build/
 │   ├── ard.spec                   # PyInstaller (shared, per-OS sections)
-│   ├── linux/                     # AppImage: AppRun, ard.desktop, icon, build_appimage.sh
+│   ├── icons/                     # ard.png, ard.ico (drawn by make_icons.py)
+│   ├── linux/                     # AppImage: AppRun, ard.desktop, build scripts
 │   └── windows/                   # Inno Setup: ard.iss
 └── tests/
 ```
