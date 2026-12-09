@@ -37,6 +37,7 @@ Rules:
 | [ADR-0023](#adr-0023-windows-installer-installs-per-user) | Windows installer installs per user | Accepted | 2026-12-07 |
 | [ADR-0024](#adr-0024-linux-minimum-raised-to-glibc-234) | Linux minimum raised to glibc 2.34 | Accepted | 2026-12-07 |
 | [ADR-0025](#adr-0025-larger-sha-256-file-fingerprint-and-app-version-per-recording) | Larger SHA-256 file fingerprint and app version per recording | Accepted | 2026-12-09 |
+| [ADR-0026](#adr-0026-chunking-parameters-configurable-and-stored-per-recording) | Chunking parameters configurable and stored per recording | Accepted | 2026-12-09 |
 
 ---
 
@@ -596,3 +597,26 @@ The file fingerprint identifies a recording across moves, copies and merges betw
 ### Consequences
 - Schema migration (version 2): two nullable columns; stored fingerprints of the old format are recomputed by the next scan when size and mtime still match, without reprocessing.
 - 16 MB read per new or changed file.
+
+## ADR-0026: Chunking parameters configurable and stored per recording
+
+Status: Accepted · Date: 2026-12-09 · Supersedes: —
+Affects: HLD §5 (`meta`, `recordings`), §6.4, §7.4 (settings)
+
+### Context
+HLD §6.4 kept one `meta.chunking_version` per database, and LLD kept the chunking parameters as constants, so any change blocked indexing until the whole database was re-chunked. Choosing the chunk length and overlap needs experiments (M3), and the user wants to try parameters in the app. Chunk length, overlap and boundary rules do not break search when they differ between recordings; a different embedding model or vector dimension does.
+
+### Decision
+- The chunking parameters (target and maximum length in seconds and words, overlap, boundary pause, context prefix) are settings in the advanced settings of the GUI (stored in `config.toml`), with validated ranges and the evaluated defaults.
+- Every indexed recording stores the parameters its chunks were made with. `meta.chunking_version` is dropped.
+- A database may hold recordings chunked with different parameters. Search keeps working; the app shows a warning about the inconsistency and offers to re-chunk the differing recordings (stage B only, no re-transcription) or to leave them as they are.
+- Only differences that make search incorrect block it: the embedding model, its revision or the vector dimension (unchanged, §5).
+
+### Alternatives considered
+- One parameter set per database with a blocking check: every experiment re-chunks everything before indexing can continue.
+- Parameters as code constants only: experiments need code changes.
+
+### Consequences
+- Schema version 2 adds a per-recording parameters column (with ADR-0025); the migration fills it for indexed recordings and removes `meta.chunking_version`.
+- The evaluation (M3) records the parameters of every recording it evaluates; mixed databases are reported as such.
+- A user changing the parameters gets results from mixed chunks until re-chunking; the warning makes that visible.

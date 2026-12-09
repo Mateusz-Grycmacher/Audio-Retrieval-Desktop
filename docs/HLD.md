@@ -3,7 +3,7 @@
 
 | | |
 |---|---|
-| Version | 0.25 (draft) |
+| Version | 0.26 (draft) |
 | Date | 2026-12-09 |
 | Platform | One application, **Audio Retrieval Desktop (ARD)**, **installed on Linux x64 and Windows 10/11 x64** (equal target platforms). Development happens on Linux first, then the Windows version is verified and polished (§13). Machines: Linux (dev: indexing + tests) and Windows (client: mainly search). Both machines: Lenovo Legion, RTX 3060 Laptop 6 GB, different NVIDIA driver versions; CPU fallback |
 
@@ -236,9 +236,9 @@ device      = "auto"        # auto | cuda | cpu
 
 One SQLite file holds everything. The full DDL, the `meta` keys and the migration rules are in LLD §4.3.
 
-- `meta`: key/value metadata, checked on open and import: the database identity (`db_id`, `host_name`), `schema_version`, the embedding model with revision and dimension, `chunking_version`, timestamps and the app version that last wrote the database (`app_version`).
+- `meta`: key/value metadata, checked on open and import: the database identity (`db_id`, `host_name`), `schema_version`, the embedding model with revision and dimension, timestamps and the app version that last wrote the database (`app_version`).
 - `sessions`: one row per first-level folder (session name).
-- `recordings`: one row per recording, by `rel_path` relative to the root folder, with size, mtime and a `fingerprint` (SHA-256 of the size and 16 evenly spread 1 MB samples, the whole file below 16 MB; ADR-0025), the app versions that wrote its transcription and its index (ADR-0025), the duration from decoded audio, codecs, `seek_warning`, the `status` (`pending | transcribed | done | error`) and the provenance used when merging (`processed_at`, `origin_host`, `origin_db_id`).
+- `recordings`: one row per recording, by `rel_path` relative to the root folder, with size, mtime and a `fingerprint` (SHA-256 of the size and 16 evenly spread 1 MB samples, the whole file below 16 MB; ADR-0025), the app versions that wrote its transcription and its index (ADR-0025), the chunking parameters of its chunks (ADR-0026), the duration from decoded audio, codecs, `seek_warning`, the `status` (`pending | transcribed | done | error`) and the provenance used when merging (`processed_at`, `origin_host`, `origin_db_id`).
 - `segments`: the full transcript per recording, with word timestamps (context view in the GUI).
 - `chunks`: the search units, with the segment range, the text and the normalized, stemmed text.
 - `chunks_fts` (FTS5 over the stemmed text) and `chunks_vec` (`sqlite-vec`, 1024-dim cosine vectors with the session as a filter column).
@@ -327,7 +327,7 @@ For lectures (one speaker, continuous narration):
 - `start_s` = start of the first word, `end_s` = end of the last word (from word timestamps).
 - The embedded text (not the displayed text) gets a context prefix `"<session name> / <file name>: "`, which helps with queries about a lecture's topic.
 
-The parameters are versioned (`meta.chunking_version`). A change requires re-chunking and re-embedding, but **not** re-transcription, because the segments stay in the database.
+The parameters are settings in the advanced settings (ADR-0026), and every indexed recording stores the parameters of its chunks. A change applies to newly indexed recordings; the app warns that the database is mixed and offers to re-chunk and re-embed the others, which needs **no** re-transcription because the segments stay in the database. Search keeps working on mixed chunks; only a different embedding model, revision or dimension blocks it.
 
 ### 6.5 GUI: the „Indeksowanie” tab
 
