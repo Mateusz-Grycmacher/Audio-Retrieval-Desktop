@@ -39,6 +39,7 @@ Rules:
 | [ADR-0025](#adr-0025-larger-sha-256-file-fingerprint-and-app-version-per-recording) | Larger SHA-256 file fingerprint and app version per recording | Accepted | 2026-12-09 |
 | [ADR-0026](#adr-0026-chunking-parameters-configurable-and-stored-per-recording) | Chunking parameters configurable and stored per recording | Accepted | 2026-12-09 |
 | [ADR-0027](#adr-0027-failed-recordings-listed-during-and-after-every-stage) | Failed recordings listed during and after every stage | Accepted | 2026-12-09 |
+| [ADR-0028](#adr-0028-morfeusz-2-lemmas-instead-of-pystempel-diacritic-insensitive-full-text-search) | Morfeusz 2 lemmas instead of pystempel; diacritic-insensitive full-text search | Accepted | 2026-12-09 |
 
 ---
 
@@ -639,3 +640,25 @@ During transcription, chunking and embedding, and at the end of every stage, the
 ### Consequences
 - The worker's `RecordingFailed` message carries the path and the error code; the end-of-stage summary lists them.
 - The CLI exit code reports that some recordings failed.
+
+## ADR-0028: Morfeusz 2 lemmas instead of pystempel; diacritic-insensitive full-text search
+
+Status: Accepted · Date: 2026-12-09 · Supersedes: —
+Affects: HLD §3 (stack), §6 (ingestion step 7), §7 (BM25 branch, inflection), §12 (risks)
+
+### Context
+A check of `pystempel` before implementing the text module showed inconsistent stems for one lexeme (two inflected forms of the same noun got different stems, so they would not match), adjective stems for nouns, and invented stems for unknown words and acronyms. HLD §12 named the Morfeusz 2 lemmatizer as the fallback. Morfeusz 2 ships binary wheels for Linux (manylinux 2.28) and Windows (abi3, Python ≥ 3.10) with the SGJP dictionary, under the BSD 2-clause licence; on the dev machine it loads in 0.04 s and analyses ~60 000 words/s, and returned the right lemma for every test form, all candidate lemmas for ambiguous ones, and unknown words unchanged. The user also wants queries typed without Polish diacritics to match.
+
+### Decision
+- The full-text column is built with Morfeusz 2: every token is indexed as its lower-cased surface form plus all its lower-cased lemmas (deduplicated); the query is analysed the same way. `pystempel` is dropped.
+- The FTS5 tokenizer folds diacritics (`remove_diacritics 2`) on both sides, so a query without diacritics matches at least the same surface forms.
+
+### Alternatives considered
+- `pystempel` alone: inconsistent stems, as above.
+- `pystempel` stems plus surface forms: mitigates but keeps the wrong stems.
+- spaCy Polish pipeline: much larger, and its lemmatizer also depends on a dictionary.
+
+### Consequences
+- New runtime dependency `morfeusz2` (~26 MB with the dictionary); PyInstaller collects its native library (checked by the self-test of every built package); its BSD notice ships with the third-party licences.
+- Schema migration: the FTS table is recreated with the new tokenizer and rebuilt from `text_stem` (seconds; no re-transcription or re-embedding). No released version wrote `text_stem`, so no stored stems need recomputing.
+- Ambiguous forms add their alternative lemmas, which may add a few false lexical matches; the reranker and the evaluation (M3) control the effect.

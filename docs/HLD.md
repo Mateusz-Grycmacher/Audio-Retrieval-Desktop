@@ -3,7 +3,7 @@
 
 | | |
 |---|---|
-| Version | 0.27 (draft) |
+| Version | 0.28 (draft) |
 | Date | 2026-12-09 |
 | Platform | One application, **Audio Retrieval Desktop (ARD)**, **installed on Linux x64 and Windows 10/11 x64** (equal target platforms). Development happens on Linux first, then the Windows version is verified and polished (§13). Machines: Linux (dev: indexing + tests) and Windows (client: mainly search). Both machines: Lenovo Legion, RTX 3060 Laptop 6 GB, different NVIDIA driver versions; CPU fallback |
 
@@ -79,7 +79,7 @@ flowchart LR
 
 | Component | Responsibility |
 |---|---|
-| `ard.core` | Database schema and access, configuration, **mode and model manager** (§2.1), GPU detection, text normalization/stemming, relative path handling, database export/import |
+| `ard.core` | Database schema and access, configuration, **mode and model manager** (§2.1), GPU detection, text normalization/lemmatization, relative path handling, database export/import |
 | `ard.ingest` | Scan, audio extraction, ASR, script glossary, chunking, embedding, job queue in a worker |
 | `ard.retrieval` | Hybrid search, RRF, reranking, moment localization |
 | `ard.ui` | Main window: shared bar (source folder, database, GPU status), „Wyszukiwanie” and „Indeksowanie” tabs, player, settings, diagnostics |
@@ -167,7 +167,7 @@ Indexing runs in a **separate worker process** (`multiprocessing`, `spawn` start
 | Reranker | `sdadas/polish-reranker-roberta-v3` (Gemma Terms of Use, ADR-0015) as the main model; `BAAI/bge-reranker-v2-m3` (Apache 2.0) as the alternative | A cross-encoder significantly improves top-10 precision |
 | Embedding/reranker inference | ONNX Runtime GPU 1.26 (last CUDA 12 build, ADR-0016) (CUDA EP), CPU EP fallback; models exported to ONNX (fp16) at build time | No PyTorch in the package (~2.5 GB less), fast startup |
 | Database | SQLite (WAL) + FTS5 + the `sqlite-vec` extension | One file, no server, easy copying; ~50k chunks for 500 h → brute-force KNN in ~0.1 s (measured in M0) |
-| Polish stemming | `pystempel` (pure Python) | Lightweight; improves BM25 for Polish inflection |
+| Polish lemmatization | Morfeusz 2 (`morfeusz2`, SGJP dictionary, BSD) | Dictionary lemmas for Polish inflection in BM25; binary wheels for Linux and Windows; fast (ADR-0028) |
 | PDF | `pypdfium2` (PDFium, Apache-2.0 / BSD) | Fast and accurate text extraction; license compatible with distribution (ADR-0006) |
 | Polish word frequency | `wordfreq` | Telling technical terms apart from common words |
 | Fuzzy matching | `rapidfuzz` | Post-correction of terms (optional) |
@@ -241,8 +241,8 @@ One SQLite file holds everything. The full DDL, the `meta` keys and the migratio
 - `sessions`: one row per first-level folder (session name).
 - `recordings`: one row per recording, by `rel_path` relative to the root folder, with size, mtime and a `fingerprint` (SHA-256 of the size and 16 evenly spread 1 MB samples, the whole file below 16 MB; ADR-0025), the app versions that wrote its transcription and its index (ADR-0025), the chunking parameters of its chunks (ADR-0026), the duration from decoded audio, codecs, `seek_warning`, the `status` (`pending | transcribed | done | error`) and the provenance used when merging (`processed_at`, `origin_host`, `origin_db_id`).
 - `segments`: the full transcript per recording, with word timestamps (context view in the GUI).
-- `chunks`: the search units, with the segment range, the text and the normalized, stemmed text.
-- `chunks_fts` (FTS5 over the stemmed text) and `chunks_vec` (`sqlite-vec`, 1024-dim cosine vectors with the session as a filter column).
+- `chunks`: the search units, with the segment range, the text and the normalized, lemmatized text (surface forms and lemmas, ADR-0028).
+- `chunks_fts` (FTS5 over the lemmatized text, diacritics folded) and `chunks_vec` (`sqlite-vec`, 1024-dim cosine vectors with the session as a filter column).
 
 **Consistency:** indexing has two stages (§2.1, §6.1), and each is written transactionally per recording. Stage A writes the segments and the status `transcribed`. Stage B writes chunks, FTS and vectors plus the status `done` in a single transaction. An interruption leaves no partial data: the interrupted recording returns to its previous state (`pending` or `transcribed`), and the next run resumes from the right stage, so the costly transcription is never repeated. Search sees only `done` recordings.
 
@@ -271,7 +271,7 @@ STAGE A: transcription (only Whisper loaded), for every `pending` recording:
 
 STAGE B: embedding (only the embedding model loaded), for every `transcribed` recording:
   6. Chunking                                                                §6.4
-  7. Normalization + stemming → text_stem
+  7. Normalization + lemmatization → text_stem (surface forms and lemmas, ADR-0028)
   8. Chunk embedding (large batch, fp16, GPU)                                ~5-10 s
   9. Transactional write of chunks, FTS, vectors; status `done`
 → release the embedding model
@@ -403,7 +403,7 @@ The `recordings` table also stores `container`, `video_codec`, `audio_codec` and
 ```
 query (word / phrase / sentence / description)
    │
-   ├─► normalization + stemming ─► FTS5 MATCH (BM25) ────────── top 50 ─┐
+   ├─► normalization + lemmas ───► FTS5 MATCH (BM25) ────────── top 50 ─┐
    │                                                                    ├─► RRF (k=60) ─► top 50 candidates
    └─► "zapytanie: " + q ─► embedding ─► sqlite-vec KNN (cosine) ─ top 50┘
                                                                             │
@@ -417,7 +417,7 @@ query (word / phrase / sentence / description)
 (`"zapytanie: "` is the query prefix that the mmlw embedding model expects.)
 
 - **Why hybrid:** single-word queries, proper names, abbreviations and symbols (e.g. „RODO", „Kubernetes", „art. 15") are handled poorly by embeddings alone; BM25 catches them. Descriptive queries („jak prowadzący tłumaczył różnicę między…", *how the lecturer explained the difference between…*) are better served by vectors. RRF combines both rankings without weight tuning.
-- **Inflection:** BM25 works on `text_stem`, so „umowy", „umową" and „umowie" (inflected forms of *agreement*) match each other. The query goes through the same normalization. A phrase in quotes forces an exact match (`NEAR`/phrase query in FTS5).
+- **Inflection:** BM25 works on `text_stem`, which holds every word's surface form and its Morfeusz 2 lemmas (ADR-0028), so „umowy", „umową" and „umowie" (inflected forms of *agreement*) match each other. The query goes through the same analysis. Diacritics are folded on both sides, so a query typed without Polish characters still matches the same surface forms. A phrase in quotes forces an exact match (`NEAR`/phrase query in FTS5).
 - **Deduplication:** adjacent chunks of the same recording that overlap in time (overlap) are merged; the one with the higher score stays. This keeps a single passage from filling the top 10.
 - **Latency (GPU):** embedding ~10 ms, KNN ~0.1 s, FTS ~5 ms, reranking 50 pairs ~0.6 s, so **~1 s**. **On CPU** the same 50 candidates are reranked, which takes **~15–25 s** per query; the GUI shows the progress of the query (ADR-0014).
 
@@ -590,7 +590,7 @@ Audio-Retrieval-Desktop/
 │   ├── core/
 │   │   ├── config.py              # TOML, platformdirs
 │   │   ├── db/                    # schema, migrations, repositories, backup, export/import/merge
-│   │   ├── text/                  # normalization, stemming, highlight
+│   │   ├── text/                  # normalization, lemmatization, highlight
 │   │   ├── models/                # ModeManager (modes, loading/releasing), ONNX sessions, device detection
 │   │   ├── platform/              # linux.py / windows.py: desktop integration, ard://, CUDA DLLs
 │   │   └── paths.py               # rel_path ↔ abs path relative to root
@@ -670,7 +670,7 @@ Decisions about models and parameters (embedding, reranker, chunk size, overlap,
 | Risk | Impact | Mitigation |
 |---|---|---|
 | Whisper hallucinations in silence / loops in long recordings | Junk chunks, false hits | VAD, `condition_on_previous_text=False`, no_speech/logprob/repetition filter, list of known hallucinations |
-| Polish inflection in BM25 | Lower recall for lexical queries | `pystempel` stemming; hybrid with dense; evaluation; if needed, switch to a lemmatizer (Morfeusz 2) |
+| Polish inflection in BM25 | Lower recall for lexical queries | Morfeusz 2 lemmas plus surface forms (ADR-0028); hybrid with dense; evaluation |
 | Packaging CUDA/cuDNN with PyInstaller | GPU startup failure | Bundled libraries from the pip `nvidia-*` wheels (`.so` in the AppImage, `.dll` on Windows), test on a clean system (VM + physical laptop), automatic CPU fallback with a message |
 | The Windows port pushes problems to the end of the project | Delayed delivery to the client | Portability rules from the start (§8.4), Windows CI from M1, an early smoke test of the Windows package in M0 (done in a VM with developer tools: starts, CPU fallback, AVI playback; a system without developer tools is still untested), and Windows CUDA in a VM with the GPU passed through (ADR-0018: ONNX Runtime and Whisper on CUDA in the frozen package) |
 | AppImage: missing FUSE / glibc differences | The app does not start on Linux | Static AppImage runtime (no `libfuse2`), build on the oldest supported distribution (ADR-0024), `--appimage-extract-and-run` fallback, note in the documentation |

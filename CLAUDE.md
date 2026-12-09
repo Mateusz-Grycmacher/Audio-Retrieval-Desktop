@@ -89,7 +89,7 @@ Invariants that span multiple modules:
   Never write partial recordings.
 - **Portable DB across Linux ↔ Windows (§4.2, §6.6).** The DB stores only `rel_path`, relative to the user-chosen root folder ("Wybierz folder źródłowy"): `/` separators, NFC-normalized. Session = first-level subfolder. The DB moves between machines via export/import. Import modes are "Zastąp" (replace, with backup) or "Scal" (merge per recording, by `rel_path`/`fingerprint`; the more advanced status wins, then the newer `processed_at`). Opening or importing a DB validates `meta` (`schema_version`, `embedding_model` + revision + dim).
 - **Retrieval pipeline (§7).** Two branches run in parallel, both with the session filter applied:
-  - BM25 over a stemmed text column (`pystempel`), top 50;
+  - BM25 over a lemmatized text column (Morfeusz 2 surface forms + lemmas, diacritics folded; ADR-0028), top 50;
   - dense KNN with the `"zapytanie: "` query prefix for mmlw, top 50.
 
   The results are fused with RRF (k=60). A cross-encoder reranker then reranks the fused candidates, and overlapping adjacent chunks are de-duplicated before returning top N (default 10). Playback seeks to the best-matching segment inside the chunk, minus a 3 s pre-roll.
