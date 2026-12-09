@@ -3,7 +3,7 @@
 
 | | |
 |---|---|
-| Version | 0.26 (draft) |
+| Version | 0.27 (draft) |
 | Date | 2026-12-09 |
 | Platform | One application, **Audio Retrieval Desktop (ARD)**, **installed on Linux x64 and Windows 10/11 x64** (equal target platforms). Development happens on Linux first, then the Windows version is verified and polished (§13). Machines: Linux (dev: indexing + tests) and Windows (client: mainly search). Both machines: Lenovo Legion, RTX 3060 Laptop 6 GB, different NVIDIA driver versions; CPU fallback |
 
@@ -28,6 +28,7 @@ A desktop application for searching information spoken in Polish-language video 
 | R6c | Typical setup: **Linux (dev) does ingestion and tests, Windows (client) does retrieval**. The app must not depend on a specific NVIDIA driver version (§8.1) |
 | R6b | **Fast database migration** between computers in both directions: full copy (replace) or merge without losing work done on the other machine (§6.6) |
 | R7 | Ingestion is started **manually** |
+| R7a | During and after every ingestion stage (transcription, chunking, embedding) the app **lists the recordings that failed** in the run, with the reason in Polish; the list stays available after the run, with reprocessing of the failed recordings (ADR-0027) |
 | R8 | The session script (one PDF/DOCX/TXT file with `skrypt` in its name, inside the session folder) and the optional `glossary.txt` are used to improve transcription quality (ADR-0022) |
 | R9 | Search GUI: query field, result list, session filter, configurable N, built-in player, full transcript view |
 | R5a | `root-folder` is chosen in the GUI with a **„Wybierz folder źródłowy”** (*Choose source folder*) button (system folder dialog) and remembered in the configuration |
@@ -341,6 +342,7 @@ The parameters are settings in the advanced settings (ADR-0026), and every index
   - **„Przetwórz ponownie”** (*Reprocess*).
 - Before starting, a confirmation dialog shows the number of recordings, the estimated time, and a note that search will be unavailable until indexing ends.
 - Progress bar: stage (switching / A: transcription / B: embedding), current recording, whole queue, estimated time left; log panel; VRAM indicator.
+- **Failed recordings** (R7a, ADR-0027): a list that fills during the run (path relative to the source folder, stage, reason in Polish) and stays after it, with „Przetwórz ponownie” for the failed recordings.
 - Preview of the term glossary generated from the session script, editable and savable to `glossary.txt`.
 - List of structure problems: Windows-incompatible names and case collisions (they block indexing of the selected recordings, §4.2), source folder errors (§4, ADR-0022) and extra session scripts.
 - **„Eksportuj bazę…”** (*Export database…*) / **„Importuj bazę…”** (*Import database…*) (§6.6); also in the „Plik” (*File*) menu. Import is unavailable during indexing.

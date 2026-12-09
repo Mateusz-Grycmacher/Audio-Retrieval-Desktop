@@ -38,6 +38,7 @@ Rules:
 | [ADR-0024](#adr-0024-linux-minimum-raised-to-glibc-234) | Linux minimum raised to glibc 2.34 | Accepted | 2026-12-07 |
 | [ADR-0025](#adr-0025-larger-sha-256-file-fingerprint-and-app-version-per-recording) | Larger SHA-256 file fingerprint and app version per recording | Accepted | 2026-12-09 |
 | [ADR-0026](#adr-0026-chunking-parameters-configurable-and-stored-per-recording) | Chunking parameters configurable and stored per recording | Accepted | 2026-12-09 |
+| [ADR-0027](#adr-0027-failed-recordings-listed-during-and-after-every-stage) | Failed recordings listed during and after every stage | Accepted | 2026-12-09 |
 
 ---
 
@@ -620,3 +621,21 @@ HLD §6.4 kept one `meta.chunking_version` per database, and LLD kept the chunki
 - Schema version 2 adds a per-recording parameters column (with ADR-0025); the migration fills it for indexed recordings and removes `meta.chunking_version`.
 - The evaluation (M3) records the parameters of every recording it evaluates; mixed databases are reported as such.
 - A user changing the parameters gets results from mixed chunks until re-chunking; the warning makes that visible.
+
+## ADR-0027: Failed recordings listed during and after every stage
+
+Status: Accepted · Date: 2026-12-09 · Supersedes: —
+Affects: HLD §2 (new R7a), §6.5; LLD §6.1, §6.4
+
+### Context
+An indexing run over hundreds of recordings skips a recording that fails (a damaged file, a decoding or ASR error, ADR-0026 error classes in LLD §6.4) and continues. The status `error` was visible only in the recording tree, so failures in a long run were easy to miss.
+
+### Decision
+During transcription, chunking and embedding, and at the end of every stage, the app shows the list of recordings that failed in this run, each with its path relative to the source folder and the reason in Polish. The CLI prints each failure when it happens and the full list at the end. The list stays available after the run (from the stored `error` status and message), with „Przetwórz ponownie” for the failed recordings.
+
+### Alternatives considered
+- Status `error` in the tree only: failures are easy to overlook in a long run.
+
+### Consequences
+- The worker's `RecordingFailed` message carries the path and the error code; the end-of-stage summary lists them.
+- The CLI exit code reports that some recordings failed.

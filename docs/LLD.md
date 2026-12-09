@@ -1154,11 +1154,11 @@ class WorkerEvents:
 | `RecordingStarted` | `recording_id`, `rel_path`, `duration_s` |
 | `Progress` | `recording_id`, `fraction`, `eta_s` |
 | `RecordingDone` | `recording_id`, `status` |
-| `RecordingFailed` | `recording_id`, `error` |
+| `RecordingFailed` | `recording_id`, `rel_path`, `stage`, `error` (an `ArdError`: code and params for the Polish message; R7a, ADR-0027) |
 | `Log` | `level`, `message` |
 | `BatchReduced` | `recording_id`, `old_batch_size`, `new_batch_size` |
 | `GpuFailure` | `recording_id`, `error` (after the batch reduction ran out, ADR-0004) |
-| `StageFinished` | `stage`, `interrupted: bool` |
+| `StageFinished` | `stage`, `interrupted: bool`, `failed: tuple[int, ...]` (recordings that failed in this stage) |
 
 - The worker exits when its parent is gone (the GUI crashed or was killed and released the lock, §4.2): every `cancel_event` checkpoint also checks `multiprocessing.parent_process().is_alive()`, so an orphaned worker never writes alongside a new instance (to be implemented with the worker).
 - Interruption: `cancel_event` (cooperative), then `terminate()` after 5 s, then `kill()` after another 2 s (HLD §2.2). `stop_after_current` (a second `Event`) ends the stage after the current recording (§5.3).
@@ -1775,3 +1775,4 @@ queries:
 | 2026-12-09 | M1a: §11.2 icon generator `build/icons/make_icons.py` |
 | 2026-12-09 | M2 S1 design: §2.2 `ChunkingConfig` (ADR-0026); §6.1 `IngestJob`, `WorkerEvents`, `models_dir`; §6.2 scan twins, moves, fingerprint `fp2:` (ADR-0025); new §6.3 chunking algorithm and `ChunkReport`; new §6.4 worker error classes, `sqlite3` error mapping, `mark_error` on `done`, mixed chunking parameters; §9.1 new codes (design) |
 | 2026-12-09 | §12.1: MLflow and Ollama storage in Docker named volumes only, ports on 127.0.0.1, git-ignored outputs |
+| 2026-12-09 | §6.1 `RecordingFailed` with path, stage and error, `StageFinished.failed` (R7a, ADR-0027) |
