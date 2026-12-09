@@ -1,0 +1,4 @@
+#!/bin/sh
+# AppImage entry point (LLD §11.2): runs the PyInstaller onedir executable.
+HERE="$(dirname "$(readlink -f "$0")")"
+exec "$HERE/usr/lib/ard/ard" "$@"

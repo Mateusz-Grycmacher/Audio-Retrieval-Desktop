@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Audio Retrieval Desktop
+Comment=Wyszukiwanie w nagraniach wykładów
+Exec=ard
+Icon=ard
+Categories=AudioVideo;Education;
+Terminal=false

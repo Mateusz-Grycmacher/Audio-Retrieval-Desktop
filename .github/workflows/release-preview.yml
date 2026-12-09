@@ -1,0 +1,61 @@
+# Release PR checks (dev -> main): next version, „Co nowego”, test installers (LLD §10.7, ADR-0009).
+name: Release preview
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.next.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.12.10"
+          enable-cache: true
+      - id: next
+        name: Next version
+        env:
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          # python-semantic-release only versions the branch named main.
+          git checkout -q -B main
+          # A failing PSR must fail the job, not look like "no release" (skipping the check).
+          out="$(uv run --frozen --only-group release semantic-release --noop version --print)"
+          next="$(printf '%s\n' "$out" | tail -n 1)"
+          current="$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml | head -1)"
+          if [ -n "$next" ] && [ "$next" != "$current" ]; then
+            echo "Next release: $next"
+            notes="src/ard/ui/whats_new/$next.md"
+            if [ ! -f "$notes" ]; then
+              echo "::error::$notes is missing (Co nowego, ADR-0008)"
+              exit 1
+            fi
+            base="$next"
+          else
+            echo "No release is due (only non-releasing commits)."
+            base="$current"
+          fi
+          echo "version=${base}.dev0+pr${PR}.g$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+
+  installers:
+    needs: preview
+    uses: ./.github/workflows/build-installers.yml
+    with:
+      version: ${{ needs.preview.outputs.version }}
+      ref: ${{ github.event.pull_request.head.sha }}

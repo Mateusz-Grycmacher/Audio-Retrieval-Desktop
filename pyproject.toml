@@ -58,6 +58,14 @@ eval = [
   "pyyaml>=6",
   "ollama>=0.4",
 ]
+# Packaging (LLD §11.2): PyInstaller for build/ard.spec; never bundled.
+build = [
+  "pyinstaller>=6.11",
+]
+# Releases (LLD §10.7): python-semantic-release, used by CI and the release skill; never bundled.
+release = [
+  "python-semantic-release>=10",
+]
 # Dev-machine only: model export for spikes and the model pack builder; never bundled.
 spike = [
   "torch>=2.5",

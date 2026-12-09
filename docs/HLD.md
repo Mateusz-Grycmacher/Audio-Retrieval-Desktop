@@ -3,8 +3,8 @@
 
 | | |
 |---|---|
-| Version | 0.21 (draft) |
-| Date | 2026-12-04 |
+| Version | 0.24 (draft) |
+| Date | 2026-12-09 |
 | Platform | One application, **Audio Retrieval Desktop (ARD)**, **installed on Linux x64 and Windows 10/11 x64** (equal target platforms). Development happens on Linux first, then the Windows version is verified and polished (§13). Machines: Linux (dev: indexing + tests) and Windows (client: mainly search). Both machines: Lenovo Legion, RTX 3060 Laptop 6 GB, different NVIDIA driver versions; CPU fallback |
 
 > Language: all documentation is in English. Only the GUI is in Polish (R10). Polish GUI labels are quoted as they appear in the app, with an English gloss where useful.
@@ -172,7 +172,7 @@ Indexing runs in a **separate worker process** (`multiprocessing`, `spawn` start
 | Fuzzy matching | `rapidfuzz` | Post-correction of terms (optional) |
 | Packaging (shared) | PyInstaller (onedir), one `ard.spec` file with per-OS sections | Same build process on both platforms |
 | Linux installer | AppImage (`appimagetool`) from the PyInstaller output | One file, works on most distributions without root; desktop integration on first start (§8) |
-| Windows installer | Inno Setup, not code-signed (ADR-0021) | Standard installer, Start menu shortcut, uninstaller; SmartScreen warns on install |
+| Windows installer | Inno Setup, not code-signed (ADR-0021), per-user install (ADR-0023) | Standard installer, Start menu shortcut, uninstaller; no administrator rights needed; SmartScreen warns on install |
 | Developer mode | `uv sync` + `uv run ard` (from source) | Day-to-day work on the dev machine |
 | CUDA | CUDA 12 runtime from the pip wheels `nvidia-cuda-runtime-cu12`, `nvidia-cublas-cu12`, `nvidia-cudnn-cu12` (cuDNN 9), `nvidia-cufft-cu12`, `nvidia-curand-cu12`, bundled in the package / venv | Independent of any CUDA Toolkit installed on the system; only a driver ≥ the minimum is required (§8.1); CUDA 12 keeps the widest driver range (ADR-0016); shared by CTranslate2 and ONNX Runtime |
 | Project management | `uv`, `pyproject.toml`, single package `ard` | |
@@ -207,7 +207,7 @@ Paths are determined by the `platformdirs` library:
 
 | What | Windows | Linux |
 |---|---|---|
-| Program | `C:\Program Files\Audio Retrieval Desktop\` | `~/Applications/ARD-<version>-x86_64.AppImage` (dev mode: repository + `.venv`) |
+| Program | `%LOCALAPPDATA%\Programs\Audio Retrieval Desktop\` (per-user install, no administrator rights; ADR-0023) | `~/Applications/ARD-<version>-x86_64.AppImage` (dev mode: repository + `.venv`) |
 | Configuration | `%APPDATA%\AudioRetrieval\config.toml` | `~/.config/AudioRetrieval/` |
 | Models | `%LOCALAPPDATA%\AudioRetrieval\models\` | `~/.local/share/AudioRetrieval/models/` |
 | Database (default, configurable) | `%LOCALAPPDATA%\AudioRetrieval\index.db` | `~/.local/share/AudioRetrieval/index.db` |
@@ -488,7 +488,7 @@ The mockup shows the GUI as the user sees it (in Polish):
 |---|---|
 | Contents | Python runtime, PySide6, PyAV, CTranslate2, ONNX Runtime GPU, CUDA 12 / cuDNN 9 libraries |
 | Models (offline pack) | Whisper large-v3 (CT2 fp16, ~3.1 GB), Whisper large-v3-turbo (CPU fallback, ~1.6 GB), embedding ONNX (~0.85 GB), reranker ONNX (~0.85 GB; Gemma terms and NOTICE included, ADR-0015) |
-| Installer size (without models) | ~1.5 GB (Windows `.exe`), ~1.5 GB (Linux `.AppImage`); ~3.4 GB once installed (M0) |
+| Installer size (without models) | ~1.4 GB (Windows `.exe`), ~1.8 GB (Linux `.AppImage`); ~3.6 GB once installed (M1a) |
 
 Both platforms are built from the same code and the same `ard.spec`. Only the last packaging step differs:
 
@@ -500,18 +500,18 @@ Both platforms are built from the same code and the same `ard.spec`. Only the la
 | System integration | On first start the app offers „Dodaj do menu aplikacji” (*Add to application menu*): `~/.local/share/applications/ard.desktop`, icon, `ard://` registration via `xdg-mime` | Start menu shortcut, entry in "Apps & features", `ard://` registration in the registry |
 | Uninstall | „Usuń integrację” (*Remove integration*) in the app menu, then delete the AppImage | Standard uninstaller |
 | Model pack | Chosen in the first-run wizard (detected automatically next to the AppImage) | Detected by the installer next to `Setup.exe` or chosen in the wizard |
-| System requirements | glibc ≥ 2.31 (Ubuntu 20.04+, Debian 11+, Fedora 34+); `libfuse2` for AppImage, with the `--appimage-extract-and-run` fallback if missing | Windows 10 22H2 / 11, x64 |
+| System requirements | glibc ≥ 2.34 (Ubuntu 22.04+, Debian 12+, Fedora 35+; ADR-0024); no `libfuse2` needed (static AppImage runtime), `--appimage-extract-and-run` as the fallback where FUSE is unavailable | Windows 10 22H2 / 11, x64 |
 
-- The AppImage is built on the oldest supported system (container or VM with Ubuntu 20.04), so it runs on newer distributions.
+- The AppImage is built on the oldest supported system (an Ubuntu 22.04 container, ADR-0024), so it runs on newer distributions.
 - A `.deb` package / Flatpak is a possible extension (§14), but not required in v1.
 - **Models as an offline pack:**
   - One pack `ARD-models-<version>.zip` (~6.5 GB, all models), with a `manifest.json`: model name, source revision, SHA-256 of every file, pack version.
   - The installer automatically detects a pack lying next to `Setup.exe` (e.g. on a USB drive) and unpacks it. It can also be chosen manually in the first-run wizard („Wskaż paczkę modeli”, *Choose model pack*).
   - After unpacking, the files are verified (SHA-256). Damage produces a clear message, not an error at runtime.
-  - Packs are built on the dev machine by `tools/build_model_pack.py`, which downloads the models (the only place in the project with network access), exports them to ONNX/CT2, quantizes and packs them. The pack is **identical for Linux and Windows** (ONNX/CT2 models are platform-independent).
+  - Packs are built on the dev machine by `tools/build_model_pack.py`, which downloads the models (the only code that downloads models; besides it, only the packaging scripts fetch pinned, SHA-256-verified build tools, and `src/ard` never accesses the network), exports them to ONNX/CT2, quantizes and packs them. The pack is **identical for Linux and Windows** (ONNX/CT2 models are platform-independent).
   - At runtime the app sets `HF_HUB_OFFLINE=1` and loads models only from local paths, so **no network connection is ever made**.
   - Updating a model means a new pack with a new version. Changing the embedding model requires re-embedding the database (§12), which the app announces when the pack is imported.
-- **Requirements:** Linux x64 (glibc ≥ 2.31) or Windows 10/11 x64; an NVIDIA driver meeting the minimum from §8.1. Without a GPU the app runs on CPU (slower). Free space: ~12 GB (app ~3.4 GB + models ~6.5 GB + temporary space) plus the database. Nothing else should have to be installed; on Windows this is confirmed on a clean system in M8 (the M0 smoke package ran in a VM that already had Git, uv and Python).
+- **Requirements:** Linux x64 (glibc ≥ 2.34, ADR-0024) or Windows 10/11 x64; an NVIDIA driver meeting the minimum from §8.1. Without a GPU the app runs on CPU (slower). Free space: ~12 GB (app ~3.6 GB + models ~6.5 GB + temporary space) plus the database. Nothing else should have to be installed; on Windows this is confirmed on a clean system in M8 (the M0 smoke package ran in a VM that already had Git, uv and Python).
 
 ### 8.1 NVIDIA driver compatibility
 
@@ -556,7 +556,7 @@ Document embeddings are computed on Linux and query embeddings on Windows, so bo
   - `AKTUALIZACJA.txt`: a short Polish note with what changed (the same text as the „Co nowego” window), the update steps, and whether a new model pack is needed;
   - `ARD-models-<pack version>.zip`, only when the release requires a newer pack.
 - **Upgrade:**
-  - **Windows:** the installer installs over the previous version (fixed Inno Setup `AppId`) and replaces only the program files. Configuration, database and models in `%APPDATA%` / `%LOCALAPPDATA%` are kept.
+  - **Windows:** the installer installs over the previous version (fixed Inno Setup `AppId`, per-user install without administrator rights, ADR-0023) and replaces only the program files. Configuration, database and models in `%APPDATA%` / `%LOCALAPPDATA%` are kept.
   - **Linux:** the new AppImage replaces the old file. On the next start, desktop integration updates the path in `ard.desktop`.
   - The model pack is versioned independently. Each app version declares the pack versions it supports; with an unsupported pack it starts in `IDLE` and asks for the new one.
 - **Database on the first start:** a backup (`<db>.bak-<date>`), then the forward migration. An older app version refuses a newer database (§12).
@@ -614,7 +614,8 @@ Audio-Retrieval-Desktop/
 │   └── eval/                      # evaluation runner, test-set tools, baseline.json, docker-compose.yml (§10); the test set itself is git-ignored (ADR-0011)
 ├── build/
 │   ├── ard.spec                   # PyInstaller (shared, per-OS sections)
-│   ├── linux/                     # AppImage: AppRun, ard.desktop, icon, build_appimage.sh
+│   ├── icons/                     # ard.png, ard.ico (drawn by make_icons.py)
+│   ├── linux/                     # AppImage: AppRun, ard.desktop, build scripts
 │   └── windows/                   # Inno Setup: ard.iss
 └── tests/
 ```
@@ -669,7 +670,7 @@ Decisions about models and parameters (embedding, reranker, chunk size, overlap,
 | Polish inflection in BM25 | Lower recall for lexical queries | `pystempel` stemming; hybrid with dense; evaluation; if needed, switch to a lemmatizer (Morfeusz 2) |
 | Packaging CUDA/cuDNN with PyInstaller | GPU startup failure | Bundled libraries from the pip `nvidia-*` wheels (`.so` in the AppImage, `.dll` on Windows), test on a clean system (VM + physical laptop), automatic CPU fallback with a message |
 | The Windows port pushes problems to the end of the project | Delayed delivery to the client | Portability rules from the start (§8.4), Windows CI from M1, an early smoke test of the Windows package in M0 (done in a VM with developer tools: starts, CPU fallback, AVI playback; a system without developer tools is still untested), and Windows CUDA in a VM with the GPU passed through (ADR-0018: ONNX Runtime and Whisper on CUDA in the frozen package) |
-| AppImage: missing `libfuse2` on newer distributions / glibc differences | The app does not start on Linux | Build on the oldest supported distribution, `--appimage-extract-and-run` fallback, note in the documentation |
+| AppImage: missing FUSE / glibc differences | The app does not start on Linux | Static AppImage runtime (no `libfuse2`), build on the oldest supported distribution (ADR-0024), `--appimage-extract-and-run` fallback, note in the documentation |
 | Different / older NVIDIA drivers (on the client side, outside our control) | No GPU acceleration or a startup error | Bundled CUDA 12 runtime for the widest driver range (ADR-0016), `pynvml` diagnostics, CPU fallback with the same results (§8.1, ADR-0014) |
 | Linux ↔ Windows path differences (case, Unicode, forbidden characters) | Results that cannot be played on the client | NFC normalization, name validation during the scan, case-insensitive matching (§4.2) |
 | GPU passthrough to the Windows VM not working on the laptop | The Windows CUDA path stays untested until the client's machine | Works since M0 (ADR-0018); if it stops working, a new decision; diagnostics and CPU fallback limit the impact; GPU checklist on the client's laptop before release (§8.3) |

@@ -8,10 +8,10 @@ This document describes how changes move from a working branch to a release deli
 
 | Branch | Role | Rules |
 |---|---|---|
-| `dev` | **Default branch**, **always releasable** (ADR-0010) | Requires green CI (`test`). Receives only finished work. Small, finished changes may be committed directly |
+| `dev` | **Default branch**, **always releasable** (ADR-0010) | Requires green CI (`test (ubuntu-latest)`, `test (windows-latest)`). Receives only finished work. Small, finished changes may be committed directly |
 | `milestone/m<n>-<name>` | **One branch per milestone** (e.g. `milestone/m2-ingest-cli`); its slices are commits on this branch; **unfinished work lives here** | Created from `dev` by the `milestone` skill. Merged into `dev` with one PR when the milestone is closed. Updated from `dev` regularly (`git merge dev`) |
 | `fix/<name>` | Optional short branch for a hotfix | Created from `dev`, PR into `dev`, then a release (§4.5) |
-| `main` | **Released code only.** Every merge into `main` is a release | Protected: changes only through a PR from `dev`, merge commits only, required checks `test` + `release-preview`, no direct pushes (except the release workflow's token) |
+| `main` | **Released code only.** Every merge into `main` is a release | Protected: changes only through a PR from `dev`, merge commits only, required checks listed in §6, no direct pushes (except the release workflow's token) |
 
 ```
 milestone/m2-… ──PR (milestone closed)──► dev ──release PR──► main ──(CI)──► tag vX.Y.Z + GitHub Release
@@ -61,7 +61,7 @@ A release is prepared on `dev` with the `release` skill. Merging the release PR 
 
 ### 4.1 Preparation on `dev`
 
-1. **Preview the version:** `uv run semantic-release --noop version --print`. No output means there are only non-releasing commits, so there is no release.
+1. **Preview the version:** on a temporary local branch named `main` created from `dev` (`git switch -C main dev`; python-semantic-release only versions `main`), run `uv run --only-group release semantic-release --noop version --print`, then `git switch dev`. No output means there are only non-releasing commits, so there is no release.
 2. **Checks on the dev machine:**
    - the fast suite and `uv run pytest -m "gpu or models or media or slow"`;
    - `tools/eval` compared with `tools/eval/baseline.json`;
@@ -72,11 +72,11 @@ A release is prepared on `dev` with the `release` skill. Merging the release PR 
 
 ### 4.2 The release PR
 
-1. Open it: `gh pr create --base main --head dev --title "release: X.Y.Z"`. The body is the release checklist from `.github/pull_request_template.md`.
+1. Open it: `gh pr create --base main --head dev --title "release: X.Y.Z" --body-file .github/PULL_REQUEST_TEMPLATE/release.md`, then fill in the checklist.
 2. **CI `release-preview`** on the PR:
    - checks the previewed version;
    - **fails if „Co nowego” for that version is missing**;
-   - builds **test installers**: `ARD-Setup-X.Y.Z-pr<N>-<sha>.exe` and `ARD-X.Y.Z-pr<N>-<sha>-x86_64.AppImage`, as workflow artifacts. They are not for the client.
+   - builds **test installers** with the version `X.Y.Z.dev0+pr<N>.g<sha>`: `ARD-Setup-X.Y.Z.dev0+pr<N>.g<sha>.exe` and `ARD-X.Y.Z.dev0+pr<N>.g<sha>-x86_64.AppImage`, as workflow artifacts (`windows-installer`, `appimage`; 14 days). Both pass `ard selftest` in CI, the Windows one after a silent install. They are not for the client.
 3. **Test the test installers:**
    - Linux clean-system test;
    - Windows VM ("clean Windows" snapshot, CPU mode);
@@ -123,9 +123,9 @@ Since the change is small, the checks focus on the fixed area. The full checklis
 - [x] Default branch: `dev`.
 - [ ] Branch protection for `main`:
   - require a PR;
-  - required checks `test` and `release-preview`;
+  - required checks `test (ubuntu-latest)`, `test (windows-latest)`, `preview`, `installers / appimage` and `installers / windows`;
   - allow merge commits only (disable squash and rebase for `main`);
   - block direct pushes, with a bypass only for the release token.
-- [ ] Branch protection for `dev`: required check `test`.
-- [ ] Repository secret `RELEASE_TOKEN`: a GitHub App or a fine-grained token, allowed to push the release commit and tag to `main`.
-- [ ] Workflows `.github/workflows/ci.yml`, `release-preview.yml`, `release.yml` and `.github/pull_request_template.md`: created in M1, together with the CI.
+- [ ] Branch protection for `dev`: required checks `test (ubuntu-latest)` and `test (windows-latest)`.
+- [ ] Repository secret `RELEASE_TOKEN`: a GitHub App or a fine-grained token (contents: read and write), allowed to push the release commit and tag to `main` and the sync merge to `dev`.
+- [x] Workflows `.github/workflows/ci.yml` (M1), `build-installers.yml`, `release-preview.yml`, `release.yml` and the release PR template `.github/PULL_REQUEST_TEMPLATE/release.md` (M1a).
