@@ -35,7 +35,9 @@ jobs:
         run: |
           # python-semantic-release only versions the branch named main.
           git checkout -q -B main
-          next="$(uv run --frozen --only-group release semantic-release --noop version --print 2>/dev/null | tail -n 1)"
+          # A failing PSR must fail the job, not look like "no release" (skipping the check).
+          out="$(uv run --frozen --only-group release semantic-release --noop version --print)"
+          next="$(printf '%s\n' "$out" | tail -n 1)"
           current="$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml | head -1)"
           if [ -n "$next" ] && [ "$next" != "$current" ]; then
             echo "Next release: $next"

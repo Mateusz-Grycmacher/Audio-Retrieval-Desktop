@@ -8,10 +8,10 @@ This document describes how changes move from a working branch to a release deli
 
 | Branch | Role | Rules |
 |---|---|---|
-| `dev` | **Default branch**, **always releasable** (ADR-0010) | Requires green CI (`test`). Receives only finished work. Small, finished changes may be committed directly |
+| `dev` | **Default branch**, **always releasable** (ADR-0010) | Requires green CI (`test (ubuntu-latest)`, `test (windows-latest)`). Receives only finished work. Small, finished changes may be committed directly |
 | `milestone/m<n>-<name>` | **One branch per milestone** (e.g. `milestone/m2-ingest-cli`); its slices are commits on this branch; **unfinished work lives here** | Created from `dev` by the `milestone` skill. Merged into `dev` with one PR when the milestone is closed. Updated from `dev` regularly (`git merge dev`) |
 | `fix/<name>` | Optional short branch for a hotfix | Created from `dev`, PR into `dev`, then a release (§4.5) |
-| `main` | **Released code only.** Every merge into `main` is a release | Protected: changes only through a PR from `dev`, merge commits only, required checks `test` + `release-preview`, no direct pushes (except the release workflow's token) |
+| `main` | **Released code only.** Every merge into `main` is a release | Protected: changes only through a PR from `dev`, merge commits only, required checks listed in §6, no direct pushes (except the release workflow's token) |
 
 ```
 milestone/m2-… ──PR (milestone closed)──► dev ──release PR──► main ──(CI)──► tag vX.Y.Z + GitHub Release

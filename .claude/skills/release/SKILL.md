@@ -43,8 +43,8 @@ So **never** bump the version, edit released `docs/CHANGELOG.md` sections, creat
 - Do **not** touch `version` in `pyproject.toml` or `docs/CHANGELOG.md`: PSR updates them on `main`.
 
 ## 5. Pull request `dev` → `main`
-- Open it with `gh pr create --base main --head dev --title "release: X.Y.Z" --body-file -`, filling in the checklist from `.github/PULL_REQUEST_TEMPLATE/release.md` with the results of §3 (each item ticked, or waived with the reason).
-- CI on the PR (`release-preview` job) checks three things: that the previewed version matches; that `src/ard/ui/whats_new/<version>.md` exists; and that it builds **test installers**. The test installers carry the version `X.Y.Z.dev0+pr<N>.g<sha>` (`ARD-Setup-<that>.exe` / `ARD-<that>-x86_64.AppImage`), are kept as workflow artifacts (`windows-installer`, `appimage`) for 14 days, and are **not for the client**.
+- Open it with `gh pr create --base main --head dev --title "release: X.Y.Z" --body-file .github/PULL_REQUEST_TEMPLATE/release.md`, then fill in the checklist with the results of §3 (each item ticked, or waived with the reason).
+- CI on the PR (workflow `release-preview.yml`: job `preview`, then `installers / appimage` and `installers / windows`) checks three things: it computes the next version; that `src/ard/ui/whats_new/<version>.md` exists; and that it builds **test installers**. The test installers carry the version `X.Y.Z.dev0+pr<N>.g<sha>` (`ARD-Setup-<that>.exe` / `ARD-<that>-x86_64.AppImage`), are kept as workflow artifacts (`windows-installer`, `appimage`) for 14 days, and are **not for the client**.
 - Download the test installers and run the checklists in §6. Report the results on the PR.
 - Tell the user the PR is ready. **Never merge it yourself.** The merge (with "Create a merge commit") is the release decision.
 

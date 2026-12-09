@@ -14,6 +14,7 @@ import dataclasses
 import importlib
 import importlib.metadata
 import multiprocessing
+import os
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from types import ModuleType
@@ -260,3 +261,27 @@ def test_selftest_real_run_passes_every_default_check(
     assert [line.split(":", 1)[0][5:] for line in lines[:-1]] == DEFAULT_CHECK_NAMES
     assert lines[-1] == "selftest passed"
     assert code == 0
+
+
+# --- process-wide setup of the entry point (HLD R3, §8.4) ---------------------------
+
+
+def test_cli_sets_offline_mode_and_spawn_before_dispatching(
+    cli: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[str, object]] = []
+    monkeypatch.setattr(multiprocessing, "freeze_support", lambda: calls.append(("freeze", None)))
+    monkeypatch.setattr(
+        multiprocessing,
+        "set_start_method",
+        lambda method, force=False: calls.append(("start_method", (method, force))),
+    )
+
+    def fake_selftest_main(argv: object) -> int:
+        calls.append(("dispatch", os.environ.get("HF_HUB_OFFLINE")))
+        return 0
+
+    monkeypatch.setattr(_selftest(), "main", fake_selftest_main)
+
+    assert cli.main(["selftest"]) == 0
+    assert calls == [("freeze", None), ("start_method", ("spawn", True)), ("dispatch", "1")]

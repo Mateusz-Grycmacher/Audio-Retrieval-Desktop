@@ -17,8 +17,6 @@ jobs:
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    permissions:
-      contents: write
     outputs:
       released: ${{ steps.psr.outputs.released }}
       tag: ${{ steps.psr.outputs.tag }}
@@ -34,7 +32,7 @@ jobs:
           version: "0.12.10"
           enable-cache: true
       - id: psr
-        name: semantic-release version and publish
+        name: semantic-release version (commit, tag, GitHub Release)
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
@@ -47,7 +45,6 @@ jobs:
             echo "released=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          uv run --frozen --only-group release semantic-release publish
           version="$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml | head -1)"
           echo "released=true" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -78,8 +75,11 @@ jobs:
           TAG: ${{ needs.release.outputs.tag }}
         run: gh release upload "$TAG" installers/* --repo "$GITHUB_REPOSITORY"
 
+  # Depends only on release: a failed installer build must not leave dev without the
+  # release commit (the next release PR would conflict). Re-run failed jobs to retry attach.
   sync-dev:
-    needs: [release, attach]
+    needs: release
+    if: needs.release.outputs.released == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

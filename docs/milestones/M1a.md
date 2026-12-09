@@ -18,11 +18,11 @@ Decisions taken when planning (2026-12-07):
 - [x] `ard --version` and `ard selftest` work from source; the self-test logic is covered by tests (`tests/unit/test_selftest.py`; from source on the dev machine all 7 checks pass, `device: cuda`).
 - [x] `build-installers.yml` builds the AppImage (in `ubuntu:22.04`, ADR-0024) and the Windows installer, and `ard selftest` passes on both built packages in CI (Windows: after a silent per-user install; the uninstall keeps user data). Evidence: run on `6704bcd`, all 7 checks `ok` on both (`device: cpu (no_gpu)`), „install, selftest and uninstall passed; user data kept”.
 - [x] Both packages are under 2 GiB (the GitHub Release asset limit), enforced in CI; sizes recorded in Notes.
-- [ ] `release-preview.yml` computes the next version, checks „Co nowego” and builds both test installers for a PR into `main`.
+- [x] `release-preview.yml` computes the next version, checks „Co nowego” and builds both test installers for a PR into `main` (the build itself verified on pushes; on a PR at the first release). Evidence: draft PR #3 into `main` (closed unmerged): `Next release: 0.1.0`, then the job failed as designed on the missing `src/ard/ui/whats_new/0.1.0.md`. The `installers` job (the same `build-installers.yml` as on pushes, with the PR version) did not run; by the user's decision it is verified on the first real release PR, before the merge.
 - [x] `release.yml` and the release PR template exist and match LLD §10.7 (static checks only; first run at the first release). The preview command was checked locally on a branch named `main`: next version 0.1.0.
-- [ ] Manual check on the dev machine: the AppImage starts, shows the window, and `selftest` reports `device: cuda`.
-- [ ] Manual check in the Windows VM: the test installer installs without a UAC prompt, the Start menu shortcut opens the window, `ard-cli.exe selftest` passes (CPU and, with GPU passthrough, CUDA), the uninstall keeps `%LOCALAPPDATA%\AudioRetrieval`.
-- [ ] LLD §10.7, §11.1–§11.3 and `docs/WORKFLOW.md` match the files.
+- [x] Manual check on the dev machine: the AppImage starts, shows the window, and `selftest` reports `device: cuda`. Evidence: the CI AppImage of `6704bcd` (1 807 211 000 B): all 7 checks `ok`, `device: cuda`, 4.8 s; the window opened natively on Wayland with the version and the placeholder text (confirmed by the user).
+- [x] Manual check in the Windows VM: the test installer installs without a UAC prompt, the Start menu shortcut opens the window, `ard-cli.exe selftest` passes (CPU; CUDA with GPU passthrough deferred to M8), the uninstall keeps `%LOCALAPPDATA%\AudioRetrieval`. Evidence (2026-12-09, `win11` VM without GPU, installer of `6704bcd`): no UAC prompt on install or uninstall, Polish wizard, window from the Start menu, `selftest passed` with `device: cpu (no_gpu)` (Qt logs one FFmpeg info line first), program folder removed and the test file in `%LOCALAPPDATA%\AudioRetrieval` kept. **The GPU passthrough variant was not run** (the GPU was busy with other work); it is deferred to M8.
+- [x] LLD §10.7, §11.1–§11.3 and `docs/WORKFLOW.md` match the files (full `docs-sync` audit at close; its fixes applied, LLD 0.4).
 
 ## Slices
 
@@ -33,12 +33,14 @@ Decisions taken when planning (2026-12-07):
 - [x] S5 — Inno Setup script `build/windows/ard.iss` (per-user, fixed `AppId`, Polish, shortcut) (LLD §11.1–§11.2; ADR-0023)
 - [x] S6 — `build-installers.yml`: both builds, smoke tests, size guard, artifacts; green in CI (LLD §10.7; depends on S3–S5)
 - [x] S7 — `release-preview.yml`, `release.yml`, `.github/PULL_REQUEST_TEMPLATE/release.md`; `docs/WORKFLOW.md` and the `release` skill updated (LLD §10.7)
-- [ ] S8 — manual installer checks on the dev machine and in the Windows VM (done criteria above)
+- [x] S8 — manual installer checks on the dev machine and in the Windows VM (done criteria above)
 
 ## Deferred / out of scope
 
 - Model pack build and install, first-run wizard, desktop integration of the AppImage, clean-system tests: M7/M8 (ADR-0020).
 - First run of `release.yml` (first real release); repository protection rules and `RELEASE_TOKEN` (the user).
+- The `installers` job of `release-preview.yml`: verified on the first real release PR (user's decision, 2026-12-09).
+- The installer in the Windows VM with GPU passthrough (`device: cuda`): M8, together with the clean-Windows tests.
 - `ard/compat.py` and the „Co nowego” dialog (LLD §11.1): with the first release that has user-facing content.
 
 ## Notes
