@@ -3,7 +3,7 @@
 
 | | |
 |---|---|
-| Version | 0.30 (draft) |
+| Version | 0.31 (draft) |
 | Date | 2026-12-09 |
 | Platform | One application, **Audio Retrieval Desktop (ARD)**, **installed on Linux x64 and Windows 10/11 x64** (equal target platforms). Development happens on Linux first, then the Windows version is verified and polished (§13). Machines: Linux (dev: indexing + tests) and Windows (client: mainly search). Both machines: Lenovo Legion, RTX 3060 Laptop 6 GB, different NVIDIA driver versions; CPU fallback |
 
@@ -143,13 +143,13 @@ Indexing runs in a **separate worker process** (`multiprocessing`, `spawn` start
    - embedding: every chunk batch (< 1 s);
    - database write: the transaction is rolled back (`ROLLBACK`).
 
-   When it sees the flag, the worker cleans up (deletes WAV files, rolls back the transaction) and exits on its own.
+   When it sees the flag, the worker cleans up (releases the audio buffer, rolls back the transaction) and exits on its own.
 2. **Hard interruption:** if the worker does not exit within **5 s** (e.g. Whisper is still loading or a long native call is running), the GUI terminates it (`Process.terminate()`, then `kill()` after another 2 s). The operating system then frees all of the process's memory, including VRAM.
 
 **Why interruption is always safe for the data:**
 - Every database write is a single SQLite transaction in WAL mode, and SQLite guarantees atomicity even when the process is killed: an uncommitted transaction is simply discarded the next time the database is opened. The database never contains half a recording.
 - A recording interrupted in stage A stays `pending`; one interrupted in stage B stays `transcribed` (the transcription is not lost, §5).
-- Temporary files (WAV) carry the process PID in their name. Every time indexing or the app starts, orphaned files left by processes that no longer exist are deleted.
+- Audio is decoded into memory, not into temporary files (ADR-0030), so an interrupted worker leaves no files behind; other temporary files (import copies) carry the process PID in their name, and orphans of processes that no longer exist are deleted when the app or indexing starts.
 - After an interruption, the GUI verifies via `pynvml` that VRAM is back to the baseline before loading the retrieval models.
 
 **When the button is active:** from clicking „Uruchom indeksowanie” until search mode is back, i.e. while releasing the retrieval models, loading the ingestion models, extracting, running ASR, embedding and writing. Interrupting during the switching phase cancels the start and restores search mode right away.
@@ -213,7 +213,7 @@ Paths are determined by the `platformdirs` library:
 | Models | `%LOCALAPPDATA%\AudioRetrieval\models\` | `~/.local/share/AudioRetrieval/models/` |
 | Database (default, configurable) | `%LOCALAPPDATA%\AudioRetrieval\index.db` | `~/.local/share/AudioRetrieval/index.db` |
 | Logs | `%LOCALAPPDATA%\AudioRetrieval\logs\` | `~/.local/state/AudioRetrieval/logs/` |
-| Temporary files (WAV) | `%TEMP%\AudioRetrieval\` | `$TMPDIR/AudioRetrieval/` |
+| Temporary files (import copies) | `%TEMP%\AudioRetrieval\` | `$TMPDIR/AudioRetrieval/` |
 
 ### 4.2 Path portability Linux ↔ Windows
 
@@ -262,11 +262,12 @@ mode switch: release the retrieval models (§2.1)
 
 STAGE A: transcription (only Whisper loaded), for every `pending` recording:
   1. Prepare the session's term glossary (cached by script hash)            §11
-  2. Audio extraction → WAV 16 kHz mono PCM (PyAV), AVI checks             ~30-60 s  §6.7
+  2. Audio extraction → 16 kHz mono float32 in memory (PyAV), AVI checks,  ~10-60 s  §6.7
+     memory check (ADR-0030)
      (the next recording is extracted in the background while ASR runs on the current one)
   3. ASR faster-whisper (BatchedInferencePipeline, VAD, word_timestamps)    ~5-10 min / 1.5 h
   4. Post-processing: hallucination filter, (optional) term correction      §6.3
-  5. Write segments, status `transcribed`, delete the WAV
+  5. Write segments, status `transcribed`, release the audio buffer
 → release Whisper
 
 STAGE B: embedding (only the embedding model loaded), for every `transcribed` recording:
@@ -513,7 +514,7 @@ Both platforms are built from the same code and the same `ard.spec`. Only the la
   - Packs are built on the dev machine by `tools/build_model_pack.py`, which downloads the models (the only code that downloads models; besides it, only the packaging scripts fetch pinned, SHA-256-verified build tools, and `src/ard` never accesses the network), exports them to ONNX/CT2, quantizes and packs them. The pack is **identical for Linux and Windows** (ONNX/CT2 models are platform-independent).
   - At runtime the app sets `HF_HUB_OFFLINE=1` and loads models only from local paths, so **no network connection is ever made**.
   - Updating a model means a new pack with a new version. Changing the embedding model requires re-embedding the database (§12), which the app announces when the pack is imported.
-- **Requirements:** Linux x64 (glibc ≥ 2.34, ADR-0024) or Windows 10/11 x64; an NVIDIA driver meeting the minimum from §8.1. Without a GPU the app runs on CPU (slower). Free space: ~12 GB (app ~3.6 GB + models ~6.5 GB + temporary space) plus the database. Nothing else should have to be installed; on Windows this is confirmed on a clean system in M8 (the M0 smoke package ran in a VM that already had Git, uv and Python).
+- **Requirements:** Linux x64 (glibc ≥ 2.34, ADR-0024) or Windows 10/11 x64; an NVIDIA driver meeting the minimum from §8.1. Without a GPU the app runs on CPU (slower). **RAM:** minimum 8 GB, recommended 16 GB; indexing holds each recording's audio in memory, ~230 MB per hour of recording (twice while the next one is decoded ahead), so 8 GB is enough for recordings of a few hours; a recording that does not fit the free memory fails with a message naming the memory needed (ADR-0030). Free space: ~12 GB (app ~3.6 GB + models ~6.5 GB + temporary space) plus the database. Nothing else should have to be installed; on Windows this is confirmed on a clean system in M8 (the M0 smoke package ran in a VM that already had Git, uv and Python).
 
 ### 8.1 NVIDIA driver compatibility
 
@@ -546,7 +547,7 @@ Document embeddings are computed on Linux and query embeddings on Windows, so bo
 - Paths only through `pathlib` and `platformdirs`; no hard-coded `/home/...`, `C:\...` or separators in strings. Database paths go through `ard.core.paths` (§4.2).
 - No shell or system tool calls (`ffmpeg`, `xdg-open`, `nvidia-smi`): everything through Python libraries (PyAV, `pynvml`, `QDesktopServices`). OS-dependent code (desktop integration, `ard://` registration, loading CUDA DLLs) lives in one module, `ard.core.platform`, with `linux.py` / `windows.py` implementations.
 - Text files always with `encoding="utf-8"`; file names normalized to NFC.
-- File locking: Windows does not allow deleting or replacing an open file. The „Zastąp” import closes all database connections before `os.replace`, and temporary WAV files are closed before deletion.
+- File locking: Windows does not allow deleting or replacing an open file. The „Zastąp” import closes all database connections before `os.replace`, and temporary files are closed before deletion.
 - Concurrency via `QThread` / `concurrent.futures` with `spawn`-safe code (Windows has no `fork`). The entry point is guarded with `if __name__ == "__main__"` + `multiprocessing.freeze_support()` for PyInstaller.
 - Tests (`pytest`) run in CI on `ubuntu` **and** `windows` from the start (CPU, fake models, generated media and the synthetic lecture set of ADR-0019), so incompatibilities show up continuously, not only at the port stage.
 

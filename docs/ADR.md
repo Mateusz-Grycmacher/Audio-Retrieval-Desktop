@@ -41,6 +41,7 @@ Rules:
 | [ADR-0027](#adr-0027-failed-recordings-listed-during-and-after-every-stage) | Failed recordings listed during and after every stage | Accepted | 2026-12-09 |
 | [ADR-0028](#adr-0028-morfeusz-2-lemmas-instead-of-pystempel-diacritic-insensitive-full-text-search) | Morfeusz 2 lemmas instead of pystempel; diacritic-insensitive full-text search | Accepted | 2026-12-09 |
 | [ADR-0029](#adr-0029-changed-files-are-flagged-not-reprocessed-automatically) | Changed files are flagged, not reprocessed automatically | Accepted | 2026-12-09 |
+| [ADR-0030](#adr-0030-audio-decoded-into-memory-instead-of-a-temporary-wav-with-a-memory-check) | Audio decoded into memory instead of a temporary WAV, with a memory check | Accepted | 2026-12-09 |
 
 ---
 
@@ -681,3 +682,23 @@ The scan only flags such a recording as changed on disk and lists it with the ot
 ### Consequences
 - The scan report has a "changed" list; the GUI and the CLI show it and offer reprocessing.
 - Until confirmed, the playback position of an old result may not fit the new file; the result shows the recording as changed.
+
+## ADR-0030: Audio decoded into memory instead of a temporary WAV, with a memory check
+
+Status: Accepted · Date: 2026-12-09 · Supersedes: —
+Affects: HLD §2.2, §4.1, §6 (stage A), §8.3 (requirements), §8.4
+
+### Context
+Stage A extracted each recording's audio to a temporary 16 kHz mono WAV file named by the process ID, deleted after ASR and cleaned up after interruptions. faster-whisper loads the whole audio into memory as float32 anyway (~230 MB per hour of recording), so the file saved no memory and added cleanup, disk-space and Windows file-lock cases.
+
+### Decision
+PyAV decodes the audio straight into a float32 16 kHz mono array in memory, which is passed to faster-whisper and released after the recording. Before and while decoding, the worker checks that the buffer fits the available RAM with a reserve; when it does not, the recording fails with a clear Polish message naming the memory needed, and the stage goes on with the next recording. The minimum RAM requirements are stated against the recording length.
+
+### Alternatives considered
+- A temporary WAV per recording (the previous design): no memory saving, more failure modes.
+- Streaming the audio into ASR in pieces: faster-whisper's batched pipeline needs the whole signal for VAD and batching.
+
+### Consequences
+- No temporary audio files: nothing to clean after an interruption; the temporary folder stays for other files (import copies).
+- Memory per recording ≈ 230 MB per hour of audio (twice while the next recording is decoded ahead); the worker refuses a recording that would not fit instead of swapping or crashing.
+- HLD states the minimum and recommended RAM; peak memory is measured in the M2 end-to-end test.
