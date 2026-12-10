@@ -3,8 +3,8 @@
 
 | | |
 |---|---|
-| Version | 0.31 (draft) |
-| Date | 2026-12-09 |
+| Version | 0.32 (draft) |
+| Date | 2026-12-10 |
 | Platform | One application, **Audio Retrieval Desktop (ARD)**, **installed on Linux x64 and Windows 10/11 x64** (equal target platforms). Development happens on Linux first, then the Windows version is verified and polished (§13). Machines: Linux (dev: indexing + tests) and Windows (client: mainly search). Both machines: Lenovo Legion, RTX 3060 Laptop 6 GB, different NVIDIA driver versions; CPU fallback |
 
 > Language: all documentation is in English. Only the GUI is in Polish (R10). Polish GUI labels are quoted as they appear in the app, with an English gloss where useful.
@@ -328,8 +328,9 @@ For lectures (one speaker, continuous narration):
 - **Overlap:** the last ~10 s (whole segments) of the previous chunk are repeated at the start of the next one, so information at the boundary is not lost.
 - `start_s` = start of the first word, `end_s` = end of the last word (from word timestamps).
 - The embedded text (not the displayed text) gets a context prefix `"<session name> / <file name>: "`, which helps with queries about a lecture's topic.
+- A **short last chunk** (under half the target length) is appended to the previous chunk when the hard limits allow; otherwise the two are combined and split into two chunks of about equal length (ADR-0031).
 
-The parameters are settings in the advanced settings (ADR-0026), and every indexed recording stores the parameters of its chunks. A change applies to newly indexed recordings; the app warns that the database is mixed and offers to re-chunk and re-embed the others, which needs **no** re-transcription because the segments stay in the database. Search keeps working on mixed chunks; only a different embedding model, revision or dimension blocks it.
+The parameters are settings in the advanced settings (ADR-0026), and every indexed recording stores the parameters of its chunks together with the chunking algorithm version (ADR-0031). A change applies to newly indexed recordings; the app warns that the database is mixed and offers to re-chunk and re-embed the others, which needs **no** re-transcription because the segments stay in the database. Search keeps working on mixed chunks; only a different embedding model, revision or dimension blocks it.
 
 ### 6.5 GUI: the „Indeksowanie” tab
 

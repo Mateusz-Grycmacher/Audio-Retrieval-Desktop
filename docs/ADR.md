@@ -42,6 +42,7 @@ Rules:
 | [ADR-0028](#adr-0028-morfeusz-2-lemmas-instead-of-pystempel-diacritic-insensitive-full-text-search) | Morfeusz 2 lemmas instead of pystempel; diacritic-insensitive full-text search | Accepted | 2026-12-09 |
 | [ADR-0029](#adr-0029-changed-files-are-flagged-not-reprocessed-automatically) | Changed files are flagged, not reprocessed automatically | Accepted | 2026-12-09 |
 | [ADR-0030](#adr-0030-audio-decoded-into-memory-instead-of-a-temporary-wav-with-a-memory-check) | Audio decoded into memory instead of a temporary WAV, with a memory check | Accepted | 2026-12-09 |
+| [ADR-0031](#adr-0031-chunking-algorithm-version-stored-with-the-parameters-short-last-chunk-merged-or-rebalanced) | Chunking algorithm version stored with the parameters; short last chunk merged or rebalanced | Accepted | 2026-12-10 |
 
 ---
 
@@ -702,3 +703,23 @@ PyAV decodes the audio straight into a float32 16 kHz mono array in memory, whic
 - No temporary audio files: nothing to clean after an interruption; the temporary folder stays for other files (import copies).
 - Memory per recording ≈ 230 MB per hour of audio (twice while the next recording is decoded ahead); the worker refuses a recording that would not fit instead of swapping or crashing.
 - HLD states the minimum and recommended RAM; peak memory is measured in the M2 end-to-end test.
+
+## ADR-0031: Chunking algorithm version stored with the parameters; short last chunk merged or rebalanced
+
+Status: Accepted · Date: 2026-12-10 · Supersedes: —
+Affects: HLD §6.4 (ADR-0026 refined)
+
+### Context
+ADR-0026 stores the chunking parameters with every indexed recording, so a database with mixed parameters is detected. A change of the chunking algorithm itself (for example a corrected boundary rule) with the same parameters would stay invisible. Separately, the greedy chunking can leave a very short last chunk (a few seconds after a full one); short chunks give noisy vectors and take result slots.
+
+### Decision
+- The stored chunking parameters also carry an `algorithm` number, raised by hand whenever the chunking behaviour changes. Recordings chunked by another algorithm version are reported and handled like recordings with other parameters („Przelicz” / „Pozostaw”).
+- A last chunk shorter than half the target length (in seconds and in words) is appended to the previous chunk when the result stays within the hard limits. Otherwise the previous chunk and the tail are combined and split into two chunks of about equal length (with the usual overlap); if no such split fits the hard limits, the short chunk stays.
+
+### Alternatives considered
+- Parameters only: algorithm changes go unnoticed and old recordings must be found and re-chunked by hand.
+- Leaving the short last chunk as it is: simpler, but every recording may end with a weak chunk.
+
+### Consequences
+- No schema change: the number is a key in the stored JSON. The first released algorithm is version 1.
+- A code change to chunking must raise the number in the same commit; the chunking tests pin the expected chunks, so an unintended change fails them.
