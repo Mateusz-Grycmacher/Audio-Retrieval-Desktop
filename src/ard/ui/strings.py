@@ -44,6 +44,10 @@ ERROR_MESSAGES: dict[str, str] = {
         "dostępne {available_mb} MB. Zamknij inne programy i spróbuj ponownie."
     ),
     "ingest.cancelled": "Indeksowanie przerwano.",
+    "ingest.asr_out_of_memory": (
+        "Za mało pamięci RAM do transkrypcji tego nagrania. "
+        "Zamknij inne programy i spróbuj ponownie."
+    ),
     "ingest.audio_decode": "Nie udało się odczytać dźwięku z nagrania.",
     "ingest.asr": "Transkrypcja nagrania nie powiodła się.",
     "ingest.gpu_failure": "Błąd karty graficznej podczas indeksowania.",

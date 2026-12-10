@@ -137,6 +137,10 @@ class AudioDecodeFailed(IngestError):
     code = "ingest.audio_decode"
 
 
+class AsrOutOfMemory(IngestError):
+    code = "ingest.asr_out_of_memory"
+
+
 class AsrFailed(IngestError):
     code = "ingest.asr"
 
