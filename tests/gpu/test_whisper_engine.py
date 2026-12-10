@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from ard.core import platform
 from ard.ingest import asr
 from ard.ingest.audio import load_audio
 
@@ -31,6 +32,9 @@ def _env_path(name: str) -> Path:
 def test_whisper_engine_transcribes_speech_with_valid_structure() -> None:
     model_dir = _env_path("ARD_TEST_WHISPER_DIR")
     speech = _env_path("ARD_TEST_SPEECH")
+    libs = platform.current().prepare_cuda_libs()  # as detect_device does in the app (LLD §5.1)
+    if libs.error or libs.missing:
+        pytest.skip(f"CUDA libraries unavailable: {libs}")
     audio = load_audio(speech)
     engine = asr.WhisperEngine(model_dir, device="cuda", compute_type="float16", label="large-v3")
 

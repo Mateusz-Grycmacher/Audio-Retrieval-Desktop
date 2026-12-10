@@ -1565,7 +1565,7 @@ Tests cover the meaningful parts of the project (ADR-0012): pure logic, the DB l
 - **Layout:**
   - `tests/unit/` (pure logic, and single-module tests on real files in `tmp_path`, e.g. the DB layer);
   - `tests/integration/` (pipeline stages with fakes, multi-module DB flows, cross-process locking, worker process + IPC, export/import, CLI);
-  - `tests/gpu/` (real models; e.g. `test_whisper_engine.py`: `WhisperEngine` on `ARD_TEST_WHISPER_DIR` and the speech file `ARD_TEST_SPEECH`, structure only, skipped when unset);
+  - `tests/gpu/` (real models; e.g. `test_whisper_engine.py`: `WhisperEngine` on `ARD_TEST_WHISPER_DIR` and the speech file `ARD_TEST_SPEECH`, structure only, skipped when unset); The GPU test first calls `platform.current().prepare_cuda_libs()`, as `detect_device` does in the app, and skips when the libraries cannot be loaded.
   - `tests/platform/` (platform tests that need the real OS; the pure logic and the native lock tests of `ard.core.platform` are in `tests/unit/test_platform.py`);
   - `tests/fixtures/` (small assets; larger media generated with PyAV).
 - **pytest markers:**
