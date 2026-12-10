@@ -28,6 +28,7 @@ __all__ = [
     "CONFIG_VERSION",
     "AsrConfig",
     "AsrModel",
+    "ChunkingConfig",
     "Config",
     "ConfigIssue",
     "ConfigSaveFailed",
@@ -62,6 +63,17 @@ class IngestConfig:
 
 
 @dataclass(frozen=True)
+class ChunkingConfig:  # ADR-0026; advanced settings; stored per recording (LLD §4.3, §6.3)
+    target_s: float = 45.0  # 10..120; a chunk may close once it reaches this length ...
+    target_words: int = 180  # 30..400; ... or this many words
+    max_s: float = 60.0  # target_s..180; hard limit
+    max_words: int = 300  # target_words..500; hard limit
+    overlap_s: float = 10.0  # 0..target_s/2; trailing whole units repeated in the next chunk
+    pause_s: float = 1.5  # 0.3..10; a gap this long is a preferred boundary
+    context_prefix: bool = True  # embed "<session> / <file>: " + text (HLD §6.4)
+
+
+@dataclass(frozen=True)
 class RetrievalConfig:
     candidates: int = 50  # per branch, 10..200
     rrf_k: int = 60  # 1..1000
@@ -86,6 +98,7 @@ class Config:
     top_n: int = 10  # 1..50
     asr: AsrConfig = field(default_factory=AsrConfig)
     ingest: IngestConfig = field(default_factory=IngestConfig)
+    chunking: ChunkingConfig = field(default_factory=ChunkingConfig)
     retrieval: RetrievalConfig = field(default_factory=RetrievalConfig)
     ui: UiConfig = field(default_factory=UiConfig)
 
@@ -138,7 +151,7 @@ def _float(lo: float, hi: float) -> Callable[[Any], float]:
         # Range first: math.isfinite overflows on huge ints; NaN fails every comparison.
         if type(value) not in (int, float) or not lo <= value <= hi or not math.isfinite(value):
             raise _Invalid(f"expected a number {lo}..{hi}, got {_show(value)}")
-        return float(value)
+        return float(value) + 0.0  # -0.0 -> 0.0
 
     return check
 
@@ -231,6 +244,15 @@ def _rules(base_dir: Path) -> dict[str, dict[str, Callable[[Any], Any]]]:
             "beam_size": _int(1, 10),
         },
         "ingest": {"extensions": _extensions, "term_post_correction": _bool},
+        "chunking": {
+            "target_s": _float(10.0, 120.0),
+            "target_words": _int(30, 400),
+            "max_s": _float(10.0, 180.0),
+            "max_words": _int(30, 500),
+            "overlap_s": _float(0.0, 60.0),
+            "pause_s": _float(0.3, 10.0),
+            "context_prefix": _bool,
+        },
         "retrieval": {
             "candidates": _int(10, 200),
             "rrf_k": _int(1, 1000),
@@ -248,6 +270,7 @@ def _rules(base_dir: Path) -> dict[str, dict[str, Callable[[Any], Any]]]:
 _SECTIONS: dict[str, type] = {
     "asr": AsrConfig,
     "ingest": IngestConfig,
+    "chunking": ChunkingConfig,
     "retrieval": RetrievalConfig,
     "ui": UiConfig,
 }
@@ -290,7 +313,25 @@ def validate(
 
     check("", raw, top)
     nested = {name: cls(**sections[name]) for name, cls in _SECTIONS.items()}
+    problem = _chunking_problem(nested["chunking"])
+    if problem is not None:
+        nested["chunking"] = ChunkingConfig()
+        issues.append(ConfigIssue("chunking", "invalid_value", problem))
     return Config(**top, **nested), issues
+
+
+def _chunking_problem(c: ChunkingConfig) -> str | None:
+    """The cross-key rule of [chunking] (LLD §2.4); None when it holds."""
+    if c.target_s > c.max_s:
+        return f"target_s {c.target_s} exceeds max_s {c.max_s}; section reset to defaults"
+    if c.target_words > c.max_words:
+        return (
+            f"target_words {c.target_words} exceeds max_words {c.max_words}; "
+            "section reset to defaults"
+        )
+    if c.overlap_s > c.target_s / 2:
+        return f"overlap_s {c.overlap_s} exceeds target_s / 2; section reset to defaults"
+    return None
 
 
 _CONFIG_FILE = "config.toml"
