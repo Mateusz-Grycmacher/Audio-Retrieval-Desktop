@@ -1606,6 +1606,92 @@ def run_embedding(conn: sqlite3.Connection, job: IngestJob, embedder: Embedder, 
   There are no `Progress` messages in stage B (a recording takes seconds). A recording without speech becomes `done` with no chunks. Stage B does not read the source file, so it also works while the drive is disconnected.
 - Reading and writing the database goes through `db_errors()` (§6.4).
 
+### 6.6 Command line (`ard.ingest.job`, `ard.ingest.quality`, `ard.cli`) `[design]`
+
+The development commands `ard ingest`, `ard rechunk` and `ard status` (M2 S11). Output and messages are in English (only the GUI is Polish). They use `StageRunner` (§6.1) directly, without `ModeManager` (§5.3): the CLI process never loads a model, so only the models of one stage are in memory. The GUI will build its job with `plan_job` too.
+
+```python
+# ard.ingest.job
+@dataclass(frozen=True)
+class JobPlan:
+    report: ScanReport
+    selected: tuple[RecordingRow, ...]       # to process: pending or transcribed, by rel_path
+    failed: tuple[RecordingRow, ...]         # status error, left out
+    changed: tuple[RecordingRow, ...]        # another file content (ADR-0029), left out
+    missing: tuple[RecordingRow, ...]        # pending and not on disk, left out
+    skipped_files: tuple[Path, ...]          # twins and unreadable files or folders of the selected sessions
+
+def plan_job(conn, root: RootFolder, *, sessions: Sequence[str] = (), retry_failed: bool = False,
+             reprocess_changed: bool = False, cancel: CancelFlag | None = None,
+             progress: Callable[[int, int], None] | None = None) -> JobPlan: ...
+
+# ard.ingest.quality
+@dataclass(frozen=True)
+class IndexQuality:
+    recordings: int                          # the given ones that are done
+    total: ChunkReport                       # over all their chunks
+    defects: tuple[tuple[RelPath, ChunkReport], ...]   # recordings with uncovered segments or violations
+
+def index_quality(conn, recording_ids: Iterable[int], params: ChunkingConfig, *,
+                  count_tokens: Callable[[str], int]) -> IndexQuality: ...
+
+# ard.cli.args (light: imported by every start of the app)
+def add_commands(sub) -> None: ...           # the argparse subparsers ingest, rechunk, status
+
+# ard.cli.commands
+EXIT_OK, EXIT_FAILED, EXIT_REFUSED, EXIT_INTERRUPTED = 0, 1, 2, 130
+
+@dataclass(frozen=True)
+class Backend:                               # what the tests replace
+    loader: ModelLoader | None = None
+    detect: Callable[[Device], DeviceReport] = detect_device
+    index_info: Callable[[ModelRegistry], IndexInfo] = ...        # of the installed embedding model
+    count_tokens: Callable[[ModelRegistry], Callable[[str], int]] = ...
+    check_asr: Callable[[ModelRegistry, DeviceName, AsrModel], None] = ...
+    runner: Callable[..., StageRunner] = StageRunner
+
+def run(args: argparse.Namespace, backend: Backend | None = None) -> int: ...
+
+class Interrupts:                            # a SIGINT handler; also is_set() as the scan's cancel flag
+    ...
+```
+
+- **Commands:**
+
+| Command | Arguments |
+|---|---|
+| `ard ingest [ROOT]` | `ROOT` (default: `root_folder` of the configuration), `--db`, `--models`, `--device auto\|cuda\|cpu`, `--session NAME` (repeatable), `--retry-failed`, `--reprocess-changed` |
+| `ard rechunk --out FILE` | `--db`, `--models`, `--device`, and one option per key of `[chunking]`: `--target-s`, `--target-words`, `--max-s`, `--max-words`, `--overlap-s`, `--pause-s`, `--context-prefix` / `--no-context-prefix` |
+| `ard status [--failed]` | `--db` |
+
+  Defaults come from `config.toml`; an option counts for this run only and the configuration is never written. The options of `rechunk` replace single keys and pass the same validation (§2.4); an invalid value or combination is refused, not corrected.
+- **Exit codes:** 0 everything worked (also "nothing to do"); 1 some recordings or files failed, or a stage ended with an error; 2 wrong arguments, or the command could not start (nothing was processed); 130 stopped by the user.
+- **`plan_job`:**
+  1. `scan`. Folder problems (§3.2), a `--session` that is neither on disk nor in the database (compared as NFC), or a blocking name issue of a recording in the selected sessions (ADR-0002) raise `PreflightFailed(reasons=[…])` **before anything is written**. Without `sessions` all are selected. Path-length warnings are only reported;
+  2. `apply_scan` (of the whole folder: it only records files);
+  3. `reprocess_changed`: `reset_to_pending(id, info)` for the selected changed recordings; `retry_failed`: `reset_failed` for the selected ones in `error`. A changed recording is never retried without `reprocess_changed`, and one whose file is missing is not put back to `pending`;
+  4. one read of the recordings of the selected sessions, from which ids and fingerprints of the job come. A `transcribed` recording whose file is missing stays in the job: stage B does not need the file. Recordings of unreadable files or twins that are `pending` are left out (their files are in `skipped_files`).
+- **`ard ingest`**, in order:
+  1. the configuration (its issues are printed as warnings), the source folder check (`RootFolder.problems`), so a wrong folder never creates a database;
+  2. the device: `detect(device)`; when the CPU was not requested and the GPU cannot be used, the command is refused with the reason and the hint `--device cpu` (ADR-0035). The job carries the device that was found and `require_gpu=True` on the GPU;
+  3. the model pack: the embedding model and the ASR role for this device (§6.1) must be usable now, not after hours of transcription;
+  4. `lock_db(create=True)`, held to the end (the workers rely on it), then `open_db(create=True)`; `check_embedding` against the installed model, for the same reason;
+  5. `plan_job`; a summary of the scan and of everything left out, with the option that includes it; a warning when recordings are indexed with other chunking parameters (`chunking_summary`, §6.4). The connection is closed while the workers run;
+  6. stage A when the job has a `pending` recording, then stage B when it has a `transcribed` one. Stage B also runs after a stage A that was stopped after the current recording or that failed, except when it was cancelled or failed with a `DbError`;
+  7. the quality report of the recordings indexed in this run, the failures of both stages (path, stage, reason) again, and the error that ended a stage. After a `GpuFailure` the hint `--device cpu` is printed.
+- **Low VRAM:** before stage A on the GPU, a warning when `free_vram_mb()` is below the model's `vram_mb` + 500 MB (the CLI does not ask, unlike ADR-0004 for the GUI; a model that does not fit ends as `GpuFailure`).
+- **`IngestJob.require_gpu`** (default `False`): a worker that cannot use the GPU ends the stage with `GpuFailure` and the reason instead of switching to the CPU (ADR-0035).
+- **Ctrl+C in `ard ingest`:** during the scan it stops at once (130; recordings already written by the scan stay). In stage A the first one finishes the current recording, after which stage B indexes everything transcribed; in stage B the first one changes nothing (the rest takes minutes, §5.3). The second one interrupts now, in either stage, and no further stage starts. The handler only sets plain attributes, calls `StageRunner.interrupt` and writes its message with `os.write(2, …)`, because `print` is not reentrant. The exit code is 130 when a stage was really cut short, otherwise the normal one. The previous handler is restored at the end.
+- **`ard rechunk`** never changes its source:
+  1. `--out` must not exist; `lock_db(out, create=True)` keeps a second run from the same target. The source is opened read-only (no lock needed: the copy is one consistent snapshot) and copied with the SQLite backup API (`backups.copy_db`, shared with `create_backup`) to `<out>.<pid>.tmp`;
+  2. in the copy every `done` recording is reset with `reset_to_transcribed`, then stage B runs for all `transcribed` ones with the new parameters. Since all chunks are made again, another embedding model is accepted too. Recordings in `pending` and `error` are left as they are;
+  3. the CPU may replace a missing GPU with a warning: the embedding model is the same (ADR-0035);
+  4. only a completed stage B gives the output: the copy is closed and moved to `--out` with `atomic_replace`. After a failed or interrupted stage the copy is deleted and `--out` does not appear (Ctrl+C stops at once, since nothing is kept). Single failed recordings do not prevent the output; they are stored as `error` in it and give exit code 1. Leftovers `<out>.<pid>.tmp*` of a killed run are deleted by the next run with the same `--out`, under its lock;
+  5. the quality report.
+- **`ard status`** opens the database read-only, without the lock, so it also works during indexing. It prints the number of recordings per status and per set of chunking parameters; with `--failed`, every recording in `error` with its path, stage, code and description (`load_failure`). The exit code is 0 also when there are failures.
+- **Progress:** one line when a recording starts (`[3/17] path (length)`) and one when it ends, with the time taken; a failure is printed at once. On a terminal, a line rewritten in place also shows the percentage and the time left; when the output is redirected it is left out. Characters the output encoding does not have, and control characters in file names, are printed escaped, so no file name can end the command or control the terminal.
+- **`index_quality`** runs `measure_chunks` (§6.3) per recording on the stored chunks and segments (`repo.list_chunks`) and `summarize` over all of them. `count_tokens` comes from `onnx.token_counter(model_dir)`, which loads only the tokenizer.
+
 ## 7. Retrieval (`ard.retrieval`) `[in progress]`
 
 Implemented: text analysis (§7.1, in `ard.core.text`). Missing: the search pipeline (§7.2, M3).
@@ -1727,7 +1813,7 @@ def failure_message(failure: Failure) -> str: ...   # the same template rules; g
 Implemented: the worker's side (M2 S10). Missing: `setup_logging` and `ard.log` (M2 S11), the level switch in the GUI (M5).
 
 ```python
-def setup_logging(*, level: str | None = None) -> None: ...          # GUI process and CLI; [design]
+def setup_logging(*, level: int | None = None) -> bool: ...          # GUI process and CLI; False: no log file; [design]
 
 WORKER_LOGS_KEPT = 5
 def configured_level() -> int: ...                                   # ARD_LOG=debug -> DEBUG, else INFO
@@ -1738,6 +1824,7 @@ def tidy_worker_logs(pid: int) -> None: ...                          # in the pa
 ```
 
 - **One log file** per installation: `appdirs.logs_dir() / "ard.log"`, UTF-8, `RotatingFileHandler` (5 MB × 5 files). Line format: `2026-11-28T14:03:11.123Z LEVEL process logger: message`.
+- **`setup_logging`** replaces the handler it installed earlier, so it can be called again. It never ends the app: without a writable folder it returns `False` and nothing is logged to a file; when the file cannot be rotated (on Windows another process of the app has it open), logging goes on in the same file. It adds no console output.
 - **Level:** `INFO` by default. `DEBUG` is enabled by `ARD_LOG=debug`, or by the „Pomoc → Diagnostyka” switch until the next restart. Third-party loggers (`onnxruntime`, `faster_whisper`, `PIL`, …) are capped at `WARNING`, except in `DEBUG` mode.
 - **Worker process:**
   - Python log records are forwarded through the worker's channel (the `Log` message, §6.1) and written by the parent process under the same logger name with `processName` `ard-worker`, so only one process writes `ard.log`.
@@ -2221,3 +2308,4 @@ queries:
 | 2026-12-14 | M2 S8a: §6.2 recordings in parts implemented (`AudioReader`, `AudioPart`, `PartLimits`, `ASR_WORK_PER_SECOND`, `MEMORY_RESERVE` 768 MiB, cuts at the quietest place; `transcribe_parts`); §6.1 out-of-memory per part; §6.4 cancellation row; §10 `test_audio_parts.py`, §10.2 `gap_wav`, §10.3 `FakeASR` scripts and helpers (ADR-0032) |
 | 2026-12-14 | M2 S9: §6.5 new, stages A and B implemented (`run_transcription`, `run_embedding`, `IngestJob`); §6.1 messages in `messages.py` (`StageFinished.outcome`, `RecordingFailed.stored`, no separate `GpuFailure` message); §6.4 error classes, `db_errors()`, `Failure` as JSON (ADR-0033); §4.4 `mark_error` with `Failure` deletes chunks, `reset_failed`; §6.2 `AudioReader.header_s`, `transcribe_parts(on_progress=…)`; §4.1 `db_errors`, §4.7; §5.4 `Embedder.batch_size`; §9.1 new codes, §9.2 `failure_message`; §1, §10, §10.2, §10.3; review fixes: `AsrOutOfMemory` renamed to `OutOfMemory` and used in both stages, `MemoryError` while decoding never ends a recording early, VAD model loaded with the engine, other absolute paths masked in the stored reason |
 | 2026-12-14 | M2 S10: §6.1 worker process implemented (`run_stage`, `ModelLoader`, `StageRunner`, `Log`, `WorkerCrashed`): a one-way pipe instead of a queue, parent watcher, escalation, restart after a crash; §9.1, §9.3 worker logging (`logs.py`), §9.4; §10, §10.2–§10.4 tests (`tests/workers.py`); §3.4 CUDA libraries loaded in `ModelLoader`; §4.2 callers; §5.3 interruption through `StageRunner`; §6.4 the process-crash class |
+| 2026-12-14 | M2 S11 design: §6.6 command line (`plan_job`, `index_quality`, `ard.cli`, exit codes, Ctrl+C, `ard rechunk` into a copy), `IngestJob.require_gpu` (ADR-0035); §9.3 `setup_logging` |
