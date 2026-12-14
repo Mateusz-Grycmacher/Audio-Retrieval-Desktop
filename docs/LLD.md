@@ -2324,6 +2324,19 @@ LICENSE.txt, manifest.json              # licence and sources; SHA-256 of every 
 - `pack` checks the manifest and writes `ARD-testdata-v<N>.zip` (byte for byte the same for the same set). `publish --reviewed`, run on the dev machine after the user's consent, creates the release `testdata-v<N>` (not marked as the latest) with the archive and writes `tests/dataset.toml` (version, URL, size, SHA-256). A published version is never replaced: a correction is a new version.
 - `fetch` (standard library only) downloads the archive named in `tests/dataset.toml` and unpacks it only when its SHA-256 matches. CI runs it and caches the set by that checksum. Tests find the unpacked set through `ARD_TEST_DATASET`; they are skipped with a reason when it is not set. `tests/integration/test_dataset.py` checks that every lecture is decoded to its full length, that the scan finds them with the expected fingerprints and that the labelled ranges lie inside the recordings.
 
+## 14. Check of recordings by eye (`tools/media_check.py`) `[implemented]`
+
+Dev machine only, for real recordings (HLD §8.6, ADR-0011, ADR-0017). The developer names a few files and gets copies with subtitles to watch, plus a technical report. No tests of its own (ADR-0012).
+
+`uv run python -m tools.media_check FILE … --out NEW_FOLDER --whisper MODEL_FOLDER [--device cuda|cpu] [--batch-size 2]`
+
+- **Same code as indexing:** `AudioReader`, `transcribe_parts`, `WhisperEngine` and the hallucination filter (§6.2), without hotwords until M4. The default is the GPU; without a usable one the tool stops unless `--device cpu` is given.
+- **Output per recording:** `sample_NN.mkv`, the first video and audio stream copied without re-encoding plus a subtitle track shown by default; `sample_NN.srt`; an entry in `report.json` (the fields of `MediaInfo`, header length, size, AVI index, segments, drops by reason, shortened segments, speed). When the copy cannot be written, the `.srt` file remains.
+- **Subtitles** follow the word times: a new one after a sentence, a pause over 0.8 s, 6 s or about 80 characters. Segments that the filter dropped are shown with the prefix `[odrzucone przez filtr]`, so false drops can be seen.
+- **Confidentiality:** the recordings are only read. The folder must be new and outside any git repository. The screen shows only the neutral numbers, figures and error codes; `names.json` maps the numbers to the files, and messages of libraries go to `log.txt`.
+- A failed recording does not stop the others (exit code 1); Ctrl+C keeps the finished ones (130).
+- Known limit: H.264 with B-frames inside an AVI has no reliable picture times in the source, so the copy shows the same order of times as the source.
+
 ---
 
 ## Change history
@@ -2400,3 +2413,4 @@ LICENSE.txt, manifest.json              # licence and sources; SHA-256 of every 
 | 2026-12-14 | §13 new: synthetic lecture set designed (content, sources, layout, publishing from the dev machine) (ADR-0019) |
 | 2026-12-14 | M2 S12: §13 generator, six lectures, `build`, `pack`, `publish`, `fetch`, `speaker` in the reference files, licence, voices without the `lessac` base; §11.0 `dataset` dependency group |
 | 2026-12-14 | M2 S12: set published as `testdata-v1`; §10.6 download with a cache in CI; §13.4 `tests/integration/test_dataset.py` |
+| 2026-12-14 | M2 S14: §14 new, `tools/media_check.py` (copies of recordings with subtitles, technical report) |
