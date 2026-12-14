@@ -1,25 +1,27 @@
 # Files that the generator reads from one folder (`--sources`); it downloads nothing (LLD §13.2).
-# Voices: Piper, trained on CC0 data. Clips: CC0 previews of freesound.org.
+# Voices: Piper, retrained in December 2026 from the CC0 base voice rdh. The older files of the
+# same names (tag v1.0.0) come from the voice lessac, whose data allows research only: not used.
+# Clips: CC0 previews of freesound.org.
 
 ["pl_PL-darkman-medium.onnx"]
-url = "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/pl/pl_PL/darkman/medium/pl_PL-darkman-medium.onnx"
-licence = "voice data CC0"
-sha256 = "db505438a5364e8e2e0242c4324130a873ed660dfbe8d9689cef428ffb1b645f"
+url = "https://huggingface.co/rhasspy/piper-voices/resolve/58a8b9408e89ae616f72cdef2df05ebce43aa58d/pl/pl_PL/darkman/medium/pl_PL-darkman-medium.onnx"
+licence = "CC0 (recordings of the voice and of its base voice rdh)"
+sha256 = "cf757ee307e3a7c23d5d8f69934deab51683d01c1c6be376d3e13146020f1530"
 
 ["pl_PL-darkman-medium.onnx.json"]
-url = "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/pl/pl_PL/darkman/medium/pl_PL-darkman-medium.onnx.json"
-licence = "voice data CC0"
-sha256 = "70f999f11fa8ad13d3ef779041ee93c9f38be5abdbacdfad42449712fe91c81b"
+url = "https://huggingface.co/rhasspy/piper-voices/resolve/58a8b9408e89ae616f72cdef2df05ebce43aa58d/pl/pl_PL/darkman/medium/pl_PL-darkman-medium.onnx.json"
+licence = "CC0 (recordings of the voice and of its base voice rdh)"
+sha256 = "1208a7d257daba8d0a421e9f55ec8210db009d785cd4f7e0b0c9936b3168f1a0"
 
 ["pl_PL-mc_speech-medium.onnx"]
-url = "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/pl/pl_PL/mc_speech/medium/pl_PL-mc_speech-medium.onnx"
-licence = "voice data CC0"
-sha256 = "a6b043358bc81e6c111a5140606a21959ce7f34969b8b7207f62869787cc3907"
+url = "https://huggingface.co/rhasspy/piper-voices/resolve/58a8b9408e89ae616f72cdef2df05ebce43aa58d/pl/pl_PL/mc_speech/medium/pl_PL-mc_speech-medium.onnx"
+licence = "CC0 (recordings of the voice and of its base voice rdh)"
+sha256 = "4c926111b26753c1b0804bebc239ab490e9d5a16d1b1f5b6aed291cd884e370a"
 
 ["pl_PL-mc_speech-medium.onnx.json"]
-url = "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/pl/pl_PL/mc_speech/medium/pl_PL-mc_speech-medium.onnx.json"
-licence = "voice data CC0"
-sha256 = "b8bb11228e15c505219846a88fdc129e93f57e774ed7f9bac263156d1aa3d324"
+url = "https://huggingface.co/rhasspy/piper-voices/resolve/58a8b9408e89ae616f72cdef2df05ebce43aa58d/pl/pl_PL/mc_speech/medium/pl_PL-mc_speech-medium.onnx.json"
+licence = "CC0 (recordings of the voice and of its base voice rdh)"
+sha256 = "1271c137539ca544acb94d66cea23430b54be8011ce3fba41cff5c8dbed82a16"
 
 ["applause_614437.mp3"]
 url = "https://freesound.org/people/michaelbesaw/sounds/614437/"

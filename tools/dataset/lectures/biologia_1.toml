@@ -1,0 +1,164 @@
+# Invented lecture (LLD §13.1). `{written|spoken}`: spelling of the transcript | words for the voice.
+session = "Biologia"
+file = "grzyby.avi"
+title = "Grzyby: budowa, mikoryza i porosty"
+voice = "darkman"
+seed = 45
+audio = "mp3_cbr"
+index = false
+
+[[passages]]
+heading = "Wprowadzenie"
+sentences = [
+  "Dzień dobry, siadajcie, dzisiaj idziemy na grzyby, niestety tylko teoretycznie.",
+  "Przez długi czas zaliczano je do roślin, a dziś mają własne królestwo.",
+  "Bliżej im zresztą do zwierząt niż do roślin.",
+  "Zaczniemy od budowy, potem przejdziemy do mikoryzy i porostów.",
+]
+
+[[passages]]
+heading = "Budowa"
+sentences = [
+  "Ciało grzyba tworzą cienkie nitki, czyli strzępki.",
+  "Splątane strzępki tworzą grzybnię, która żyje ukryta w glebie albo w drewnie.",
+  "To, co zbieramy do koszyka, jest tylko owocnikiem.",
+  "Z czego zbudowana jest ściana komórkowa grzybów?",
+  "Bardzo dobrze, z chityny, czyli z tego samego, co pancerzyki owadów.",
+  "Materiałem zapasowym jest glikogen, a nie skrobia jak u roślin.",
+]
+answer = "Z chityny."
+
+[[passages]]
+heading = "Odżywianie"
+sentences = [
+  "Grzyby są cudzożywne, bo nie mają chlorofilu.",
+  "Wydzielają enzymy na zewnątrz i wchłaniają gotowe, strawione związki.",
+  "Saprotrofy rozkładają martwą materię i dzięki nim las nie tonie w liściach.",
+  "Pasożyty atakują żywe organizmy, na przykład huba, czyli hubiak pospolity.",
+  "Trzecia grupa żyje w symbiozie i o niej powiemy najwięcej.",
+]
+
+[[passages]]
+heading = "Mikoryza"
+sentences = [
+  "Mikoryza to współżycie grzyba z korzeniami rośliny.",
+  "Grzyb dostarcza wodę i sole mineralne, zwłaszcza związki fosforu.",
+  "Roślina odwdzięcza się cukrami, które powstały w procesie fotosyntezy.",
+  "Strzępki są dużo cieńsze od korzeni, więc docierają tam, gdzie korzeń się nie wciśnie.",
+  "Szacuje się, że z mikoryzy korzysta około dziewięćdziesiąt procent roślin lądowych.",
+  "Maślaki rosną pod sosną, a koźlarz babka pod brzozą, i to nie jest przypadek.",
+]
+
+[[passages]]
+heading = "Dwa rodzaje mikoryzy"
+sentences = [
+  "Wyróżniamy dwa główne typy.",
+  "W mikoryzie ektotroficznej strzępki oplatają korzeń i wchodzą tylko między komórki.",
+  "Tak współżyją z grzybami nasze drzewa leśne.",
+  "W mikoryzie endotroficznej strzępki wnikają do wnętrza komórek i tworzą tam rozgałęzione arbuskule.",
+  "Ten typ spotkamy u większości roślin uprawnych, także u pszenicy.",
+]
+
+[[passages]]
+heading = "Porosty"
+sentences = [
+  "Porosty to przykład jeszcze ściślejszej współpracy.",
+  "Grzyb żyje tu razem z glonem albo z sinicą w jednym ciele, które nazywamy plechą.",
+  "Porosty rosną na gołej skale, gdzie nikt inny nie daje sobie rady, dlatego są organizmami pionierskimi.",
+  "Dlaczego prawie nie ma ich w centrach dużych miast?",
+  "Są bardzo wrażliwe na dwutlenek siarki, więc pokazują nam stan powietrza.",
+  "Służy do tego skala porostowa, a takie gatunki nazywamy bioindykatorami.",
+]
+answer = "Przez spaliny?"
+
+[[passages]]
+heading = "Grzyby trujące"
+sentences = [
+  "Nie mogę pominąć muchomora zielonawego, po łacinie {Amanita phalloides|amanita faloides}.",
+  "Młody owocnik bywa mylony z gąską zielonką albo z gołąbkiem.",
+  "Zawarte w nim amatoksyny niszczą wątrobę.",
+  "Objawy pojawiają się późno, nawet po kilkunastu godzinach, i to jest najgroźniejsze.",
+  "Zapamiętajcie: u muchomora zawsze szukamy pochwy przy podstawie trzonu.",
+]
+
+[[passages]]
+heading = "Drożdże, pleśnie i zakończenie"
+sentences = [
+  "Na koniec grzyby, z których korzystamy na co dzień.",
+  "Drożdże prowadzą fermentację alkoholową, a dwutlenek węgla spulchnia ciasto.",
+  "Z pleśni z rodzaju {Penicillium|penicilium} Alexander Fleming otrzymał pierwszy antybiotyk.",
+  "Na ćwiczenia proszę przynieść własne próbki porostów, po jednej na osobę.",
+  "Dziękuję, to wszystko.",
+]
+
+[terms]
+"strzępka" = "pojedyncza nitka, z której zbudowane jest ciało grzyba"
+"grzybnia" = "splątane strzępki, właściwe ciało grzyba"
+"chityna" = "składnik ściany komórkowej grzybów"
+"saprotrof" = "organizm rozkładający martwą materię organiczną"
+"mikoryza ektotroficzna" = "strzępki oplatają korzeń i wchodzą między komórki"
+"mikoryza endotroficzna" = "strzępki wnikają do komórek korzenia i tworzą arbuskule"
+"plecha" = "ciało porostu"
+"bioindykator" = "gatunek, którego obecność świadczy o stanie środowiska"
+"Amanita phalloides" = "muchomor zielonawy, gatunek śmiertelnie trujący"
+"amatoksyny" = "trucizny muchomora zielonawego, niszczące wątrobę"
+
+[[queries]]
+type = "term"
+text = "mikoryza endotroficzna"
+from = "W mikoryzie endotroficznej"
+to = "także u pszenicy"
+
+[[queries]]
+type = "term"
+text = "bioindykator"
+from = "Dlaczego prawie nie ma ich"
+to = "nazywamy bioindykatorami"
+
+[[queries]]
+type = "term"
+text = "amatoksyny"
+from = "Zawarte w nim amatoksyny"
+to = "to jest najgroźniejsze"
+
+[[queries]]
+type = "name"
+text = "Amanita phalloides"
+from = "Nie mogę pominąć"
+to = "z gołąbkiem"
+
+[[queries]]
+type = "name"
+text = "Alexander Fleming"
+from = "Alexander Fleming"
+to = "Alexander Fleming"
+
+[[queries]]
+type = "phrase"
+text = "ściana komórkowa z chityny"
+from = "Z czego zbudowana jest"
+to = "pancerzyki owadów"
+
+[[queries]]
+type = "phrase"
+text = "organizmy pionierskie"
+from = "organizmami pionierskimi"
+to = "organizmami pionierskimi"
+
+[[queries]]
+type = "descriptive"
+text = "co roślina daje grzybowi w zamian za wodę"
+from = "Grzyb dostarcza wodę"
+to = "Roślina odwdzięcza się"
+
+[[queries]]
+type = "descriptive"
+text = "pod jakimi drzewami szukać maślaków"
+from = "Maślaki rosną"
+to = "Maślaki rosną"
+
+[[queries]]
+type = "descriptive"
+text = "jak odróżnić muchomora od jadalnego grzyba"
+from = "Młody owocnik bywa"
+to = "szukamy pochwy"

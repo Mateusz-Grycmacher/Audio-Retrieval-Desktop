@@ -1,0 +1,171 @@
+# Invented lecture (LLD §13.1). `{written|spoken}`: spelling of the transcript | words for the voice.
+session = "Medycyna"
+file = "nadcisnienie.avi"
+title = "Nadciśnienie tętnicze: rozpoznanie i leczenie"
+voice = "mc_speech"
+seed = 46
+audio = "mp3_vbr"
+index = true
+
+[[passages]]
+heading = "Wprowadzenie"
+sentences = [
+  "Dzień dobry państwu, zaczynamy blok chorób układu krążenia.",
+  "Dzisiejszy temat to nadciśnienie tętnicze, czyli choroba, która zwykle nie boli.",
+  "I właśnie dlatego połowa chorych w ogóle o niej nie wie.",
+  "Omówimy pomiar, rozpoznanie, powikłania i najważniejsze grupy leków.",
+]
+
+[[passages]]
+heading = "Prawidłowy pomiar"
+sentences = [
+  "Zacznijmy od rzeczy pozornie banalnej, czyli od pomiaru ciśnienia.",
+  "Pacjent powinien odpocząć pięć minut, siedzieć z podpartymi plecami i nie rozmawiać.",
+  "Mankiet zakładamy na wysokości serca, a jego szerokość dobieramy do obwodu ramienia.",
+  "Co się stanie, jeśli mankiet będzie za wąski?",
+  "Dokładnie, wynik wyjdzie zawyżony i niepotrzebnie włączymy leczenie.",
+  "Metodę osłuchową zawdzięczamy Nikołajowi Korotkowowi, dlatego mówimy o tonach Korotkowa.",
+]
+answer = "Ciśnienie wyjdzie za wysokie."
+
+[[passages]]
+heading = "Rozpoznanie"
+sentences = [
+  "O nadciśnieniu mówimy, gdy w gabinecie stwierdzamy co najmniej {140/90 mmHg|sto czterdzieści na dziewięćdziesiąt milimetrów słupa rtęci}.",
+  "Jeden pomiar nie wystarcza, potrzebujemy wyników z co najmniej dwóch wizyt.",
+  "U części osób ciśnienie rośnie tylko na widok lekarza i nazywamy to efektem białego fartucha.",
+  "Bywa też odwrotnie: w gabinecie wynik jest dobry, a w domu za wysoki, i to jest nadciśnienie maskowane.",
+  "Wątpliwości rozstrzyga całodobowy pomiar, czyli {ABPM|a be pe em}.",
+]
+
+[[passages]]
+heading = "Przyczyny"
+sentences = [
+  "U dziewięciu na dziesięciu chorych nie znajdziemy jednej przyczyny.",
+  "Mówimy wtedy o nadciśnieniu pierwotnym.",
+  "Sprzyjają mu otyłość, nadmiar soli, brak ruchu, alkohol i obciążenia rodzinne.",
+  "Postać wtórna wynika z innej choroby, na przykład ze zwężenia tętnicy nerkowej.",
+  "Warto o niej pomyśleć u młodej osoby albo wtedy, gdy trzy leki nie działają.",
+  "Osobno zapamiętajcie guz chromochłonny, który daje napadowe skoki ciśnienia z kołataniem serca.",
+]
+
+[[passages]]
+heading = "Powikłania narządowe"
+sentences = [
+  "Nieleczone nadciśnienie przez lata niszczy narządy.",
+  "W sercu prowadzi do przerostu lewej komory, a potem do niewydolności.",
+  "W mózgu zwiększa ryzyko udaru, w nerkach uszkadza kłębuszki.",
+  "Które naczynia możemy obejrzeć bez żadnego cięcia?",
+  "Tak, naczynia na dnie oka, dlatego kierujemy chorego do okulisty.",
+]
+answer = "Na siatkówce."
+
+[[passages]]
+heading = "Zmiana stylu życia"
+sentences = [
+  "Leczenie zawsze zaczynamy od stylu życia.",
+  "Solimy mniej niż pięć gramów dziennie, czyli około jednej płaskiej łyżeczki.",
+  "Utrata jednego kilograma masy ciała obniża ciśnienie mniej więcej o jeden milimetr.",
+  "Dobrze działa dieta {DASH|dasz}, bogata w warzywa, owoce i chudy nabiał.",
+]
+
+[[passages]]
+heading = "Grupy leków"
+sentences = [
+  "Przejdźmy do farmakoterapii, bo o to pytam na egzaminie.",
+  "Inhibitory konwertazy angiotensyny, na przykład ramipryl, chronią dodatkowo nerki.",
+  "Ich typowym działaniem niepożądanym jest suchy, męczący kaszel.",
+  "Jeżeli kaszel przeszkadza, zamieniamy je na sartany, na przykład na walsartan.",
+  "Antagoniści wapnia, tacy jak amlodypina, rozszerzają naczynia, ale mogą powodować obrzęki kostek.",
+  "Czwarta grupa to diuretyki tiazydopodobne, których przykładem jest indapamid.",
+  "Beta-blokery wybieramy wtedy, gdy chory ma też niewydolność serca albo przebył zawał.",
+]
+
+[[passages]]
+heading = "Leczenie skojarzone i zakończenie"
+sentences = [
+  "Większość chorych potrzebuje od razu dwóch leków w małych dawkach.",
+  "Najlepiej w jednej tabletce, bo wtedy pacjent rzadziej zapomina o leczeniu.",
+  "Nie łączymy jednak inhibitora konwertazy z sartanem, ponieważ grozi to hiperkaliemią.",
+  "Na seminarium omówimy przypadek pana Zenona, lat pięćdziesiąt osiem.",
+  "Dziękuję za uwagę, do zobaczenia we wtorek.",
+]
+
+[terms]
+"tony Korotkowa" = "dźwięki słyszane podczas osłuchowego pomiaru ciśnienia"
+"efekt białego fartucha" = "wzrost ciśnienia wywołany wizytą u lekarza"
+"nadciśnienie maskowane" = "prawidłowe ciśnienie w gabinecie, podwyższone w domu"
+"ABPM" = "całodobowy automatyczny pomiar ciśnienia"
+"nadciśnienie pierwotne" = "nadciśnienie bez jednej uchwytnej przyczyny"
+"guz chromochłonny" = "guz wywołujący napadowe skoki ciśnienia"
+"inhibitory konwertazy angiotensyny" = "grupa leków, na przykład ramipryl"
+"sartany" = "leki blokujące receptor angiotensyny, na przykład walsartan"
+"amlodypina" = "lek z grupy antagonistów wapnia"
+"indapamid" = "diuretyk tiazydopodobny"
+"hiperkaliemia" = "zbyt wysokie stężenie potasu we krwi"
+
+[[queries]]
+type = "term"
+text = "guz chromochłonny"
+from = "guz chromochłonny"
+to = "guz chromochłonny"
+
+[[queries]]
+type = "term"
+text = "amlodypina"
+from = "Antagoniści wapnia"
+to = "Antagoniści wapnia"
+
+[[queries]]
+type = "term"
+text = "ABPM"
+from = "Wątpliwości rozstrzyga"
+to = "Wątpliwości rozstrzyga"
+
+[[queries]]
+type = "term"
+text = "nadciśnienie wtórne"
+from = "Postać wtórna"
+to = "skoki ciśnienia"
+
+[[queries]]
+type = "name"
+text = "tony Korotkowa"
+from = "Metodę osłuchową"
+to = "Metodę osłuchową"
+
+[[queries]]
+type = "phrase"
+text = "efekt białego fartucha"
+from = "U części osób"
+to = "nadciśnienie maskowane"
+
+[[queries]]
+type = "phrase"
+text = "przerost lewej komory"
+from = "Nieleczone nadciśnienie"
+to = "przerostu lewej komory"
+
+[[queries]]
+type = "descriptive"
+text = "lek na ciśnienie, po którym pacjent kaszle"
+from = "Inhibitory konwertazy angiotensyny"
+to = "zamieniamy je na sartany"
+
+[[queries]]
+type = "descriptive"
+text = "jak przygotować pacjenta do mierzenia ciśnienia"
+from = "Pacjent powinien odpocząć"
+to = "Mankiet zakładamy"
+
+[[queries]]
+type = "descriptive"
+text = "ile soli można jeść dziennie"
+from = "Solimy mniej"
+to = "Solimy mniej"
+
+[[queries]]
+type = "descriptive"
+text = "których leków na nadciśnienie nie wolno łączyć"
+from = "Nie łączymy jednak"
+to = "Nie łączymy jednak"

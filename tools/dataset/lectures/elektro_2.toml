@@ -1,0 +1,166 @@
+# Invented lecture (LLD §13.1). `{written|spoken}`: spelling of the transcript | words for the voice.
+session = "Elektrotechnika"
+file = "silnik_indukcyjny.avi"
+title = "Silnik indukcyjny: poślizg, rozruch i regulacja"
+voice = "darkman"
+seed = 42
+audio = "mp3_vbr"
+index = true
+
+[[passages]]
+heading = "Wprowadzenie"
+sentences = [
+  "Witam państwa, proszę zamknąć drzwi, zaczynamy.",
+  "Tydzień temu omawialiśmy transformator, a dzisiaj wprawimy strumień magnetyczny w ruch.",
+  "Tematem jest silnik indukcyjny, nazywany też asynchronicznym.",
+  "To najpopularniejszy silnik w przemyśle, znajdziecie go w pompach, wentylatorach i taśmociągach.",
+]
+
+[[passages]]
+heading = "Budowa"
+sentences = [
+  "Silnik składa się z nieruchomego stojana i obracającego się wirnika.",
+  "W żłobkach stojana leżą trzy uzwojenia, przesunięte względem siebie o sto dwadzieścia stopni.",
+  "Wirnik najczęściej ma postać klatki, czyli prętów połączonych na końcach pierścieniami.",
+  "Z wyglądu przypomina to klatkę dla wiewiórki i stąd wzięła się nazwa silnik klatkowy.",
+  "Nie ma tu szczotek ani komutatora, więc praktycznie nie ma się co zużywać poza łożyskami.",
+]
+
+[[passages]]
+heading = "Pole wirujące"
+sentences = [
+  "Kto pamięta, co się stanie, gdy trzy uzwojenia zasilimy prądem trójfazowym?",
+  "Tak jest, powstanie pole magnetyczne, które wiruje ze stałą prędkością.",
+  "Ideę pola wirującego kojarzymy z Nikolą Teslą, a konstrukcję klatkową z Michałem Doliwo-Dobrowolskim.",
+  "Prędkość pola nazywamy synchroniczną i zależy ona od częstotliwości oraz liczby par biegunów.",
+  "Dla sieci {50 Hz|pięćdziesiąt herców} i jednej pary biegunów otrzymamy trzy tysiące obrotów na minutę.",
+  "Przy dwóch parach będzie to już tylko tysiąc pięćset obrotów.",
+]
+answer = "Pole zacznie się kręcić."
+
+[[passages]]
+heading = "Poślizg"
+sentences = [
+  "Wirnik nigdy nie dogoni pola, bo wtedy przestałby się w nim indukować prąd.",
+  "Względną różnicę tych prędkości nazywamy poślizgiem.",
+  "W typowym silniku przy pełnym obciążeniu poślizg wynosi od dwóch do pięciu procent.",
+  "Policzmy: pole wiruje z prędkością tysiąc pięćset obrotów, a wirnik tysiąc czterysta czterdzieści.",
+  "Różnica to sześćdziesiąt obrotów, czyli poślizg równy cztery procent.",
+  "Kiedy obciążymy wał mocniej, silnik zwolni, poślizg wzrośnie i wzrośnie też prąd.",
+]
+
+[[passages]]
+heading = "Moment krytyczny"
+sentences = [
+  "Moment silnika rośnie z poślizgiem tylko do pewnej granicy.",
+  "Tę największą wartość nazywamy momentem krytycznym albo utykowym.",
+  "Po jej przekroczeniu silnik gwałtownie się zatrzymuje, mówimy wtedy, że utknął.",
+  "Zależność momentu od poślizgu opisuje przybliżony wzór Klossa.",
+  "Wzoru nie musicie znać na pamięć, ale trzeba umieć odczytać wykres.",
+]
+
+[[passages]]
+heading = "Rozruch"
+sentences = [
+  "Największym kłopotem jest rozruch.",
+  "W pierwszej chwili wirnik stoi, więc poślizg wynosi sto procent.",
+  "Prąd rozruchowy bywa wtedy od pięciu do ośmiu razy większy od znamionowego.",
+  "Jakie są skutki dla sąsiadów podłączonych do tej samej linii?",
+  "Właśnie, napięcie na chwilę spada i przygasa oświetlenie.",
+  "Klasycznym rozwiązaniem jest przełącznik gwiazda-trójkąt.",
+  "Silnik startuje połączony w gwiazdę, a po rozpędzeniu przełączamy go w trójkąt.",
+  "Prąd pobierany z sieci maleje wtedy trzykrotnie, ale niestety moment rozruchowy też.",
+]
+answer = "Mruga światło."
+
+[[passages]]
+heading = "Regulacja prędkości"
+sentences = [
+  "Jak zmienić prędkość takiego silnika?",
+  "Dzisiaj robi się to falownikiem, czyli przemiennikiem częstotliwości.",
+  "Falownik najpierw prostuje napięcie sieci, a potem składa z niego nowe, o dowolnej częstotliwości.",
+  "Razem z częstotliwością trzeba obniżać napięcie, żeby nie nasycić rdzenia.",
+  "Wentylator zwolniony do połowy obrotów potrzebuje teoretycznie tylko jednej ósmej mocy.",
+  "Dlatego falownik w dużej wentylacji potrafi zwrócić się w ciągu roku.",
+]
+
+[[passages]]
+heading = "Tabliczka znamionowa i zakończenie"
+sentences = [
+  "Na koniec spójrzmy na tabliczkę znamionową.",
+  "Moc podana na tabliczce to moc mechaniczna na wale, a nie moc pobierana z sieci.",
+  "Symbol {IP 55|i pe pięćdziesiąt pięć} oznacza ochronę przed pyłem i strumieniem wody.",
+  "Za tydzień kartkówka z poślizgu i z rozruchu.",
+  "Dziękuję, do zobaczenia.",
+]
+
+[terms]
+"silnik klatkowy" = "silnik indukcyjny z wirnikiem w postaci prętów zwartych pierścieniami"
+"stojan" = "nieruchoma część silnika z uzwojeniami"
+"prędkość synchroniczna" = "prędkość pola wirującego"
+"poślizg" = "względna różnica prędkości pola i wirnika"
+"moment krytyczny" = "największy moment, jaki może rozwinąć silnik, nazywany też utykowym"
+"wzór Klossa" = "przybliżona zależność momentu od poślizgu"
+"prąd rozruchowy" = "prąd pobierany w chwili włączenia silnika"
+"przełącznik gwiazda-trójkąt" = "układ zmniejszający prąd rozruchowy"
+"falownik" = "przemiennik częstotliwości, który reguluje prędkość silnika"
+
+[[queries]]
+type = "term"
+text = "poślizg silnika"
+from = "Wirnik nigdy nie dogoni"
+to = "od dwóch do pięciu procent"
+
+[[queries]]
+type = "term"
+text = "falownik"
+from = "Dzisiaj robi się to falownikiem"
+to = "potrafi zwrócić się"
+
+[[queries]]
+type = "term"
+text = "moment utykowy"
+from = "Moment silnika rośnie"
+to = "że utknął"
+
+[[queries]]
+type = "name"
+text = "Doliwo-Dobrowolski"
+from = "Ideę pola wirującego"
+to = "Ideę pola wirującego"
+
+[[queries]]
+type = "name"
+text = "wzór Klossa"
+from = "wzór Klossa"
+to = "odczytać wykres"
+
+[[queries]]
+type = "phrase"
+text = "przełącznik gwiazda-trójkąt"
+from = "Klasycznym rozwiązaniem"
+to = "moment rozruchowy też"
+
+[[queries]]
+type = "phrase"
+text = "stopień ochrony IP 55"
+from = "oznacza ochronę przed pyłem"
+to = "oznacza ochronę przed pyłem"
+
+[[queries]]
+type = "descriptive"
+text = "dlaczego światło przygasa, gdy włącza się duży silnik"
+from = "Prąd rozruchowy bywa"
+to = "przygasa oświetlenie"
+
+[[queries]]
+type = "descriptive"
+text = "ile energii oszczędza wolniejszy wentylator"
+from = "Wentylator zwolniony"
+to = "potrafi zwrócić się"
+
+[[queries]]
+type = "descriptive"
+text = "od czego zależy prędkość obrotowa silnika trójfazowego"
+from = "Prędkość pola nazywamy"
+to = "tysiąc pięćset obrotów."

@@ -9,6 +9,14 @@ Short invented Polish lectures for tests: recordings, exact transcripts, PDF scr
    uv run --group dataset python -m tools.dataset build --sources DIR --out DIR [LECTURE …]
    ```
 
-3. Listen to the recordings and read the PDF files before anything is published.
+3. The user listens to the recordings and reads the PDF files. Nothing is published before that.
+4. After the user's consent:
+
+   ```
+   uv run python -m tools.dataset pack DIR --set-version N --out FOLDER
+   uv run python -m tools.dataset publish FOLDER/ARD-testdata-vN.zip --set-version N --reviewed
+   ```
+
+   Commit the new `tests/dataset.toml`. A published version is never replaced.
 
 Nothing from client recordings may be used in the texts (`.claude/skills/security/SKILL.md`).

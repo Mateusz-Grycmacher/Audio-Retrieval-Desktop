@@ -1,0 +1,168 @@
+# Invented lecture (LLD §13.1). `{written|spoken}`: spelling of the transcript | words for the voice.
+session = "Bazy danych"
+file = "transakcje.avi"
+title = "Transakcje i poziomy izolacji"
+voice = "mc_speech"
+seed = 44
+audio = "pcm"
+index = true
+
+[[passages]]
+heading = "Wprowadzenie"
+sentences = [
+  "Dzień dobry, widzę, że frekwencja przed kolokwium wyraźnie rośnie.",
+  "Dzisiaj ostatni duży temat w tym semestrze, czyli transakcje.",
+  "Zobaczymy, co baza danych obiecuje programiście i ile te obietnice kosztują.",
+]
+
+[[passages]]
+heading = "Czym jest transakcja"
+sentences = [
+  "Transakcja to grupa operacji, które wykonują się w całości albo wcale.",
+  "Klasyczny przykład to przelew bankowy.",
+  "Pieniądze muszą zniknąć z jednego konta i pojawić się na drugim.",
+  "Gdyby system przerwał pracę w połowie, pieniądze po prostu by wyparowały.",
+  "Transakcję zatwierdzamy poleceniem {COMMIT|komit}, a wycofujemy poleceniem {ROLLBACK|rolbek}.",
+]
+
+[[passages]]
+heading = "Własności ACID"
+sentences = [
+  "Własności transakcji opisuje skrót {ACID|asid}.",
+  "Atomowość oznacza wszystko albo nic.",
+  "Spójność oznacza, że po transakcji baza nadal spełnia wszystkie więzy integralności.",
+  "Izolacja sprawia, że równoległe transakcje nie przeszkadzają sobie nawzajem.",
+  "Trwałość gwarantuje, że zatwierdzone dane przetrwają nawet awarię zasilania.",
+  "Sam skrót zaproponowali Theo Härder i Andreas Reuter w latach osiemdziesiątych.",
+]
+
+[[passages]]
+heading = "Anomalie"
+sentences = [
+  "Co może pójść źle, gdy dwie transakcje działają równocześnie?",
+  "Pierwsza anomalia to brudny odczyt, czyli odczyt danych, których nikt jeszcze nie zatwierdził.",
+  "Druga to odczyt niepowtarzalny: czytamy ten sam wiersz dwa razy i dostajemy dwie różne wartości.",
+  "Trzecia to odczyt fantomowy, kiedy przy powtórzeniu zapytania pojawiają się zupełnie nowe wiersze.",
+  "Jest jeszcze utracona aktualizacja, czyli dwie osoby poprawiają to samo i wygrywa ostatnia.",
+]
+answer = "Jedna nadpisze drugą."
+
+[[passages]]
+heading = "Poziomy izolacji"
+sentences = [
+  "Standard {SQL|es ku el} definiuje cztery poziomy izolacji.",
+  "Najniższy dopuszcza nawet brudne odczyty i w praktyce prawie nikt go nie używa.",
+  "Kolejny to odczyt zatwierdzony, domyślny w wielu popularnych systemach.",
+  "Powtarzalny odczyt gwarantuje, że raz przeczytany wiersz już się nam nie zmieni.",
+  "Najwyższy, czyli poziom szeregowalny, daje wynik taki, jakby transakcje wykonywały się po kolei.",
+  "Im wyższy poziom, tym mniej anomalii, ale też mniejsza wydajność.",
+]
+
+[[passages]]
+heading = "Blokady i zakleszczenie"
+sentences = [
+  "Jak baza pilnuje izolacji?",
+  "Najstarszy sposób to blokady zakładane na wiersze lub na całe tabele.",
+  "Blokadę współdzieloną może mieć wielu czytelników, a wyłączną tylko jeden piszący.",
+  "Jeżeli dwie transakcje czekają na siebie nawzajem, mamy zakleszczenie.",
+  "Baza wykrywa taki cykl i wycofuje jedną z nich, a aplikacja powinna ją powtórzyć.",
+  "Najprostsza ochrona to zakładanie blokad zawsze w tej samej kolejności.",
+]
+
+[[passages]]
+heading = "Wielowersyjność"
+sentences = [
+  "Nowsze podejście to wielowersyjność, w skrócie {MVCC|em fał ce ce}.",
+  "Każda zmiana tworzy nową wersję wiersza, a stara zostaje dla tych, którzy wciąż ją czytają.",
+  "Dzięki temu czytelnicy nie blokują piszących, a piszący nie blokują czytelników.",
+  "Ceną są martwe wersje, które ktoś musi później posprzątać.",
+]
+
+[[passages]]
+heading = "Dziennik zapisu z wyprzedzeniem"
+sentences = [
+  "Została nam trwałość, którą zapewnia dziennik zapisu z wyprzedzeniem.",
+  "Zanim zmiana trafi do pliku z danymi, najpierw zapisujemy ją w dzienniku.",
+  "Po awarii baza odtwarza z dziennika wszystkie zatwierdzone transakcje.",
+  "Dopisywanie na końcu jednego pliku jest szybkie, dlatego to rozwiązanie wcale nie spowalnia pracy.",
+  "Co jakiś czas wykonywany jest punkt kontrolny, po którym stary dziennik można usunąć.",
+]
+
+[[passages]]
+heading = "Zakończenie"
+sentences = [
+  "Na kolokwium pojawi się jedno pytanie o poziomy izolacji i jedno o zakleszczenie.",
+  "Materiały znajdziecie na stronie przedmiotu.",
+  "Dziękuję i życzę powodzenia.",
+]
+
+[terms]
+"transakcja" = "grupa operacji wykonywana w całości albo wcale"
+"ACID" = "atomowość, spójność, izolacja, trwałość"
+"brudny odczyt" = "odczyt danych, które nie zostały zatwierdzone"
+"odczyt fantomowy" = "nowe wiersze przy powtórzeniu tego samego zapytania"
+"poziom szeregowalny" = "najwyższy poziom izolacji"
+"zakleszczenie" = "sytuacja, w której transakcje czekają na siebie nawzajem"
+"MVCC" = "wielowersyjność: zmiana tworzy nową wersję wiersza"
+"dziennik zapisu z wyprzedzeniem" = "zapis zmian przed ich wprowadzeniem do pliku z danymi"
+"punkt kontrolny" = "chwila, po której stary dziennik nie jest już potrzebny"
+
+[[queries]]
+type = "term"
+text = "ACID"
+from = "Własności transakcji opisuje skrót"
+to = "Sam skrót zaproponowali"
+
+[[queries]]
+type = "term"
+text = "zakleszczenie"
+from = "mamy zakleszczenie"
+to = "w tej samej kolejności"
+
+[[queries]]
+type = "term"
+text = "MVCC"
+from = "Nowsze podejście"
+to = "posprzątać"
+
+[[queries]]
+type = "name"
+text = "Härder i Reuter"
+from = "Sam skrót zaproponowali"
+to = "Sam skrót zaproponowali"
+
+[[queries]]
+type = "phrase"
+text = "brudny odczyt"
+from = "Pierwsza anomalia"
+to = "Pierwsza anomalia"
+
+[[queries]]
+type = "phrase"
+text = "dziennik zapisu z wyprzedzeniem"
+from = "Została nam trwałość"
+to = "odtwarza z dziennika"
+
+[[queries]]
+type = "phrase"
+text = "poziom szeregowalny"
+from = "czyli poziom szeregowalny"
+to = "mniejsza wydajność"
+
+[[queries]]
+type = "descriptive"
+text = "co się dzieje z danymi po nagłym wyłączeniu prądu"
+from = "Została nam trwałość"
+to = "odtwarza z dziennika"
+
+[[queries]]
+type = "descriptive"
+text = "dlaczego przelew musi być jedną operacją"
+from = "Transakcja to grupa operacji"
+to = "wyparowały"
+
+[[queries]]
+type = "descriptive"
+text = "dwie osoby edytują ten sam rekord i jedna zmiana znika"
+from = "utracona aktualizacja"
+to = "utracona aktualizacja"

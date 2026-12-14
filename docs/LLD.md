@@ -2273,12 +2273,12 @@ queries:
 
 ## 13. Synthetic lecture set (`tools/dataset`) `[in progress]`
 
-Dev machine only (ADR-0019). Builds short Polish lectures with exact reference transcripts, PDF scripts and labelled queries. The code and the lecture texts are in git; the built set is not: it is the asset of the GitHub release `testdata-v<N>`. `ard.*` never imports `tools` (§12). The tool has no tests of its own (ADR-0012). Missing: five lectures (one of six exists), `publish.py` with the commands `pack` and `publish`, `tests/dataset.toml` and the download in CI.
+Dev machine only (ADR-0019). Builds short Polish lectures with exact reference transcripts, PDF scripts and labelled queries. The code and the lecture texts are in git; the built set is not: it is the asset of the GitHub release `testdata-v<N>`. `ard.*` never imports `tools` (§12). The tool has no tests of its own (ADR-0012). Missing: the publication itself, hence `tests/dataset.toml`, and the download in CI.
 
 ### 13.1 Content
 
 - **Six lectures of about 5 minutes in four sessions:** databases (2), electrical engineering (2), biology (1), medicine (1). The texts are invented, so are the people in them, except for names that belong to general knowledge (units, laws). Nothing comes from client sources (ADR-0011).
-- **Voices:** Piper `pl_PL-darkman-medium` and `pl_PL-mc_speech-medium` (trained on CC0 data), for the lecturer and for the audience. **Sounds:** synthesized, or CC0 clips listed with their source in `sources.toml`.
+- **Voices:** Piper `pl_PL-darkman-medium` and `pl_PL-mc_speech-medium`, for the lecturer and for the audience. Only the files retrained in December 2026 from the CC0 base voice `rdh`: the older files of the same names come from the voice `lessac`, whose data is licensed for research only. **Sounds:** synthesized, or CC0 clips listed with their source in `sources.toml`.
 - **Disturbances last through the whole recording:** an event every 4–9 s (coughs, knocks, whispers, chairs, laughter), a tempo factor of 0.78–1.28 and a microphone distance of 5 cm–1 m drawn for every sentence, a slow change of loudness inside it, room noise.
 - **Formats:** AVI with MP3 of a constant and a variable bit rate and with PCM; one file without an index. A damaged file is not part of the set: a test damages a copy.
 
@@ -2286,12 +2286,12 @@ Dev machine only (ADR-0019). Builds short Polish lectures with exact reference t
 
 ```
 tools/dataset/
-├── __main__.py      # `python -m tools.dataset build | pack | publish`
+├── __main__.py      # `python -m tools.dataset build | pack | publish | fetch`
 ├── lecture.py       # reads lectures/*.toml: passages, `{written|spoken}`, terms, queries
 ├── LICENSE.txt      # copied into the set
 ├── sound.py         # generated sounds, room, microphone distance, CC0 clips
 ├── build.py         # speech, timeline, AVI, PDF, reference files
-├── publish.py       # archive, tests/dataset.toml, GitHub release
+├── publish.py       # archive, GitHub release, tests/dataset.toml, download
 ├── sources.toml     # voices and clips: URL, licence, SHA-256
 ├── README.md
 └── lectures/*.toml
@@ -2309,7 +2309,7 @@ tools/dataset/
 root/<session>/*.avi, skrypt_*.pdf      # a source folder as the application expects it
 reference/<session>/<lecture>.json      # {"rel_path", "duration_s", "sentences": [{"start_s", "end_s", "text", "spoken", "speaker": "lecturer" | "audience"}], "events": […]}
 reference/queries.yaml                  # the format of §12.2 (written as JSON, which is valid YAML)
-LICENSE.txt, manifest.json              # sources; SHA-256 of every file
+LICENSE.txt, manifest.json              # licence and sources; SHA-256 of every other file
 ```
 
 - `source` of the queries is `synthetic`. About ten per lecture, of every type.
@@ -2319,8 +2319,9 @@ LICENSE.txt, manifest.json              # sources; SHA-256 of every file
 ### 13.4 Publishing
 
 - **Review first:** the user checks one complete lecture before the others are made, and all of them before the set is published.
-- `pack` writes `ARD-testdata-v<N>.zip`. `publish`, run on the dev machine after the user's consent, creates the release `testdata-v<N>` (not marked as the latest) with the archive and writes `tests/dataset.toml` (version, URL, size, SHA-256). A published version is never replaced: a correction is a new version.
-- CI downloads the archive named in `tests/dataset.toml`, verifies the SHA-256 and caches it by that checksum. Tests find the unpacked set through `ARD_TEST_DATASET`; they are skipped with a reason when it is not set.
+- **Licence:** that of the project (PolyForm Noncommercial), as far as rights to machine-generated content exist; the voices and sounds are CC0.
+- `pack` checks the manifest and writes `ARD-testdata-v<N>.zip` (byte for byte the same for the same set). `publish --reviewed`, run on the dev machine after the user's consent, creates the release `testdata-v<N>` (not marked as the latest) with the archive and writes `tests/dataset.toml` (version, URL, size, SHA-256). A published version is never replaced: a correction is a new version.
+- `fetch` (standard library only) downloads the archive named in `tests/dataset.toml` and unpacks it only when its SHA-256 matches. CI runs it and caches the set by that checksum. Tests find the unpacked set through `ARD_TEST_DATASET`; they are skipped with a reason when it is not set.
 
 ---
 
@@ -2396,4 +2397,4 @@ LICENSE.txt, manifest.json              # sources; SHA-256 of every file
 | 2026-12-14 | M2 S11: §6.6 command line implemented (`plan_job`, `index_quality`, `ard.cli`, exit codes, Ctrl+C, `ard rechunk` into a copy); §6.1 `IngestJob.require_gpu`, `asr_role` (ADR-0035); §6.2 an unlisted session no longer hides missing recordings of others; §6.3 `measure_chunks`, `summarize`, `context_of`; §4.4 `list_chunks`; §4.6 `copy_db`; §5.4 `token_counter`; §9.3 `setup_logging`; §1, §4.2, §6.4, §6.5, §8.1, §9, §10, §10.2, §10.3, §11.0; review fixes: workers started without Ctrl+C (§3.4 `children_without_ctrl_c`, §6.1), lost output tolerated, log rotation with several processes |
 | 2026-12-14 | §6.6 no lock for the use of models in the commands (ADR-0036) |
 | 2026-12-14 | §13 new: synthetic lecture set designed (content, sources, layout, publishing from the dev machine) (ADR-0019) |
-| 2026-12-14 | M2 S12 (in progress): §13 generator and the first lecture (`build`), `speaker` in the reference files; §11.0 `dataset` dependency group |
+| 2026-12-14 | M2 S12 (in progress): §13 generator, six lectures, `build`, `pack`, `publish`, `fetch`, `speaker` in the reference files, licence, voices without the `lessac` base; §11.0 `dataset` dependency group |

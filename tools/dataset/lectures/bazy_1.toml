@@ -1,0 +1,170 @@
+# Invented lecture (LLD §13.1). `{written|spoken}`: spelling of the transcript | words for the voice.
+session = "Bazy danych"
+file = "indeksy.avi"
+title = "Indeksy w relacyjnych bazach danych"
+voice = "mc_speech"
+seed = 43
+audio = "mp3_cbr"
+index = true
+
+[[passages]]
+heading = "Wprowadzenie"
+sentences = [
+  "Dzień dobry państwu, zaczynamy.",
+  "Na poprzednim wykładzie mówiliśmy o modelu relacyjnym i o normalizacji tabel.",
+  "Dzisiaj zajmiemy się wydajnością, a dokładnie indeksami.",
+  "Na koniec pokażę trzy błędy, które widzę w projektach co roku.",
+]
+
+[[passages]]
+heading = "Czym jest indeks"
+sentences = [
+  "Indeks to dodatkowa struktura, która pozwala szybko odnaleźć wiersze bez przeglądania całej tabeli.",
+  "Można go porównać do skorowidza na końcu książki.",
+  "Zamiast czytać wszystkie strony, sprawdzamy w skorowidzu, na której stronie pojawia się dane hasło.",
+  "Bez indeksu baza musi wykonać pełne przeglądanie tabeli, wiersz po wierszu.",
+  "Przy stu wierszach nikt tego nie zauważy, ale przy stu milionach użytkownik zdąży zaparzyć kawę.",
+]
+
+[[passages]]
+heading = "Drzewo B plus"
+sentences = [
+  "Najczęściej spotkamy drzewo {B+|be plus}, w którym klucze są posortowane.",
+  "Każdy węzeł zajmuje jedną stronę dysku i mieści kilkaset wpisów.",
+  "Dzięki temu nawet tabela z dziesięcioma milionami wierszy wymaga zaledwie trzech lub czterech odczytów.",
+  "Wszystkie dane leżą w liściach, a liście są połączone w listę.",
+  "Po co łączymy liście ze sobą?",
+  "Zgadza się, po znalezieniu początku zakresu idziemy dalej po liście i nie wracamy do korzenia.",
+  "Samą strukturę opisali Rudolf Bayer i Edward McCreight na początku lat siedemdziesiątych.",
+]
+answer = "Żeby czytać zakresy."
+
+[[passages]]
+heading = "Indeks haszujący"
+sentences = [
+  "Drugi rodzaj to indeks haszujący.",
+  "Funkcja skrótu zamienia klucz na numer kubełka, w którym leży odnośnik do wiersza.",
+  "Działa to świetnie, ale tylko przy porównaniach równościowych.",
+  "Nie pomoże w zapytaniu z zakresem, na przykład o cenę między stu a dwustu złotych.",
+]
+
+[[passages]]
+heading = "Koszt indeksów"
+sentences = [
+  "Dlaczego w takim razie nie zakładamy indeksu na każdej kolumnie?",
+  "Każdy indeks spowalnia wstawianie i aktualizację danych.",
+  "Przy zmianie wiersza trzeba poprawić również wszystkie jego indeksy.",
+  "Indeksy zajmują też miejsce na dysku, czasem więcej niż sama tabela.",
+  "Nieużywany indeks to czysta strata, dlatego raz na jakiś czas warto zrobić porządki.",
+]
+answer = "Bo spowalniają zapisy."
+
+[[passages]]
+heading = "Indeksy złożone"
+sentences = [
+  "Przejdźmy do indeksów złożonych, czyli zbudowanych na kilku kolumnach naraz.",
+  "Kolejność kolumn w takim indeksie ma ogromne znaczenie.",
+  "Indeks na nazwisku i imieniu pomoże w wyszukiwaniu po samym nazwisku, ale nie po samym imieniu.",
+  "Działa to dokładnie tak jak książka telefoniczna, jeśli ktoś z państwa ją jeszcze pamięta.",
+  "Jeżeli indeks zawiera wszystkie potrzebne kolumny, baza w ogóle nie zagląda do tabeli.",
+  "Taki indeks nazywamy pokrywającym.",
+]
+
+[[passages]]
+heading = "Plan wykonania"
+sentences = [
+  "Jak sprawdzić, czy baza używa naszego indeksu?",
+  "Służy do tego polecenie {EXPLAIN|eksplejn}, które pokazuje plan wykonania zapytania.",
+  "W bazie {PostgreSQL|postgres} można dopisać słowo {ANALYZE|analajz} i zobaczyć rzeczywiste czasy.",
+  "O wyborze planu decyduje optymalizator na podstawie statystyk.",
+  "Gdy statystyki są nieaktualne, optymalizator potrafi wybrać fatalny plan.",
+]
+
+[[passages]]
+heading = "Trzy typowe błędy"
+sentences = [
+  "Pierwszy błąd to funkcja nałożona na kolumnę w warunku, na przykład zamiana na małe litery.",
+  "Indeks przechowuje oryginalne wartości, więc staje się wtedy bezużyteczny.",
+  "Drugi błąd to wzorzec zaczynający się od znaku procenta w warunku {LIKE|lajk}.",
+  "Trzeci to indeks na kolumnie, która ma tylko dwie różne wartości.",
+  "Mówimy, że taka kolumna ma niską selektywność.",
+]
+
+[[passages]]
+heading = "Zakończenie"
+sentences = [
+  "Na kolokwium, dwunastego stycznia, dostaniecie trzy zapytania i trzeba będzie dobrać do nich indeksy.",
+  "Za tydzień porozmawiamy o transakcjach.",
+  "Na dzisiaj to wszystko, dziękuję za uwagę.",
+]
+
+[terms]
+"indeks" = "struktura przyspieszająca wyszukiwanie wierszy"
+"pełne przeglądanie tabeli" = "odczyt wszystkich wierszy, gdy nie można użyć indeksu"
+"drzewo B+" = "drzewo o posortowanych kluczach, z danymi w połączonych liściach"
+"indeks haszujący" = "indeks oparty na funkcji skrótu, tylko do porównań równościowych"
+"indeks złożony" = "indeks na kilku kolumnach, w ustalonej kolejności"
+"indeks pokrywający" = "indeks, który zawiera wszystkie kolumny potrzebne w zapytaniu"
+"EXPLAIN" = "polecenie pokazujące plan wykonania zapytania"
+"optymalizator" = "część bazy, która wybiera plan wykonania na podstawie statystyk"
+"selektywność" = "miara tego, jak dobrze wartość kolumny zawęża wynik"
+
+[[queries]]
+type = "term"
+text = "indeks pokrywający"
+from = "Jeżeli indeks zawiera wszystkie"
+to = "nazywamy pokrywającym"
+
+[[queries]]
+type = "term"
+text = "polecenie explain"
+from = "Jak sprawdzić, czy baza"
+to = "zobaczyć rzeczywiste czasy"
+
+[[queries]]
+type = "term"
+text = "drzewo B+"
+from = "Najczęściej spotkamy drzewo"
+to = "liście są połączone w listę"
+
+[[queries]]
+type = "term"
+text = "selektywność"
+from = "Trzeci to indeks"
+to = "niską selektywność"
+
+[[queries]]
+type = "name"
+text = "Bayer i McCreight"
+from = "Rudolf Bayer"
+to = "Rudolf Bayer"
+
+[[queries]]
+type = "phrase"
+text = "skorowidz na końcu książki"
+from = "Można go porównać"
+to = "sprawdzamy w skorowidzu"
+
+[[queries]]
+type = "phrase"
+text = "pełne przeglądanie tabeli"
+from = "Bez indeksu baza musi"
+to = "zaparzyć kawę"
+
+[[queries]]
+type = "descriptive"
+text = "dlaczego nie warto indeksować wszystkich kolumn"
+from = "Dlaczego w takim razie"
+to = "warto zrobić porządki"
+
+[[queries]]
+type = "descriptive"
+text = "czy kolejność kolumn w indeksie jest ważna"
+from = "Kolejność kolumn"
+to = "książka telefoniczna"
+
+[[queries]]
+type = "descriptive"
+text = "kiedy zamiana na małe litery wyłącza indeks"
+from = "Pierwszy błąd to funkcja"
+to = "staje się wtedy bezużyteczny"

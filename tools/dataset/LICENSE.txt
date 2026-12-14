@@ -1,11 +1,16 @@
 ARD synthetic lecture set
 
-The lectures, the people and the queries are invented. They are test data for a program, not
-teaching material, and may contain factual errors.
+The lectures, the people and the queries are invented and were written with a language model.
+They are test data for a program, not teaching material, and may contain factual errors. The
+medical lecture is not medical advice.
 
-Texts, queries and the assembled recordings: licence not decided yet, not for publication.
-Speech: synthesized with Piper; the voices "darkman" and "mc_speech" (pl_PL, medium) were
-trained on voice data published as CC0.
-Sounds: generated, or cut from CC0 clips of freesound.org:
-  614437 (michaelbesaw), 151217 (OwlStorm), 650914 (frenkfurth), 452750 (schots),
-  581528 (HowardV), 167642 (SoundCollectah).
+Licence: PolyForm Noncommercial License 1.0.0, the licence of the Audio Retrieval Desktop
+project (https://polyformproject.org/licenses/noncommercial/1.0.0). Machine-generated content
+may not be protected by copyright; the licence applies as far as any rights exist.
+
+Third-party parts, all CC0:
+- Speech: synthesized with Piper; the voices "darkman" and "mc_speech" (pl_PL, medium) and their
+  base voice "rdh" were trained on recordings published as CC0.
+- Sounds: generated, or cut from clips of freesound.org: 614437 (michaelbesaw),
+  151217 (OwlStorm), 650914 (frenkfurth), 452750 (schots), 581528 (HowardV),
+  167642 (SoundCollectah).
