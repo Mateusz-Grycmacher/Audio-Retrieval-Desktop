@@ -3,7 +3,7 @@
 
 | | |
 |---|---|
-| Version | 0.37 (draft) |
+| Version | 0.38 (draft) |
 | Date | 2026-12-14 |
 | Platform | One application, **Audio Retrieval Desktop (ARD)**, **installed on Linux x64 and Windows 10/11 x64** (equal target platforms). Development happens on Linux first, then the Windows version is verified and polished (§13). Machines: Linux (dev: indexing + tests) and Windows (client: mainly search). Both machines: Lenovo Legion, RTX 3060 Laptop 6 GB, different NVIDIA driver versions; CPU fallback |
 
@@ -127,7 +127,7 @@ So that every stage has the full 6 GB of VRAM available (largest possible `batch
 
 ### 2.2 Interrupting indexing at any moment
 
-Indexing runs in a **separate worker process** (`multiprocessing`, `spawn` start method, identical on Linux and Windows). The GUI process only controls it and receives progress through an IPC queue. This makes interruption possible at any time, including places that cannot be interrupted from Python (loading a model, a long native CTranslate2/ONNX call).
+Indexing runs in a **separate worker process** (`multiprocessing`, `spawn` start method, identical on Linux and Windows). The GUI process only controls it and receives progress through an IPC channel. This makes interruption possible at any time, including places that cannot be interrupted from Python (loading a model, a long native CTranslate2/ONNX call).
 
 **Two buttons in the GUI:**
 
@@ -605,7 +605,8 @@ Audio-Retrieval-Desktop/
 │   │   ├── glossary.py            # session script → terms (§11)
 │   │   ├── chunking.py
 │   │   ├── pipeline.py            # stages A/B, transactions, interruption points
-│   │   └── worker.py              # worker process (spawn), progress IPC, interruption handling
+│   │   ├── worker.py              # code of the worker process (spawn)
+│   │   └── supervisor.py          # its start, progress IPC, interruption, restart after a crash
 │   ├── retrieval/
 │   │   └── search.py              # hybrid, RRF, rerank, localization
 │   └── ui/
