@@ -38,12 +38,23 @@ jobs:
       - run: uv run --frozen ruff format --check
       - run: uv run --frozen mypy
       - run: uv run --frozen lint-imports
+      - name: Synthetic lecture set (cache)
+        id: dataset
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .dataset
+          key: dataset-${{ hashFiles('tests/dataset.toml') }}
+          enableCrossOsArchive: true
+      - name: Synthetic lecture set (download, SHA-256 checked)
+        if: steps.dataset.outputs.cache-hit != 'true'
+        run: uv run --frozen python -m tools.dataset fetch --out .dataset
       - name: pytest (fast suite)
         run: uv run --frozen pytest --cov=ard --cov-report=term
         env:
           COVERAGE_FILE: .coverage.${{ matrix.os }}
           HYPOTHESIS_PROFILE: ci
           QT_QPA_PLATFORM: offscreen
+          ARD_TEST_DATASET: ${{ github.workspace }}/.dataset
           ARD_PORTABLE_DB_OUT: ${{ runner.os == 'Linux' && format('{0}/portable.db', runner.temp) || '' }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:

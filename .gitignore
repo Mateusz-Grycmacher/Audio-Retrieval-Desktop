@@ -104,3 +104,6 @@ desktop.ini
 # --- Spikes: reports may describe client files, never commit them ------------
 spikes/**/out/
 smoke_report.json
+
+# --- Synthetic lecture set (LLD §13), downloaded by CI ------------------------
+/.dataset/

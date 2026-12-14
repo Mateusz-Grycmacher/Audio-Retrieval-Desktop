@@ -1,0 +1,5 @@
+# Synthetic lecture set used by the tests (LLD §13.4), written by `publish`.
+version = 1
+url = "https://github.com/Mateusz-Grycmacher/Audio-Retrieval-Desktop/releases/download/testdata-v1/ARD-testdata-v1.zip"
+size = 15714399
+sha256 = "93a85350f284b94acc2007183ee7d95402d13213b5fda4fd1d0c6c6e0713c575"

@@ -2046,7 +2046,8 @@ Implemented: the worker process (`tests/integration/test_supervisor.py`, `tests/
 | `portable-db` | `windows-latest`, after `test` | Downloads `portable-db` and runs `test_portable_db_from_other_os` with `ARD_PORTABLE_DB` pointing at it: a database built on Linux opens on Windows (schema, `sqlite-vec`, `meta` and the embedding check, NFC `rel_path` lookup, segments, FTS, KNN; HLD §4.2, §6.6). With the variable set, a missing file fails instead of skipping |
 | `coverage` | `ubuntu-latest`, after `test` | `coverage combine` of both runners, full report, then `coverage report --fail-under=85 --include=<logic modules>`; **fails below 85 %** for the logic modules only (ADR-0012): `ard.core.config`, `ard.core.paths`, `ard.core.db`, `ard.core.text`, `ard.core.models.registry` (untrusted manifest), `ard.core.models.device`, `ard.core.models.mode_manager`, `ard.ingest.chunking`, `ard.ingest.glossary`, `ard.ingest.pipeline` and `ard.retrieval`. Everything else is reported but excluded from the threshold |
 
-- CI never downloads models and never needs a GPU. It only uses fakes and generated media.
+- Before `pytest`, the `test` job restores the synthetic lecture set (§13.4) from the cache (`.dataset`, key = hash of `tests/dataset.toml`, shared by both systems) or downloads it with `python -m tools.dataset fetch`, and sets `ARD_TEST_DATASET`.
+- CI never downloads models and never needs a GPU. It only uses fakes, generated media and the synthetic lecture set.
 - The uv cache is enabled. Timeouts: 30 min for `test`, 15 min for `coverage` and `portable-db`.
 - `uv sync --frozen` also installs the CUDA wheels (no GPU is used); they are kept in the uv cache.
 
@@ -2271,9 +2272,9 @@ queries:
 - **Network:** the Ollama client connects only to `localhost`; the tool refuses any other host.
 - **GPU:** Ollama and the app's models share the GPU. `run.py` checks that the Ollama container holds no model in VRAM (Ollama API `/api/ps`) before a GPU run, and asks to unload it otherwise.
 
-## 13. Synthetic lecture set (`tools/dataset`) `[in progress]`
+## 13. Synthetic lecture set (`tools/dataset`) `[implemented]`
 
-Dev machine only (ADR-0019). Builds short Polish lectures with exact reference transcripts, PDF scripts and labelled queries. The code and the lecture texts are in git; the built set is not: it is the asset of the GitHub release `testdata-v<N>`. `ard.*` never imports `tools` (§12). The tool has no tests of its own (ADR-0012). Missing: the publication itself, hence `tests/dataset.toml`, and the download in CI.
+Dev machine only (ADR-0019). Builds short Polish lectures with exact reference transcripts, PDF scripts and labelled queries. The code and the lecture texts are in git; the built set is not: it is the asset of the GitHub release `testdata-v<N>`. `ard.*` never imports `tools` (§12). The tool has no tests of its own (ADR-0012). Published: `testdata-v1` (2026-12-14, 15.7 MB).
 
 ### 13.1 Content
 
@@ -2321,7 +2322,7 @@ LICENSE.txt, manifest.json              # licence and sources; SHA-256 of every 
 - **Review first:** the user checks one complete lecture before the others are made, and all of them before the set is published.
 - **Licence:** that of the project (PolyForm Noncommercial), as far as rights to machine-generated content exist; the voices and sounds are CC0.
 - `pack` checks the manifest and writes `ARD-testdata-v<N>.zip` (byte for byte the same for the same set). `publish --reviewed`, run on the dev machine after the user's consent, creates the release `testdata-v<N>` (not marked as the latest) with the archive and writes `tests/dataset.toml` (version, URL, size, SHA-256). A published version is never replaced: a correction is a new version.
-- `fetch` (standard library only) downloads the archive named in `tests/dataset.toml` and unpacks it only when its SHA-256 matches. CI runs it and caches the set by that checksum. Tests find the unpacked set through `ARD_TEST_DATASET`; they are skipped with a reason when it is not set.
+- `fetch` (standard library only) downloads the archive named in `tests/dataset.toml` and unpacks it only when its SHA-256 matches. CI runs it and caches the set by that checksum. Tests find the unpacked set through `ARD_TEST_DATASET`; they are skipped with a reason when it is not set. `tests/integration/test_dataset.py` checks that every lecture is decoded to its full length, that the scan finds them with the expected fingerprints and that the labelled ranges lie inside the recordings.
 
 ---
 
@@ -2397,4 +2398,5 @@ LICENSE.txt, manifest.json              # licence and sources; SHA-256 of every 
 | 2026-12-14 | M2 S11: §6.6 command line implemented (`plan_job`, `index_quality`, `ard.cli`, exit codes, Ctrl+C, `ard rechunk` into a copy); §6.1 `IngestJob.require_gpu`, `asr_role` (ADR-0035); §6.2 an unlisted session no longer hides missing recordings of others; §6.3 `measure_chunks`, `summarize`, `context_of`; §4.4 `list_chunks`; §4.6 `copy_db`; §5.4 `token_counter`; §9.3 `setup_logging`; §1, §4.2, §6.4, §6.5, §8.1, §9, §10, §10.2, §10.3, §11.0; review fixes: workers started without Ctrl+C (§3.4 `children_without_ctrl_c`, §6.1), lost output tolerated, log rotation with several processes |
 | 2026-12-14 | §6.6 no lock for the use of models in the commands (ADR-0036) |
 | 2026-12-14 | §13 new: synthetic lecture set designed (content, sources, layout, publishing from the dev machine) (ADR-0019) |
-| 2026-12-14 | M2 S12 (in progress): §13 generator, six lectures, `build`, `pack`, `publish`, `fetch`, `speaker` in the reference files, licence, voices without the `lessac` base; §11.0 `dataset` dependency group |
+| 2026-12-14 | M2 S12: §13 generator, six lectures, `build`, `pack`, `publish`, `fetch`, `speaker` in the reference files, licence, voices without the `lessac` base; §11.0 `dataset` dependency group |
+| 2026-12-14 | M2 S12: set published as `testdata-v1`; §10.6 download with a cache in CI; §13.4 `tests/integration/test_dataset.py` |
