@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
-from collections.abc import Iterator, Sequence
+import re
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+import numpy as np
+
+from ard.core.errors import IngestCancelled
 from ard.core.models.device import GpuInfo
 from ard.core.platform import CudaLibsReport, FileLock
 
@@ -176,3 +181,92 @@ class FakeASR:
             raise RuntimeError(CUDA_OOM_MESSAGE)
         if self.error is not None:
             raise self.error
+
+
+FAKE_EMBED_DIM = 1024
+FAKE_MAX_LENGTH = 512  # mirrors ard.core.models.onnx.MAX_LENGTH (LLD §5.4)
+_TOKEN = re.compile(r"\w+")
+
+
+@dataclass(frozen=True)
+class EmbedCall:
+    """One `FakeEmbedder` call: "query" or "passages", the texts and the batch size used."""
+
+    kind: Literal["query", "passages"]
+    texts: tuple[str, ...]
+    batch_size: int
+
+
+@dataclass
+class FakeEmbedder:
+    """A deterministic `Embedder` (LLD §5.4, §10.3); no model, no GPU.
+
+    A text's vector is the sum of hashed one-hot vectors (BLAKE2b, stable across processes)
+    of its lowercased word tokens (``\\w+``), L2-normalized; a text without tokens gives a
+    zero vector. Texts sharing words are similar, so ranking tests are meaningful.
+    `count_tokens` is the number of whitespace words plus the two special tokens, and a
+    text over `FAKE_MAX_LENGTH` of them is a `ValueError`, like the real embedder.
+    `embed_query` embeds the text as is (no query prefix: the fake has no asymmetry).
+    `embed_passages` checks `cancel` before every batch of `batch_size` texts
+    (`IngestCancelled`) and records each batch's size in `batches`. After `close()`
+    embedding raises `RuntimeError`.
+    """
+
+    name: str = "fake-embedder"
+    dim: int = FAKE_EMBED_DIM
+    device: Literal["cuda", "cpu"] = "cpu"
+    batch_size: int = 16
+    calls: list[EmbedCall] = field(default_factory=list)
+    batches: list[int] = field(default_factory=list)
+    closed: bool = False
+
+    def count_tokens(self, text: str) -> int:
+        return len(text.split()) + 2
+
+    def embed_query(self, text: str) -> np.ndarray:
+        self._check_open()
+        self.calls.append(EmbedCall("query", (text,), 1))
+        return self._vector(text)
+
+    def embed_passages(
+        self,
+        texts: Sequence[str],
+        *,
+        batch_size: int | None = None,  # None: the current size, 16 (as OnnxEmbedder)
+        cancel: Any = None,
+        on_batch_reduced: Callable[[int], None] | None = None,
+    ) -> np.ndarray:
+        self._check_open()
+        if batch_size is None:
+            batch_size = self.batch_size
+        if batch_size < 1:
+            raise ValueError("batch_size must be at least 1")
+        self.calls.append(EmbedCall("passages", tuple(texts), batch_size))
+        out = np.zeros((len(texts), self.dim), dtype=np.float32)
+        for start in range(0, len(texts), batch_size):
+            if cancel is not None and cancel.is_set():
+                raise IngestCancelled("embedding cancelled")
+            batch = texts[start : start + batch_size]
+            self.batches.append(len(batch))
+            for i, text in enumerate(batch, start):
+                out[i] = self._vector(text)
+        return out
+
+    def close(self) -> None:
+        self.closed = True
+
+    def _check_open(self) -> None:
+        if self.closed:
+            raise RuntimeError("FakeEmbedder is closed")
+
+    def _vector(self, text: str) -> np.ndarray:
+        if self.count_tokens(text) > FAKE_MAX_LENGTH:
+            raise ValueError(f"text has more than {FAKE_MAX_LENGTH} tokens")
+        v = np.zeros(self.dim, dtype=np.float64)
+        for token in _TOKEN.findall(text.casefold()):
+            digest = hashlib.blake2b(token.encode("utf-8"), digest_size=8).digest()
+            v[int.from_bytes(digest, "little") % self.dim] += 1.0
+        norm = np.linalg.norm(v)
+        if norm > 0:
+            v /= norm
+        return v.astype(np.float32)

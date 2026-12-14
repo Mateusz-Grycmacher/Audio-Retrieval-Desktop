@@ -1,0 +1,167 @@
+{
+  "version": "1.0",
+  "truncation": null,
+  "padding": null,
+  "added_tokens": [
+    {
+      "id": 0,
+      "content": "<s>",
+      "single_word": false,
+      "lstrip": false,
+      "rstrip": false,
+      "normalized": false,
+      "special": true
+    },
+    {
+      "id": 1,
+      "content": "<pad>",
+      "single_word": false,
+      "lstrip": false,
+      "rstrip": false,
+      "normalized": false,
+      "special": true
+    },
+    {
+      "id": 2,
+      "content": "</s>",
+      "single_word": false,
+      "lstrip": false,
+      "rstrip": false,
+      "normalized": false,
+      "special": true
+    },
+    {
+      "id": 3,
+      "content": "<unk>",
+      "single_word": false,
+      "lstrip": false,
+      "rstrip": false,
+      "normalized": false,
+      "special": true
+    }
+  ],
+  "normalizer": null,
+  "pre_tokenizer": {
+    "type": "WhitespaceSplit"
+  },
+  "post_processor": {
+    "type": "TemplateProcessing",
+    "single": [
+      {
+        "SpecialToken": {
+          "id": "<s>",
+          "type_id": 0
+        }
+      },
+      {
+        "Sequence": {
+          "id": "A",
+          "type_id": 0
+        }
+      },
+      {
+        "SpecialToken": {
+          "id": "</s>",
+          "type_id": 0
+        }
+      }
+    ],
+    "pair": [
+      {
+        "Sequence": {
+          "id": "A",
+          "type_id": 0
+        }
+      },
+      {
+        "Sequence": {
+          "id": "B",
+          "type_id": 1
+        }
+      }
+    ],
+    "special_tokens": {
+      "</s>": {
+        "id": "</s>",
+        "ids": [
+          2
+        ],
+        "tokens": [
+          "</s>"
+        ]
+      },
+      "<s>": {
+        "id": "<s>",
+        "ids": [
+          0
+        ],
+        "tokens": [
+          "<s>"
+        ]
+      }
+    }
+  },
+  "decoder": null,
+  "model": {
+    "type": "WordLevel",
+    "vocab": {
+      "<s>": 0,
+      "<pad>": 1,
+      "</s>": 2,
+      "<unk>": 3,
+      "zapytanie:": 4,
+      "wykład": 5,
+      "sesja": 6,
+      "pomiar": 7,
+      "wynik": 8,
+      "metoda": 9,
+      "próba": 10,
+      "zbiór": 11,
+      "wartość": 12,
+      "funkcja": 13,
+      "przykład": 14,
+      "zadanie": 15,
+      "dowód": 16,
+      "twierdzenie": 17,
+      "liczba": 18,
+      "macierz": 19,
+      "wektor": 20,
+      "przestrzeń": 21,
+      "granica": 22,
+      "całka": 23,
+      "pochodna": 24,
+      "szereg": 25,
+      "ciąg": 26,
+      "zbieżność": 27,
+      "równanie": 28,
+      "układ": 29,
+      "rozwiązanie": 30,
+      "warunek": 31,
+      "założenie": 32,
+      "wniosek": 33,
+      "definicja": 34,
+      "własność": 35,
+      "kolejny": 36,
+      "pierwszy": 37,
+      "drugi": 38,
+      "trzeci": 39,
+      "ostatni": 40,
+      "duży": 41,
+      "mały": 42,
+      "prosty": 43,
+      "złożony": 44,
+      "ważny": 45,
+      "teraz": 46,
+      "potem": 47,
+      "dlatego": 48,
+      "jednak": 49,
+      "oraz": 50,
+      "albo": 51,
+      "jest": 52,
+      "mamy": 53,
+      "widać": 54,
+      "liczymy": 55
+    },
+    "unk_token": "<unk>"
+  }
+}

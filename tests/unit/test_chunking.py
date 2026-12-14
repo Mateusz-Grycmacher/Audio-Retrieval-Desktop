@@ -19,6 +19,8 @@ from hypothesis import strategies as st
 
 from ard.core.config import ChunkingConfig
 from ard.core.db.types import ChunkIn, SegmentRow, Word
+from ard.core.models import onnx as onnx_mod
+from ard.ingest import chunking
 from ard.ingest.chunking import (
     ALGORITHM,
     MAX_TOKENS,
@@ -831,3 +833,115 @@ def test_params_json_negative_zero_equals_zero() -> None:
 def test_params_json_rejects_non_integral_word_counts() -> None:
     with pytest.raises(ValueError, match="target_words"):
         params_json(dataclasses.replace(DEFAULTS, target_words=180.7))  # type: ignore[arg-type]
+
+
+# --- make_context (LLD §6.3) --------------------------------------------------------------
+# Reached through the module attribute, so a missing name fails only these tests.
+
+
+def count_chars(text: str) -> int:
+    """A tokenizer stand-in where every character is one token (no special tokens)."""
+    return len(text)
+
+
+def split_context(context: str) -> tuple[str, str]:
+    """`"<session> / <file>: "` -> (session, file); asserts the structure."""
+    assert context.endswith(": "), context
+    session, sep, file_name = context[:-2].partition(" / ")
+    assert sep == " / ", context
+    return session, file_name
+
+
+def assert_shortened(part: str, original: str) -> None:
+    assert part.endswith("…"), part
+    assert len(part) >= 2, part  # at least one character kept, plus the ellipsis
+    assert original.startswith(part[:-1]), (part, original)
+    assert len(part) <= len(original), (part, original)
+
+
+def test_chunking_token_limits_match_lld() -> None:
+    assert chunking.MAX_TOKENS == onnx_mod.MAX_LENGTH == 512
+    assert chunking.CONTEXT_MAX_TOKENS == 64
+
+
+@pytest.mark.parametrize(
+    ("session", "file_name"),
+    [("sesja01", "nagranie_03.avi"), ("Sesja 2", "wykład część 1.mp4"), ("a", "b")],
+)
+def test_make_context_short_names_give_session_slash_file_colon(
+    session: str, file_name: str
+) -> None:
+    assert chunking.make_context(session, file_name, count_words) == f"{session} / {file_name}: "
+
+
+def test_make_context_exactly_at_limit_is_not_shortened() -> None:
+    session, file_name = "s" * 30, "f" * (chunking.CONTEXT_MAX_TOKENS - 30 - 5)
+    expected = f"{session} / {file_name}: "
+    assert len(expected) == chunking.CONTEXT_MAX_TOKENS
+    assert chunking.make_context(session, file_name, count_chars) == expected
+
+
+def test_make_context_shortens_only_the_longer_name_when_that_suffices() -> None:
+    session, file_name = "sesja_" + "x" * 120, "plik.avi"
+    result = chunking.make_context(session, file_name, count_chars)
+    assert count_chars(result) <= chunking.CONTEXT_MAX_TOKENS
+    s, f = split_context(result)
+    assert f == file_name
+    assert_shortened(s, session)
+
+
+def test_make_context_shortens_long_file_name_when_it_is_the_longer() -> None:
+    session, file_name = "sesja01", "nagranie_" + "y" * 150 + ".avi"
+    result = chunking.make_context(session, file_name, count_chars)
+    assert count_chars(result) <= chunking.CONTEXT_MAX_TOKENS
+    s, f = split_context(result)
+    assert s == session
+    assert_shortened(f, file_name)
+
+
+def test_make_context_shortens_both_long_names_evenly() -> None:
+    session, file_name = "s" * 100, "f" * 90
+    result = chunking.make_context(session, file_name, count_chars)
+    assert count_chars(result) <= chunking.CONTEXT_MAX_TOKENS
+    s, f = split_context(result)
+    assert_shortened(s, session)
+    assert_shortened(f, file_name)
+    assert abs(len(s) - len(f)) <= 1  # the longer one is always shortened next
+
+
+def test_make_context_shortens_no_more_than_needed() -> None:
+    result = chunking.make_context("s" * 100, "f" * 90, count_chars)
+    assert count_chars(result) >= chunking.CONTEXT_MAX_TOKENS - 2
+
+
+def test_make_context_counts_with_the_passed_counter() -> None:
+    """Few words but many characters: fits by words, so a word counter keeps the names."""
+    session, file_name = "s" * 100, "f" * 90
+    assert chunking.make_context(session, file_name, count_words) == f"{session} / {file_name}: "
+    seen: list[str] = []
+
+    def recording(text: str) -> int:
+        seen.append(text)
+        return count_chars(text)
+
+    result = chunking.make_context(session, file_name, recording)
+    assert result != f"{session} / {file_name}: "
+    assert seen
+    assert result in seen  # the returned context was checked with the given counter
+
+
+def test_make_context_keeps_one_character_of_each_name_when_nothing_fits() -> None:
+    session, file_name = "Sesja_długa", "Plik_długi.avi"
+    result = chunking.make_context(session, file_name, lambda _text: 10_000)
+    s, f = split_context(result)
+    assert s in (session[0], session[0] + "…")
+    assert f in (file_name[0], file_name[0] + "…")
+
+
+def test_make_context_shortens_names_with_polish_letters_by_characters() -> None:
+    session, file_name = "Ćwiczenia_źródła_" * 6, "żółć_" * 20 + ".avi"
+    result = chunking.make_context(session, file_name, count_chars)
+    assert count_chars(result) <= chunking.CONTEXT_MAX_TOKENS
+    s, f = split_context(result)
+    assert_shortened(s, session)
+    assert_shortened(f, file_name)

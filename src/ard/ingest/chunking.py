@@ -16,19 +16,23 @@ from dataclasses import dataclass
 
 from ard.core.config import ChunkingConfig
 from ard.core.db.types import ChunkIn, SegmentRow
+from ard.core.models.onnx import MAX_LENGTH
 
 __all__ = [
     "ALGORITHM",
+    "CONTEXT_MAX_TOKENS",
     "MAX_TOKENS",
     "ChunkReport",
     "Stats",
     "chunk_report",
     "make_chunks",
+    "make_context",
     "params_json",
 ]
 
 ALGORITHM = 1  # raised by hand whenever the chunking behaviour changes (ADR-0031)
-MAX_TOKENS = 512  # embedding model limit, including the context and the special tokens
+MAX_TOKENS = MAX_LENGTH  # embedding model limit, including the context and the special tokens
+CONTEXT_MAX_TOKENS = 64  # the context prefix never takes more of the budget
 
 _SENTENCE_END = re.compile(r"[.?!…][\"”»)\]]*$")
 
@@ -47,6 +51,24 @@ def params_json(params: ChunkingConfig) -> str:
             data[key] = float(value) + 0.0  # -0.0 -> 0.0
     data["algorithm"] = ALGORITHM
     return json.dumps(data, sort_keys=True, separators=(",", ":"))
+
+
+def make_context(session: str, file_name: str, count_tokens: Callable[[str], int]) -> str:
+    """``"<session> / <file_name>: "``, names shortened until it fits CONTEXT_MAX_TOKENS."""
+    names = [session, file_name]
+
+    def build() -> str:
+        return f"{names[0]} / {names[1]}: "
+
+    while count_tokens(build()) > CONTEXT_MAX_TOKENS:
+        bare = [n.removesuffix("…") for n in names]
+        longer = 0 if len(bare[0]) >= len(bare[1]) else 1
+        if len(bare[longer]) <= 1:
+            longer = 1 - longer
+            if len(bare[longer]) <= 1:
+                break  # both at one character: nothing left to shorten
+        names[longer] = bare[longer][:-1] + "…"
+    return build()
 
 
 @dataclass(frozen=True)

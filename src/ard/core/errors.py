@@ -145,6 +145,10 @@ class AsrFailed(IngestError):
     code = "ingest.asr"
 
 
+class EmbeddingFailed(IngestError):
+    code = "ingest.embedding"
+
+
 class GpuFailure(IngestError):
     code = "ingest.gpu_failure"
 

@@ -50,6 +50,7 @@ ERROR_MESSAGES: dict[str, str] = {
     ),
     "ingest.audio_decode": "Nie udało się odczytać dźwięku z nagrania.",
     "ingest.asr": "Transkrypcja nagrania nie powiodła się.",
+    "ingest.embedding": "Przygotowanie nagrania do wyszukiwania nie powiodło się.",
     "ingest.gpu_failure": "Błąd karty graficznej podczas indeksowania.",
     "ingest.scan_cancelled": "Skanowanie folderu źródłowego przerwano.",
 }
