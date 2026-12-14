@@ -2271,6 +2271,55 @@ queries:
 - **Network:** the Ollama client connects only to `localhost`; the tool refuses any other host.
 - **GPU:** Ollama and the app's models share the GPU. `run.py` checks that the Ollama container holds no model in VRAM (Ollama API `/api/ps`) before a GPU run, and asks to unload it otherwise.
 
+## 13. Synthetic lecture set (`tools/dataset`) `[design]`
+
+Dev machine only (ADR-0019). Builds short Polish lectures with exact reference transcripts, PDF scripts and labelled queries. The code and the lecture texts are in git; the built set is not: it is the asset of the GitHub release `testdata-v<N>`. `ard.*` never imports `tools` (§12). The tool has no tests of its own (ADR-0012); it checks what it builds.
+
+### 13.1 Content
+
+- **Six lectures of about 5 minutes in four sessions:** databases (2), electrical engineering (2), biology (1), medicine (1). The texts are invented, so are the people in them, except for names that belong to general knowledge (units, laws). Nothing comes from client sources (ADR-0011).
+- **Voices:** Piper `pl_PL-darkman-medium` and `pl_PL-mc_speech-medium` (trained on CC0 data), for the lecturer and for the audience. **Sounds:** synthesized, or CC0 clips listed with their source in `sources.toml`.
+- **Disturbances last through the whole recording:** an event every 4–9 s (coughs, knocks, whispers, chairs, laughter), a tempo factor of 0.78–1.28 and a microphone distance of 5 cm–1 m drawn for every sentence, a slow change of loudness inside it, room noise.
+- **Formats:** AVI with MP3 of a constant and a variable bit rate and with PCM; one file without an index. A damaged file is not part of the set: a test damages a copy.
+
+### 13.2 Sources and layout
+
+```
+tools/dataset/
+├── __main__.py      # `python -m tools.dataset build | pack | publish`
+├── lecture.py       # reads lectures/*.toml: passages, `{written|spoken}`, terms, queries
+├── sound.py         # generated sounds, room, microphone distance, CC0 clips
+├── build.py         # speech, timeline, AVI, PDF, reference files
+├── publish.py       # archive, tests/dataset.toml, GitHub release
+├── sources.toml     # voices and clips: URL, licence, SHA-256
+├── README.md
+└── lectures/*.toml
+```
+
+- The tool downloads nothing. The voices and clips are fetched by hand from the addresses in `sources.toml` into one folder, and a file with another SHA-256 is refused.
+- **`{written|spoken}`** in a sentence separates the spelling of the transcript and the PDF from what is read to the voice (`{230 V|dwieście trzydzieści woltów}`).
+- A query names the passage it looks for by the first and the last sentence of the range (a fragment that occurs in exactly one sentence); the times come from the timeline.
+- Every lecture has a seed for the events, tempo and distances. Speech synthesis itself is not reproducible bit for bit, so a rebuilt set is a new version.
+
+### 13.3 The built set
+
+```
+root/<session>/*.avi, skrypt_*.pdf      # a source folder as the application expects it
+reference/<session>/<lecture>.json      # {"rel_path", "duration_s", "sentences": [{"start_s", "end_s", "text", "spoken"}], "events": […]}
+reference/queries.yaml                  # the format of §12.2 (written as JSON, which is valid YAML)
+LICENSE.txt, manifest.json              # sources; SHA-256 of every file
+```
+
+- `source` of the queries is `synthetic`. About ten per lecture, of every type.
+- The fake ASR of the end-to-end test (S13) replays `sentences`.
+- The PDF holds the text of the lecture in headings and paragraphs, and a glossary of its terms.
+
+### 13.4 Publishing
+
+- **Review first:** the user checks one complete lecture before the others are made, and all of them before the set is published.
+- `pack` writes `ARD-testdata-v<N>.zip`. `publish`, run on the dev machine after the user's consent, creates the release `testdata-v<N>` (not marked as the latest) with the archive and writes `tests/dataset.toml` (version, URL, size, SHA-256). A published version is never replaced: a correction is a new version.
+- CI downloads the archive named in `tests/dataset.toml`, verifies the SHA-256 and caches it by that checksum. Tests find the unpacked set through `ARD_TEST_DATASET`; they are skipped with a reason when it is not set.
+
 ---
 
 ## Change history
@@ -2344,3 +2393,4 @@ queries:
 | 2026-12-14 | M2 S10: §6.1 worker process implemented (`run_stage`, `ModelLoader`, `StageRunner`, `Log`, `WorkerCrashed`): a one-way pipe instead of a queue, parent watcher, escalation, restart after a crash; §9.1, §9.3 worker logging (`logs.py`), §9.4; §10, §10.2–§10.4 tests (`tests/workers.py`); §3.4 CUDA libraries loaded in `ModelLoader`; §4.2 callers; §5.3 interruption through `StageRunner`; §6.4 the process-crash class |
 | 2026-12-14 | M2 S11: §6.6 command line implemented (`plan_job`, `index_quality`, `ard.cli`, exit codes, Ctrl+C, `ard rechunk` into a copy); §6.1 `IngestJob.require_gpu`, `asr_role` (ADR-0035); §6.2 an unlisted session no longer hides missing recordings of others; §6.3 `measure_chunks`, `summarize`, `context_of`; §4.4 `list_chunks`; §4.6 `copy_db`; §5.4 `token_counter`; §9.3 `setup_logging`; §1, §4.2, §6.4, §6.5, §8.1, §9, §10, §10.2, §10.3, §11.0; review fixes: workers started without Ctrl+C (§3.4 `children_without_ctrl_c`, §6.1), lost output tolerated, log rotation with several processes |
 | 2026-12-14 | §6.6 no lock for the use of models in the commands (ADR-0036) |
+| 2026-12-14 | §13 new: synthetic lecture set designed (content, sources, layout, publishing from the dev machine) (ADR-0019) |
