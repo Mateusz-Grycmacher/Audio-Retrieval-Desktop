@@ -2108,7 +2108,7 @@ Exists: the project, dependencies and tool configuration (§11.0), the version l
 - The CUDA 12 runtime comes from the `nvidia-*-cu12` wheels (`cuda-runtime`, `cublas`, `cudnn` 9, `cufft`, `curand`). `onnxruntime-gpu` is pinned to `>=1.26,<1.27`, the last PyPI build for CUDA 12 (1.27+ require CUDA 13; ADR-0016). The libraries must be loaded before a CUDA session is created: `platform.current().prepare_cuda_libs()` (§3.4). `detect_device` (§5.1) calls it when the GPU and driver qualify; the worker and the CLI call it this way, the GUI startup does not yet.
 - `faster-whisper` depends on the CPU-only `onnxruntime`, which installs the same import package as `onnxruntime-gpu` and would overwrite it. It is removed with a uv override (`override-dependencies = ["onnxruntime; sys_platform == 'never'"]`); `onnxruntime-gpu` provides both the CUDA and the CPU execution providers.
 - `[tool.uv] required-environments` lists Linux x86_64 and Windows AMD64, so the lock file only contains versions with wheels for both platforms. `nvidia-cublas-cu12` is held below 12.9.3 (12.9.3.x has no Windows wheel), so both platforms use the same CUDA libraries (HLD §8.2).
-- Dependency groups (never bundled): `dev` (tests, `ruff`, `mypy`, `import-linter`; installed by default), `build` (`pyinstaller`, §11.2), `release` (`python-semantic-release`, §10.7), `eval` (§12), `spike` (CPU `torch` from the PyTorch CPU index, `transformers`, `onnx`, `pyinstaller`; ONNX export uses `torch.onnx.export` directly; used by `spikes/` and the model pack builder).
+- Dependency groups (never bundled): `dev` (tests, `ruff`, `mypy`, `import-linter`; installed by default), `build` (`pyinstaller`, §11.2), `release` (`python-semantic-release`, §10.7), `eval` (§12), `dataset` (`piper-tts`, `scipy`, `fpdf2`; §13), `spike` (CPU `torch` from the PyTorch CPU index, `transformers`, `onnx`, `pyinstaller`; ONNX export uses `torch.onnx.export` directly; used by `spikes/` and the model pack builder).
 - Tool configuration in `pyproject.toml`: pytest and coverage (§10.1), `ruff` (Markdown excluded), `mypy --strict` on `ard`, `import-linter` (§1, §12), python-semantic-release (§10.7).
 
 ### 11.1 Versions and compatibility (ADR-0008) `[in progress]`
@@ -2271,9 +2271,9 @@ queries:
 - **Network:** the Ollama client connects only to `localhost`; the tool refuses any other host.
 - **GPU:** Ollama and the app's models share the GPU. `run.py` checks that the Ollama container holds no model in VRAM (Ollama API `/api/ps`) before a GPU run, and asks to unload it otherwise.
 
-## 13. Synthetic lecture set (`tools/dataset`) `[design]`
+## 13. Synthetic lecture set (`tools/dataset`) `[in progress]`
 
-Dev machine only (ADR-0019). Builds short Polish lectures with exact reference transcripts, PDF scripts and labelled queries. The code and the lecture texts are in git; the built set is not: it is the asset of the GitHub release `testdata-v<N>`. `ard.*` never imports `tools` (§12). The tool has no tests of its own (ADR-0012); it checks what it builds.
+Dev machine only (ADR-0019). Builds short Polish lectures with exact reference transcripts, PDF scripts and labelled queries. The code and the lecture texts are in git; the built set is not: it is the asset of the GitHub release `testdata-v<N>`. `ard.*` never imports `tools` (§12). The tool has no tests of its own (ADR-0012). Missing: five lectures (one of six exists), `publish.py` with the commands `pack` and `publish`, `tests/dataset.toml` and the download in CI.
 
 ### 13.1 Content
 
@@ -2288,6 +2288,7 @@ Dev machine only (ADR-0019). Builds short Polish lectures with exact reference t
 tools/dataset/
 ├── __main__.py      # `python -m tools.dataset build | pack | publish`
 ├── lecture.py       # reads lectures/*.toml: passages, `{written|spoken}`, terms, queries
+├── LICENSE.txt      # copied into the set
 ├── sound.py         # generated sounds, room, microphone distance, CC0 clips
 ├── build.py         # speech, timeline, AVI, PDF, reference files
 ├── publish.py       # archive, tests/dataset.toml, GitHub release
@@ -2299,13 +2300,14 @@ tools/dataset/
 - The tool downloads nothing. The voices and clips are fetched by hand from the addresses in `sources.toml` into one folder, and a file with another SHA-256 is refused.
 - **`{written|spoken}`** in a sentence separates the spelling of the transcript and the PDF from what is read to the voice (`{230 V|dwieście trzydzieści woltów}`).
 - A query names the passage it looks for by the first and the last sentence of the range (a fragment that occurs in exactly one sentence); the times come from the timeline.
+- One question of a passage can get an `answer` from the audience, heard from afar; it is part of the reference.
 - Every lecture has a seed for the events, tempo and distances. Speech synthesis itself is not reproducible bit for bit, so a rebuilt set is a new version.
 
 ### 13.3 The built set
 
 ```
 root/<session>/*.avi, skrypt_*.pdf      # a source folder as the application expects it
-reference/<session>/<lecture>.json      # {"rel_path", "duration_s", "sentences": [{"start_s", "end_s", "text", "spoken"}], "events": […]}
+reference/<session>/<lecture>.json      # {"rel_path", "duration_s", "sentences": [{"start_s", "end_s", "text", "spoken", "speaker": "lecturer" | "audience"}], "events": […]}
 reference/queries.yaml                  # the format of §12.2 (written as JSON, which is valid YAML)
 LICENSE.txt, manifest.json              # sources; SHA-256 of every file
 ```
@@ -2394,3 +2396,4 @@ LICENSE.txt, manifest.json              # sources; SHA-256 of every file
 | 2026-12-14 | M2 S11: §6.6 command line implemented (`plan_job`, `index_quality`, `ard.cli`, exit codes, Ctrl+C, `ard rechunk` into a copy); §6.1 `IngestJob.require_gpu`, `asr_role` (ADR-0035); §6.2 an unlisted session no longer hides missing recordings of others; §6.3 `measure_chunks`, `summarize`, `context_of`; §4.4 `list_chunks`; §4.6 `copy_db`; §5.4 `token_counter`; §9.3 `setup_logging`; §1, §4.2, §6.4, §6.5, §8.1, §9, §10, §10.2, §10.3, §11.0; review fixes: workers started without Ctrl+C (§3.4 `children_without_ctrl_c`, §6.1), lost output tolerated, log rotation with several processes |
 | 2026-12-14 | §6.6 no lock for the use of models in the commands (ADR-0036) |
 | 2026-12-14 | §13 new: synthetic lecture set designed (content, sources, layout, publishing from the dev machine) (ADR-0019) |
+| 2026-12-14 | M2 S12 (in progress): §13 generator and the first lecture (`build`), `speaker` in the reference files; §11.0 `dataset` dependency group |

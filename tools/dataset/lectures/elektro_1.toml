@@ -1,0 +1,180 @@
+# Invented lecture (LLD §13.1). `{written|spoken}`: spelling of the transcript | words for the voice.
+session = "Elektrotechnika"
+file = "transformator.avi"
+title = "Transformator: budowa, straty i próby"
+voice = "darkman"
+seed = 41
+audio = "mp3_cbr"          # mp3_cbr | mp3_vbr | pcm
+index = true               # false: an AVI without its index
+
+[[passages]]
+heading = "Wprowadzenie"
+sentences = [
+  "Dzień dobry, proszę zajmować miejsca, zaczynamy.",
+  "Ostatnio skończyliśmy na obwodach magnetycznych i na prawie przepływu.",
+  "Dzisiaj zbudujemy z tego pierwszą maszynę elektryczną, czyli transformator.",
+  "Omówimy zasadę działania, straty oraz dwie próby, które wykonacie sami w laboratorium.",
+]
+
+[[passages]]
+heading = "Zasada działania"
+sentences = [
+  "Transformator nie ma żadnych części ruchomych.",
+  "Składa się z rdzenia i co najmniej dwóch uzwojeń, które nie są ze sobą połączone elektrycznie.",
+  "Prąd przemienny w uzwojeniu pierwotnym wytwarza w rdzeniu zmienny strumień magnetyczny.",
+  "Zgodnie z prawem Faradaya ten strumień indukuje napięcie w uzwojeniu wtórnym.",
+  "Dlaczego transformator nie działa przy prądzie stałym?",
+  "Dokładnie, stały strumień niczego nie indukuje, a uzwojenie pierwotne po prostu by się spaliło.",
+]
+answer = "Bo strumień się nie zmienia."
+
+[[passages]]
+heading = "Przekładnia"
+sentences = [
+  "Stosunek napięć jest równy stosunkowi liczby zwojów i nazywamy go przekładnią.",
+  "Weźmy przykład: uzwojenie pierwotne ma tysiąc zwojów, a wtórne sto.",
+  "Przy zasilaniu napięciem {230 V|dwieście trzydzieści woltów} na wyjściu dostaniemy {23 V|dwadzieścia trzy wolty}.",
+  "Prądy zachowują się odwrotnie, więc po stronie niższego napięcia płynie prąd dziesięć razy większy.",
+  "Dlatego uzwojenie dolnego napięcia nawija się grubszym drutem.",
+]
+
+[[passages]]
+heading = "Dlaczego przesyłamy energię wysokim napięciem"
+sentences = [
+  "Po co w ogóle zmieniamy napięcie w sieci energetycznej?",
+  "Chodzi o straty w przewodach, które rosną z kwadratem prądu.",
+  "Jeżeli podniesiemy napięcie dziesięciokrotnie, to przy tej samej mocy prąd spadnie dziesięć razy, a straty aż sto razy.",
+  "Dlatego linie najwyższych napięć w Polsce pracują przy {400 kV|czterystu kilowoltach}.",
+  "Do domu energia trafia dopiero po kilku kolejnych transformacjach.",
+]
+answer = "Żeby prąd był mniejszy."
+
+[[passages]]
+heading = "Straty w rdzeniu"
+sentences = [
+  "Przejdźmy do strat, bo to będzie na egzaminie.",
+  "Straty w rdzeniu mają dwie przyczyny: histerezę i prądy wirowe.",
+  "Histereza to opór materiału przed ciągłym przemagnesowywaniem, a jej miarą jest pole pętli histerezy.",
+  "Prądy wirowe, nazywane też prądami Foucaulta, płyną w samym rdzeniu i go nagrzewają.",
+  "Ograniczamy je, składając rdzeń z cienkich, odizolowanych od siebie blach.",
+  "Typowa blacha elektrotechniczna ma grubość około {0,3 mm|trzech dziesiątych milimetra} i zawiera dodatek krzemu.",
+]
+
+[[passages]]
+heading = "Straty w uzwojeniach"
+sentences = [
+  "Drugi rodzaj strat powstaje w uzwojeniach, a praktycy mówią na nie straty w miedzi.",
+  "Zależą one od obciążenia, w przeciwieństwie do strat w rdzeniu, które są prawie stałe.",
+  "Transformator włączony do sieci pobiera więc energię nawet wtedy, gdy nikt z niego nie korzysta.",
+  "Sprawność jest największa wtedy, gdy straty w miedzi zrównają się ze stratami w rdzeniu.",
+  "Duże jednostki osiągają sprawność ponad dziewięćdziesiąt dziewięć procent.",
+]
+
+[[passages]]
+heading = "Próba stanu jałowego"
+sentences = [
+  "Skąd wiemy, ile wynoszą te straty w konkretnym urządzeniu?",
+  "Wykonujemy dwie próby, a pierwsza z nich to próba stanu jałowego.",
+  "Uzwojenie wtórne zostawiamy rozwarte, a pierwotne zasilamy napięciem znamionowym.",
+  "Płynie wtedy niewielki prąd, więc watomierz pokazuje praktycznie same straty w rdzeniu.",
+]
+
+[[passages]]
+heading = "Próba zwarcia"
+sentences = [
+  "Druga to próba zwarcia pomiarowego.",
+  "Tym razem uzwojenie wtórne zwieramy, a napięcie zasilania podnosimy powoli od zera.",
+  "Zatrzymujemy się, kiedy w uzwojeniach popłynie prąd znamionowy.",
+  "To napięcie nazywamy napięciem zwarcia i zwykle wynosi ono kilka procent napięcia znamionowego.",
+  "Uwaga, gdyby ktoś podał od razu pełne napięcie, prąd przekroczyłby dopuszczalną wartość kilkanaście razy.",
+  "Watomierz pokazuje teraz straty w miedzi, bo strumień w rdzeniu jest bardzo mały.",
+]
+
+[[passages]]
+heading = "Autotransformator i zakończenie"
+sentences = [
+  "Na koniec ciekawostka, czyli autotransformator.",
+  "Ma on tylko jedno uzwojenie z odczepem, dzięki czemu jest lżejszy i tańszy.",
+  "Płacimy za to brakiem izolacji między wejściem a wyjściem, więc nie wolno go używać do zasilania zabawek.",
+  "Na laboratorium proszę przynieść protokoły i kalkulatory.",
+  "Na dzisiaj to wszystko, dziękuję państwu.",
+]
+
+[terms]
+"przekładnia" = "stosunek liczby zwojów uzwojenia pierwotnego i wtórnego"
+"uzwojenie pierwotne" = "uzwojenie, do którego doprowadzamy energię"
+"uzwojenie wtórne" = "uzwojenie, z którego energię odbiera obciążenie"
+"histereza" = "zależność namagnesowania materiału od jego wcześniejszych stanów"
+"prądy wirowe" = "prądy indukowane w rdzeniu, nazywane prądami Foucaulta"
+"blacha elektrotechniczna" = "cienka blacha stalowa z dodatkiem krzemu, z której składa się rdzeń"
+"próba stanu jałowego" = "pomiar strat w rdzeniu przy rozwartym uzwojeniu wtórnym"
+"próba zwarcia" = "pomiar strat w uzwojeniach przy zwartym uzwojeniu wtórnym"
+"napięcie zwarcia" = "napięcie, przy którym w zwartym transformatorze płynie prąd znamionowy"
+"autotransformator" = "transformator z jednym uzwojeniem i odczepem"
+
+# type: term | name | phrase | descriptive. `from`/`to`: fragments of the first and last sentence.
+[[queries]]
+type = "term"
+text = "autotransformator"
+from = "czyli autotransformator"
+to = "brakiem izolacji"
+
+[[queries]]
+type = "term"
+text = "napięcie zwarcia"
+from = "próba zwarcia pomiarowego"
+to = "kilka procent napięcia znamionowego"
+
+[[queries]]
+type = "term"
+text = "pętla histerezy"
+from = "Histereza to opór"
+to = "Histereza to opór"
+
+[[queries]]
+type = "name"
+text = "prądy Foucaulta"
+from = "nazywane też prądami Foucaulta"
+to = "odizolowanych od siebie blach"
+
+[[queries]]
+type = "name"
+text = "prawo Faradaya"
+from = "Prąd przemienny w uzwojeniu"
+to = "Zgodnie z prawem Faradaya"
+
+[[queries]]
+type = "phrase"
+text = "straty w miedzi"
+from = "mówią na nie straty w miedzi"
+to = "zrównają się ze stratami"
+
+[[queries]]
+type = "phrase"
+text = "linia 400 kV"
+from = "Dlatego linie najwyższych napięć"
+to = "Dlatego linie najwyższych napięć"
+
+[[queries]]
+type = "descriptive"
+text = "dlaczego prąd przesyła się wysokim napięciem"
+from = "Po co w ogóle zmieniamy"
+to = "Dlatego linie najwyższych napięć"
+
+[[queries]]
+type = "descriptive"
+text = "czemu transformator zużywa energię, gdy nic nie jest podłączone"
+from = "Zależą one od obciążenia"
+to = "nikt z niego nie korzysta"
+
+[[queries]]
+type = "descriptive"
+text = "jak zmierzyć straty w rdzeniu"
+from = "Skąd wiemy, ile wynoszą"
+to = "same straty w rdzeniu"
+
+[[queries]]
+type = "descriptive"
+text = "co się stanie po podłączeniu transformatora do prądu stałego"
+from = "nie działa przy prądzie stałym"
+to = "po prostu by się spaliło"

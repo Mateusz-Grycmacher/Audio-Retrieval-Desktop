@@ -1,0 +1,52 @@
+# Files that the generator reads from one folder (`--sources`); it downloads nothing (LLD §13.2).
+# Voices: Piper, trained on CC0 data. Clips: CC0 previews of freesound.org.
+
+["pl_PL-darkman-medium.onnx"]
+url = "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/pl/pl_PL/darkman/medium/pl_PL-darkman-medium.onnx"
+licence = "voice data CC0"
+sha256 = "db505438a5364e8e2e0242c4324130a873ed660dfbe8d9689cef428ffb1b645f"
+
+["pl_PL-darkman-medium.onnx.json"]
+url = "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/pl/pl_PL/darkman/medium/pl_PL-darkman-medium.onnx.json"
+licence = "voice data CC0"
+sha256 = "70f999f11fa8ad13d3ef779041ee93c9f38be5abdbacdfad42449712fe91c81b"
+
+["pl_PL-mc_speech-medium.onnx"]
+url = "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/pl/pl_PL/mc_speech/medium/pl_PL-mc_speech-medium.onnx"
+licence = "voice data CC0"
+sha256 = "a6b043358bc81e6c111a5140606a21959ce7f34969b8b7207f62869787cc3907"
+
+["pl_PL-mc_speech-medium.onnx.json"]
+url = "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/pl/pl_PL/mc_speech/medium/pl_PL-mc_speech-medium.onnx.json"
+licence = "voice data CC0"
+sha256 = "b8bb11228e15c505219846a88fdc129e93f57e774ed7f9bac263156d1aa3d324"
+
+["applause_614437.mp3"]
+url = "https://freesound.org/people/michaelbesaw/sounds/614437/"
+licence = "CC0"
+sha256 = "45273e6a6008a0cbf36cee9f60ce7c89af0952d4f69cb829852b452a052829f6"
+
+["cough_151217.mp3"]
+url = "https://freesound.org/people/OwlStorm/sounds/151217/"
+licence = "CC0"
+sha256 = "2ab8acd6782029959de12ce5d791b556247580d368e5314764fd33a53d682eb1"
+
+["cough_650914.mp3"]
+url = "https://freesound.org/people/frenkfurth/sounds/650914/"
+licence = "CC0"
+sha256 = "7d2767e794178ee8c785389279a1acba4d2d4734d49363a0e1f56a150163033e"
+
+["laugh_452750.mp3"]
+url = "https://freesound.org/people/schots/sounds/452750/"
+licence = "CC0"
+sha256 = "0886b1a1bcc7e1f3ed98c455bf5cc4f9fe5e1372bb19e77faf787affdd8e24fb"
+
+["laugh_581528.mp3"]
+url = "https://freesound.org/people/HowardV/sounds/581528/"
+licence = "CC0"
+sha256 = "951a8d0076c6578385fce794c4ad5a88001b57f9d4b19aa7900ae36abee6a836"
+
+["sneeze_167642.mp3"]
+url = "https://freesound.org/people/SoundCollectah/sounds/167642/"
+licence = "CC0"
+sha256 = "5b1969b3492d60e8ed5e15c42ac8f5bb25b654ef00b71eee17ab0198fa926135"

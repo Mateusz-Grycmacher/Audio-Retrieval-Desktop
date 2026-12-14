@@ -58,6 +58,12 @@ eval = [
   "pyyaml>=6",
   "ollama>=0.4",
 ]
+# Synthetic lecture set (LLD §13): speech, sound effects, PDF scripts; never bundled.
+dataset = [
+  "piper-tts>=1.3",
+  "scipy>=1.14",
+  "fpdf2>=2.8",
+]
 # Packaging (LLD §11.2): PyInstaller for build/ard.spec; never bundled.
 build = [
   "pyinstaller>=6.11",
@@ -139,6 +145,7 @@ ignore = []
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101"]
 "spikes/**" = ["S101", "T201"]
+"tools/**" = ["S101"]
 
 [tool.mypy]
 python_version = "3.12"
