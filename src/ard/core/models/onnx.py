@@ -34,6 +34,7 @@ __all__ = [
     "Embedder",
     "OnnxEmbedder",
     "is_out_of_memory",
+    "token_counter",
 ]
 
 log = logging.getLogger(__name__)
@@ -100,6 +101,29 @@ def _normalize(vectors: Vectors) -> Vectors:
     return (vectors / norms).astype(np.float32, copy=False)
 
 
+def token_counter(model_dir: Path) -> Callable[[str], int]:
+    """``OnnxEmbedder.count_tokens`` without loading the model."""
+    path = model_dir / _TOKENIZER_FILE
+    if not path.is_file():
+        raise ModelMissing(f"embedding model file missing: {path.name}", role="embedding")
+    try:
+        tokenizer = _load_tokenizer(path)
+    except Exception as exc:
+        raise ModelInitFailed(f"cannot load the tokenizer: {exc}") from None
+    return lambda text: len(tokenizer.encode(text).ids)
+
+
+def _load_tokenizer(path: Path) -> Any:
+    from tokenizers import Tokenizer
+
+    tokenizer: Any = Tokenizer.from_file(str(path))
+    tokenizer.no_truncation()
+    tokenizer.no_padding()
+    if tokenizer.token_to_id(_PAD_TOKEN) != _PAD_ID:
+        raise ValueError(f"the tokenizer's pad token {_PAD_TOKEN} must have id {_PAD_ID}")
+    return tokenizer
+
+
 class OnnxEmbedder:
     """The embedding model on ONNX Runtime with a ``tokenizers`` tokenizer (LLD §5.4)."""
 
@@ -116,13 +140,8 @@ class OnnxEmbedder:
         self._max_batch: int | None = None  # set by the out-of-memory halving
         try:
             import onnxruntime as ort
-            from tokenizers import Tokenizer
 
-            self._tokenizer: Any = Tokenizer.from_file(str(tokenizer))
-            self._tokenizer.no_truncation()
-            self._tokenizer.no_padding()
-            if self._tokenizer.token_to_id(_PAD_TOKEN) != _PAD_ID:
-                raise ValueError(f"the tokenizer's pad token {_PAD_TOKEN} must have id {_PAD_ID}")
+            self._tokenizer: Any = _load_tokenizer(tokenizer)
             if device == "cuda":
                 providers: list[Any] = [
                     ("CUDAExecutionProvider", {"arena_extend_strategy": "kSameAsRequested"}),

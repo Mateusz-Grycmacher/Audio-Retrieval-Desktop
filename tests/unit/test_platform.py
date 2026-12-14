@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import errno
 import os
+import signal
+import subprocess
 import sys
 from collections.abc import Callable, Iterable
 from pathlib import Path
@@ -905,3 +907,32 @@ def test_windows_available_memory_real_system_is_positive_int() -> None:
 def test_windows_available_memory_off_windows_gives_none() -> None:
     # GlobalMemoryStatusEx is unavailable off Windows: the failure gives None, never a crash.
     assert WindowsPlatform().available_memory() is None
+
+
+# --- children without Ctrl+C (M2 S11 review) ----------------------------------------------------
+
+
+@pytest.mark.linux_only
+def test_child_started_without_ctrl_c_never_gets_it() -> None:
+    code = "import os, signal; os.kill(os.getpid(), signal.SIGINT); print('alive')"
+    with LinuxPlatform().children_without_ctrl_c():
+        done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)  # noqa: S603
+    assert (done.returncode, done.stdout.strip()) == (0, "alive"), done.stderr
+
+
+@pytest.mark.linux_only
+def test_ctrl_c_of_the_parent_is_only_delayed() -> None:
+    seen: list[str] = []
+    before = signal.signal(signal.SIGINT, lambda *_: seen.append("SIGINT"))
+    try:
+        with LinuxPlatform().children_without_ctrl_c():
+            os.kill(os.getpid(), signal.SIGINT)
+            assert seen == []
+        assert seen == ["SIGINT"]
+    finally:
+        signal.signal(signal.SIGINT, before)
+
+
+def test_children_without_ctrl_c_works_on_this_system() -> None:
+    with pytest.raises(KeyError), _native()().children_without_ctrl_c():
+        raise KeyError("passes through")

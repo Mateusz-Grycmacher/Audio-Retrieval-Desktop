@@ -972,3 +972,20 @@ def test_apply_stale_move_onto_a_taken_path_is_skipped(
     row = repo.get_recording(conn, rid)
     assert row is not None and row.rel_path == rel("S1/a.avi")
     assert repo.get_recording(conn, other) is not None
+
+
+@pytest.mark.skipif(sys.platform == "win32" or POSIX_ROOT_USER, reason="needs POSIX permissions")
+def test_unlisted_session_hides_no_missing_recording_of_another_session(
+    root: Path, folder: RootFolder, conn: sqlite3.Connection
+) -> None:
+    _write(root, "S1/jest.avi", _content(1))
+    _write(root, "S2/ukryte.avi", _content(2))
+    apply_scan(conn, scan(folder, conn))
+    gone = repo.add_recording(conn, rel("S1/brak.avi"), FileInfo(1, T0, "fp2:" + "1" * 64))
+    locked = root / "S2"
+    locked.chmod(0)
+    try:
+        report = scan(folder, conn)
+    finally:
+        locked.chmod(0o755)
+    assert report.missing == [gone]

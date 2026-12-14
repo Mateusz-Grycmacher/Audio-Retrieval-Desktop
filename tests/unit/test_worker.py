@@ -431,3 +431,29 @@ def test_fallback_to_the_cpu_is_logged_as_a_warning(
     worker.ModelLoader().transcription(lab.job(device="auto"))
     warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
     assert any("synthetic reason" in text for text in warnings)
+
+
+# --- require_gpu (ADR-0035) ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("stage", STAGES)
+def test_required_gpu_that_cannot_be_used_is_a_gpu_failure_and_loads_nothing(
+    lab: Lab, machine: Machine, stage: str
+) -> None:
+    machine.chosen, machine.fallback = "cpu", "no_gpu"
+    with pytest.raises(errors.GpuFailure) as info:
+        getattr(worker.ModelLoader(), stage)(lab.job(device="cuda", require_gpu=True))
+    assert "synthetic reason" in info.value.detail
+    assert (machine.whisper, machine.embedders) == ([], [])
+
+
+@pytest.mark.parametrize("stage", STAGES)
+@pytest.mark.parametrize(("chosen", "required"), [("cpu", False), ("cuda", True)])
+def test_model_is_loaded_when_the_gpu_is_found_or_not_required(
+    lab: Lab, machine: Machine, stage: str, chosen: str, required: bool
+) -> None:
+    machine.chosen, machine.fallback = chosen, "no_gpu" if chosen == "cpu" else None
+    getattr(worker.ModelLoader(), stage)(lab.job(device="cuda", require_gpu=required))
+    devices = [options["device"] for options in machine.whisper]
+    devices += [device for _, device in machine.embedders]
+    assert devices == [chosen]

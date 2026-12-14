@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-Early implementation: M0 (technical spike) produced the package skeleton in `src/ard/` (modules with docstrings only) and `spikes/m0/`; feature code starts in M1. **`docs/HLD.md` is the source of truth** for requirements and architecture. Read the relevant section before implementing anything, and update `docs/HLD.md` when a design decision changes. Section numbers below (§) refer to it. Milestones M0–M9 are defined in HLD §13.
+In implementation: the core library (M1) and the ingestion CLI (M2, in progress) exist in `src/ard/`; retrieval (M3) and the GUI (M5) are still skeletons. `spikes/m0/` holds the technical spike. **`docs/HLD.md` is the source of truth** for requirements and architecture. Read the relevant section before implementing anything, and update `docs/HLD.md` when a design decision changes. Section numbers below (§) refer to it. Milestones M0–M9 are defined in HLD §13.
 
 ## Design documents
 
@@ -44,14 +44,14 @@ Use the project skill `conventional-commit` (not the generic `commit`). Work on 
 
 Audio Retrieval Desktop (ARD) is one desktop app with one installer per OS, for semantic (hybrid) search over Polish-language lecture recordings (mostly `.avi`, 1–1.5 h each, up to ~500 h). It is not RAG: it returns source fragments, with no LLM generation. Everything runs locally, and the app makes zero network calls at runtime. Models ship as an offline pack (`ARD-models-<ver>.zip`), and `HF_HUB_OFFLINE=1` is set at runtime.
 
-Platforms: Linux x64 (AppImage) and Windows 10/11 x64 (Inno Setup). **Development is Linux-first.** Windows is verified and polished afterwards (§8.3), using a Windows VM and the client's laptop. The Windows GPU path is tested from M0 in a VM with the GPU passed through (ADR-0018); the client's laptop is the final check. Both target machines have an RTX 3060 Laptop (6 GB VRAM) with different NVIDIA drivers, and the app must fall back to CPU gracefully (§8.1).
+Platforms: Linux x64 (AppImage) and Windows 10/11 x64 (Inno Setup). **Development is Linux-first.** Windows is verified and polished afterwards (§8.3), using a Windows VM and the client's laptop. The Windows GPU path is tested from M0 in a VM with the GPU passed through (ADR-0018); the client's laptop is the final check. Both target machines have an RTX 3060 Laptop (6 GB VRAM) with different NVIDIA drivers, and the app must fall back to CPU gracefully (§8.1); only `ard ingest` stops without a usable GPU unless `--device cpu` is given (ADR-0035).
 
 ## Planned tooling (§3, §9)
 
 - Python 3.12, `uv`, single package `src/ard/`, entry point `ard`.
 - `uv sync`: install dev environment.
 - `uv run ard`: launch the GUI from source.
-- `uv run ard ingest …` / `uv run ard search …`: CLI used for development and evaluation (M2/M3).
+- `uv run ard ingest …`, `uv run ard rechunk --out FILE …`, `uv run ard status [--failed]`: development CLI for indexing (LLD §6.6). `uv run ard search …` comes in M3.
 - `uv run pytest`: fast suite (excludes `gpu`/`models`/`media`/`slow`). `uv run pytest tests/unit/test_x.py::test_name -x` runs a single test, and `uv run pytest -m "gpu or models or media or slow"` runs the heavy tests on the dev machine. CI runs the fast suite on Ubuntu and Windows.
 - `tools/build_model_pack.py`: the only code allowed to download models from the internet. It downloads, exports and quantizes the models to ONNX/CT2 and packs them. Besides it, only the packaging scripts in `build/` fetch pinned, SHA-256-verified build tools; `src/ard` never accesses the network.
 - `tools/eval/` (dev machine only, ADR-0005): MLflow in `docker compose` (`tools/eval/docker-compose.yml`), `ranx`/`jiwer` metrics, `queries.yaml` test set, `baseline.json`. Run with `uv run --group eval python -m tools.eval.run <suite>`. It may talk to localhost services only, and `src/ard` never imports it.
@@ -67,6 +67,7 @@ Modules:
 - `ard.ingest`
 - `ard.retrieval`
 - `ard.ui`
+- `ard.cli`: development commands, on the level of `ard.ui`
 
 Invariants that span multiple modules:
 

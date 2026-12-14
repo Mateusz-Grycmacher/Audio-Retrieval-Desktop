@@ -154,9 +154,9 @@ root_packages = ["ard"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
-name = "Layers: ui -> ingest | retrieval -> core"
+name = "Layers: cli | ui -> ingest | retrieval -> core"
 type = "layers"
-layers = ["ard.ui", "ard.ingest | ard.retrieval", "ard.core"]
+layers = ["ard.cli | ard.ui", "ard.ingest | ard.retrieval", "ard.core"]
 
 [[tool.importlinter.contracts]]
 name = "ard never imports evaluation tooling or heavy dev-only libraries"

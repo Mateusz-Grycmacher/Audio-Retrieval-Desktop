@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
+import unicodedata
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -31,6 +32,7 @@ __all__ = [
     "apply_scan",
     "fingerprint",
     "scan",
+    "session_of_path",
 ]
 
 MTIME_TOLERANCE_S = 2.0  # FAT/exFAT store modification times in 2 s steps
@@ -175,7 +177,19 @@ def scan(
     )
 
 
+def session_of_path(root: RootFolder, path: Path) -> str | None:
+    """The session of any path below the source folder, also one that has no RelPath."""
+    try:
+        parts = path.relative_to(root.path).parts
+    except ValueError:
+        return None
+    return unicodedata.normalize("NFC", parts[0]) if parts else None
+
+
 def _rel_or_none(root: RootFolder, folder: Path) -> RelPath | None:
+    if folder.parent == root.path:  # a whole session; a RelPath needs a file below it
+        name = session_of_path(root, folder)
+        return None if name is None else RelPath(name)
     try:
         return root.to_rel(folder)
     except (InvalidRelPath, UnicodeError):

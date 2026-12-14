@@ -19,11 +19,12 @@ from multiprocessing.synchronize import Event
 from typing import Any
 
 from ard.core import logs
+from ard.core.config import AsrModel
 from ard.core.db.connection import db_errors, open_db
 from ard.core.db.types import IndexInfo
 from ard.core.errors import ArdError, GpuFailure, IngestCancelled, ModelInitFailed, NotAnArdDatabase
 from ard.core.models.device import detect_device
-from ard.core.models.onnx import Embedder, OnnxEmbedder
+from ard.core.models.onnx import DeviceName, Embedder, OnnxEmbedder
 from ard.core.models.registry import ModelRegistry, ModelRole
 from ard.core.text.lemma import Lemmatizer, index_text
 from ard.ingest.asr import AsrEngine, WhisperEngine
@@ -36,6 +37,7 @@ __all__ = [
     "EmbeddingSetup",
     "ModelLoader",
     "WorkerEvents",
+    "asr_role",
     "enter",
     "run_stage",
 ]
@@ -61,14 +63,17 @@ class EmbeddingSetup:
     stem: Callable[[str], str]
 
 
+def asr_role(device: DeviceName, model: AsrModel) -> ModelRole:
+    """The model pack role that transcribes; the CPU always takes the lighter one (ADR-0004)."""
+    return "asr" if device == "cuda" and model == "large-v3" else "asr_light"
+
+
 class ModelLoader:
     """Loads the models of a stage inside the worker; picklable."""
 
     def transcription(self, job: IngestJob) -> AsrEngine:
         device = _device(job)
-        role: ModelRole = "asr_light"
-        if device == "cuda" and job.asr.model == "large-v3":
-            role = "asr"
+        role = asr_role(device, job.asr.model)
         entry = ModelRegistry(job.models_dir).model(role)
         try:
             return WhisperEngine(
@@ -212,6 +217,8 @@ def _run(
 
 def _device(job: IngestJob) -> Any:
     report = detect_device(job.device)  # loads the CUDA libraries of this process
+    if report.chosen == "cpu" and job.require_gpu:
+        raise GpuFailure(f"the GPU cannot be used: {report.reason}")
     if report.chosen == "cpu" and job.device != "cpu":
         log.warning("running on the CPU: %s", report.reason)
     return report.chosen

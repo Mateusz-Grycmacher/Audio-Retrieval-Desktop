@@ -6,6 +6,7 @@ import hashlib
 import os
 import re
 from collections.abc import Callable, Iterator, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -68,6 +69,9 @@ class FakePlatform:
 
     def system_dirs(self) -> tuple[Path, ...]:
         return ()
+
+    def children_without_ctrl_c(self) -> AbstractContextManager[None]:
+        return nullcontext()
 
     def available_memory(self) -> int | None:
         self.memory_calls += 1

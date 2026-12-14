@@ -8,8 +8,10 @@ from __future__ import annotations
 import ctypes
 import errno
 import os
+import signal
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Literal
 
@@ -46,6 +48,19 @@ class LinuxPlatform:
         self._cuda_roots = cuda_roots
         self._load = load or _load_global
         self._meminfo = meminfo or Path("/proc/meminfo")
+
+    @contextmanager
+    def children_without_ctrl_c(self) -> Iterator[None]:
+        """Processes started inside never get SIGINT; they inherit the blocked signal.
+
+        One that arrives meanwhile reaches this process at the end.
+        """
+        set_mask = signal.pthread_sigmask  # type: ignore[attr-defined,unused-ignore]
+        before = set_mask(signal.SIG_BLOCK, {signal.SIGINT})  # type: ignore[attr-defined,unused-ignore]
+        try:
+            yield
+        finally:
+            set_mask(signal.SIG_SETMASK, before)  # type: ignore[attr-defined,unused-ignore]
 
     def available_memory(self) -> int | None:
         """``MemAvailable`` in bytes; ``None`` when it cannot be read (ADR-0030)."""

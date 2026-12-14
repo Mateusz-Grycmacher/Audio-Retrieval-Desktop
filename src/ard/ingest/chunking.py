@@ -11,23 +11,28 @@ import itertools
 import json
 import math
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 
 from ard.core.config import ChunkingConfig
 from ard.core.db.types import ChunkIn, SegmentRow
 from ard.core.models.onnx import MAX_LENGTH
+from ard.core.paths import RelPath, session_of
 
 __all__ = [
     "ALGORITHM",
     "CONTEXT_MAX_TOKENS",
     "MAX_TOKENS",
+    "ChunkMeasures",
     "ChunkReport",
     "Stats",
     "chunk_report",
+    "context_of",
     "make_chunks",
     "make_context",
+    "measure_chunks",
     "params_json",
+    "summarize",
 ]
 
 ALGORITHM = 1  # raised by hand whenever the chunking behaviour changes (ADR-0031)
@@ -69,6 +74,13 @@ def make_context(session: str, file_name: str, count_tokens: Callable[[str], int
                 break  # both at one character: nothing left to shorten
         names[longer] = bare[longer][:-1] + "…"
     return build()
+
+
+def context_of(rel: RelPath, params: ChunkingConfig, count_tokens: Callable[[str], int]) -> str:
+    """The context of a recording's chunks; empty when ``context_prefix`` is off."""
+    if not params.context_prefix:
+        return ""
+    return make_context(session_of(rel), rel.rpartition("/")[2], count_tokens)
 
 
 @dataclass(frozen=True)
@@ -305,6 +317,37 @@ def _stats(values: Sequence[float]) -> Stats | None:
     return Stats(min=v[0], median=_rank(v, 0.5), p90=_rank(v, 0.9), max=v[-1])
 
 
+@dataclass(frozen=True)
+class ChunkMeasures:
+    """Raw values of one recording, so that several can be summarized together."""
+
+    seconds: tuple[float, ...]
+    words: tuple[int, ...]
+    max_tokens: int
+    short: int
+    uncovered: tuple[int, ...]
+    clean: int
+    overlaps: tuple[float, ...]
+    violations: int
+
+
+def summarize(parts: Iterable[ChunkMeasures]) -> ChunkReport:
+    """One report over the chunks of several recordings (``uncovered`` is concatenated)."""
+    parts = list(parts)
+    chunks = sum(len(p.seconds) for p in parts)
+    return ChunkReport(
+        chunks=chunks,
+        seconds=_stats([s for p in parts for s in p.seconds]),
+        words=_stats([float(w) for p in parts for w in p.words]),
+        max_tokens=max((p.max_tokens for p in parts), default=0),
+        short_chunks=sum(p.short for p in parts),
+        uncovered=tuple(idx for p in parts for idx in p.uncovered),
+        clean_boundaries=sum(p.clean for p in parts) / chunks if chunks else 0.0,
+        overlap_s=_stats([o for p in parts for o in p.overlaps]),
+        violations=sum(p.violations for p in parts),
+    )
+
+
 def chunk_report(
     chunks: Sequence[ChunkIn],
     segments: Sequence[SegmentRow],
@@ -314,6 +357,19 @@ def chunk_report(
     context: str,
 ) -> ChunkReport:
     """The chunk-quality checks (LLD §6.3), recomputed from the chunks and segments."""
+    return summarize(
+        [measure_chunks(chunks, segments, params, count_tokens=count_tokens, context=context)]
+    )
+
+
+def measure_chunks(
+    chunks: Sequence[ChunkIn],
+    segments: Sequence[SegmentRow],
+    params: ChunkingConfig,
+    *,
+    count_tokens: Callable[[str], int],
+    context: str,
+) -> ChunkMeasures:
     seconds = [c.end_s - c.start_s for c in chunks]
     words = [len(c.text.split()) for c in chunks]
     tokens = [count_tokens(context + c.text) for c in chunks]
@@ -354,14 +410,13 @@ def chunk_report(
             clean += 1
 
     overlaps = [max(0.0, a.end_s - b.start_s) for a, b in itertools.pairwise(chunks)]
-    return ChunkReport(
-        chunks=len(chunks),
-        seconds=_stats(seconds),
-        words=_stats([float(w) for w in words]),
+    return ChunkMeasures(
+        seconds=tuple(seconds),
+        words=tuple(words),
         max_tokens=max(tokens, default=0),
-        short_chunks=short,
+        short=short,
         uncovered=uncovered,
-        clean_boundaries=clean / len(chunks) if chunks else 0.0,
-        overlap_s=_stats(overlaps),
+        clean=clean,
+        overlaps=tuple(overlaps),
         violations=violations,
     )

@@ -193,7 +193,8 @@ Required: Python 3.12, [uv](https://docs.astral.sh/uv/), and optionally an NVIDI
 uv sync                                   # install dependencies
 uv run ard                                # run the app from source
 uv run ard ingest …                       # index from the command line
-uv run ard search …                       # search from the command line
+uv run ard rechunk --out new.db …         # index the stored transcripts again into a new database
+uv run ard status --failed                # what the database holds, and what failed
 ```
 
 ### Tests
@@ -224,7 +225,7 @@ Tests run without network access and are deterministic. CI runs the fast suite o
 ### Repository layout
 
 ```
-src/ard/          application code: core (database, models, platform), ingest, retrieval, ui
+src/ard/          application code: core (database, models, platform), ingest, retrieval, ui, cli
 tests/            tests: unit, integration, gpu, platform
 spikes/           technical spikes (dev machine only)
 tools/            model pack builder, quality evaluation (planned)

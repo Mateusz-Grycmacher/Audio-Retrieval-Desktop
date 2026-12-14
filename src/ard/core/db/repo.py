@@ -46,6 +46,7 @@ __all__ = [
     "delete_recording",
     "find_recording",
     "get_recording",
+    "list_chunks",
     "list_recordings",
     "list_segments",
     "list_sessions",
@@ -131,6 +132,16 @@ def list_segments(conn: sqlite3.Connection, recording_id: int) -> list[SegmentRo
         SegmentRow(row[0], row[1], row[2], row[3], row[4], row[5], _load_words(row[6]))
         for row in rows
     ]
+
+
+def list_chunks(conn: sqlite3.Connection, recording_id: int) -> list[ChunkIn]:
+    """The chunks of a recording, by idx."""
+    rows = conn.execute(
+        "SELECT start_s, end_s, seg_from, seg_to, text, text_stem FROM chunks "
+        "WHERE recording_id = ? ORDER BY idx",
+        (recording_id,),
+    )
+    return [ChunkIn(*row) for row in rows]
 
 
 def _load_words(raw: str | None) -> tuple[Word, ...] | None:

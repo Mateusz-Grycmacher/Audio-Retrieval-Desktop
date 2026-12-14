@@ -258,6 +258,45 @@ def test_count_tokens_counts_unknown_words_as_one_token_each(embedder: Any) -> N
     assert embedder.count_tokens("wykład qqq zzz próba") == 6
 
 
+# --- token_counter (the tokenizer alone, LLD §6.6) ---------------------------------------
+
+
+def test_token_counter_equals_count_tokens_of_the_embedder(embedder: Any) -> None:
+    count = onnx_mod.token_counter(TINY_DIR)
+    over_limit = text_of(onnx_mod.MAX_LENGTH + 50)  # neither truncated nor padded
+    for text in ["", "wykład qqq zzz próba", over_limit, *TEXTS]:
+        assert count(text) == embedder.count_tokens(text)
+    assert count(over_limit) == onnx_mod.MAX_LENGTH + 52
+
+
+def test_token_counter_does_not_need_the_model_file(model_copy: Path) -> None:
+    (model_copy / "model.onnx").unlink()
+    assert onnx_mod.token_counter(model_copy)(text_of(5)) == 7
+
+
+def test_token_counter_missing_tokenizer_raises_model_missing_for_embedding(
+    model_copy: Path,
+) -> None:
+    (model_copy / "tokenizer.json").unlink()
+    with pytest.raises(errors.ModelMissing) as info:
+        onnx_mod.token_counter(model_copy)
+    assert info.value.params.get("role") == "embedding"
+
+
+def test_token_counter_corrupt_tokenizer_raises_model_init_failed(model_copy: Path) -> None:
+    (model_copy / "tokenizer.json").write_bytes(b'{"version": "1.0", "model": 42')
+    with pytest.raises(errors.ModelInitFailed):
+        onnx_mod.token_counter(model_copy)
+
+
+def test_token_counter_other_pad_id_raises_model_init_failed(model_copy: Path) -> None:
+    path = model_copy / "tokenizer.json"
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace("<pad>", "<other>"), encoding="utf-8")
+    with pytest.raises(errors.ModelInitFailed, match="pad"):
+        onnx_mod.token_counter(model_copy)
+
+
 # --- embed_passages ----------------------------------------------------------------------
 
 

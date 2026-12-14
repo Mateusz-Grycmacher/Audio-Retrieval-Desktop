@@ -11,7 +11,8 @@ import errno
 import os
 import sys
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Literal
 
@@ -81,6 +82,19 @@ class WindowsPlatform:
         self._sleep = sleep or time.sleep
         self._dll_dirs: list[object] = []  # the handles keep the directories registered
         self._cuda_report: CudaLibsReport | None = None
+
+    @contextmanager
+    def children_without_ctrl_c(self) -> Iterator[None]:
+        """Processes started inside ignore Ctrl+C of the console; they inherit that.
+
+        This process ignores it meanwhile too, which takes milliseconds.
+        """
+        ignore = ctypes.windll.kernel32.SetConsoleCtrlHandler  # type: ignore[attr-defined,unused-ignore]
+        ignore(None, True)
+        try:
+            yield
+        finally:
+            ignore(None, False)
 
     def available_memory(self) -> int | None:
         """Free RAM within the commit limit (``GlobalMemoryStatusEx``); ``None`` on failure.

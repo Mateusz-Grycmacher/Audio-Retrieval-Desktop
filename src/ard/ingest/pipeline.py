@@ -38,10 +38,10 @@ from ard.core.errors import (
     SourceFolderUnavailable,
 )
 from ard.core.models.onnx import Embedder
-from ard.core.paths import RelPath, RootFolder, session_of
+from ard.core.paths import RelPath, RootFolder
 from ard.ingest.asr import AsrEngine, transcribe_parts
 from ard.ingest.audio import AudioReader, CancelFlag, PartLimits
-from ard.ingest.chunking import make_chunks, make_context, params_json
+from ard.ingest.chunking import context_of, make_chunks, params_json
 from ard.ingest.messages import (
     BatchReduced,
     Outcome,
@@ -90,6 +90,7 @@ class IngestJob:
     asr: AsrConfig
     chunking: ChunkingConfig
     app_version: str
+    require_gpu: bool = False  # GpuFailure instead of the CPU (ADR-0035)
 
     def __post_init__(self) -> None:
         if not self.app_version:
@@ -216,13 +217,7 @@ def run_embedding(
         try:
             with db_errors():
                 segments = repo.list_segments(conn, row.id)
-            context = ""
-            if job.chunking.context_prefix:
-                context = make_context(
-                    session_of(row.rel_path),
-                    row.rel_path.rpartition("/")[2],
-                    embedder.count_tokens,
-                )
+            context = context_of(row.rel_path, job.chunking, embedder.count_tokens)
             chunks = make_chunks(
                 segments,
                 job.chunking,

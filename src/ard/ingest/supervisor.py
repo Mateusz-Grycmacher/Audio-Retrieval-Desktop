@@ -16,7 +16,7 @@ from multiprocessing.connection import Connection
 from multiprocessing.synchronize import Event
 from typing import Any, Literal
 
-from ard.core import logs
+from ard.core import logs, platform
 from ard.core.db import repo
 from ard.core.db.connection import db_errors, open_db
 from ard.core.db.failures import Failure, load_failure
@@ -170,7 +170,10 @@ class StageRunner:
         )
         with closing(receiver):
             try:
-                process.start()
+                # Ctrl+C in a terminal reaches every process: here only the parent decides,
+                # and a worker that is still starting could not ignore it yet.
+                with platform.current().children_without_ctrl_c():
+                    process.start()
             except OSError as exc:
                 log.error("the worker process cannot be started: %s", exc)
                 job_sender.close()

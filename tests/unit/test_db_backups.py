@@ -1,4 +1,5 @@
-"""`create_backup`: `<db>.bak-<YYYYMMDD-HHMMSS>` next to the database, keep 3 (LLD §4.6).
+"""`create_backup`: `<db>.bak-<YYYYMMDD-HHMMSS>` next to the database, keep 3 (LLD §4.6),
+and `copy_db`, the copy it shares with `ard rechunk` (LLD §6.6).
 
 The source is a plain SQLite connection to a real file in tmp_path; backups are read
 back through plain read-only connections, so these tests depend only on
@@ -13,10 +14,15 @@ import re
 import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from ard.core.db.backups import create_backup
+from ard.core.db import repo
+from ard.core.db.backups import copy_db, create_backup
+from ard.core.db.connection import open_db
+from ard.core.db.types import FileInfo
+from dbdata import insert_chunks, insert_segments, meta_rows, rel, snapshot
 from fakes import FakePlatform
 
 BACKUP_NAME = re.compile(r"^index\.db\.bak-(\d{8}-\d{6})(-\d+)?$")
@@ -259,3 +265,120 @@ def test_create_backup_renames_through_platform_atomic_replace(
     assert [(c.src.name, c.dst) for c in fake_platform.replace_calls] == [
         (backup.name + ".tmp", backup)
     ]
+
+
+# --- copy_db -------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def ard_db(db_dir: Path) -> Iterator[tuple[sqlite3.Connection, Path]]:
+    """A small ARD database; its last rows are still in the write-ahead log."""
+    path = db_dir / "źródło.db"
+    conn = open_db(path, create=True)
+    try:
+        rid = repo.add_recording(conn, rel("Sesja 1/a.avi"), FileInfo(10, 1.0, "fp2:a"))
+        insert_segments(conn, rid, ["jeden", "dwa"])
+        insert_chunks(conn, rid, "pomidor")
+        yield conn, path
+    finally:
+        conn.close()
+
+
+def _assert_same_database(target: Path, source: sqlite3.Connection) -> None:
+    copy = open_db(target)
+    try:
+        assert copy.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+        assert snapshot(copy) == snapshot(source)
+        assert meta_rows(copy) == meta_rows(source)
+    finally:
+        copy.close()
+
+
+def test_copy_db_gives_an_equal_database_and_no_other_file(
+    tmp_path: Path, ard_db: tuple[sqlite3.Connection, Path]
+) -> None:
+    conn, _ = ard_db
+    folder = tmp_path / "kopie"
+    folder.mkdir()
+    copy_db(conn, folder / "kopia.db")
+    assert [p.name for p in folder.iterdir()] == ["kopia.db"]
+    _assert_same_database(folder / "kopia.db", conn)
+
+
+def test_copy_db_works_from_a_read_only_connection(
+    tmp_path: Path, ard_db: tuple[sqlite3.Connection, Path]
+) -> None:
+    conn, path = ard_db
+    with contextlib.closing(open_db(path, read_only=True)) as source:
+        copy_db(source, tmp_path / "kopia.db")
+    _assert_same_database(tmp_path / "kopia.db", conn)
+
+
+def test_copy_db_is_independent_of_its_source(
+    tmp_path: Path, ard_db: tuple[sqlite3.Connection, Path]
+) -> None:
+    conn, _ = ard_db
+    before = snapshot(conn)
+    copy_db(conn, tmp_path / "kopia.db")
+    with contextlib.closing(open_db(tmp_path / "kopia.db")) as copy:
+        repo.delete_recording(copy, repo.list_recordings(copy)[0].id)
+    assert snapshot(conn) == before
+
+
+class _BreaksAfterCopying(sqlite3.Connection):
+    """The copy fails late: the target and its side files already exist."""
+
+    target: Path
+    error: BaseException
+
+    def backup(self, *args: Any, **kwargs: Any) -> None:
+        super().backup(*args, **kwargs)
+        for suffix in ("-journal", "-wal", "-shm"):
+            self.target.with_name(self.target.name + suffix).write_bytes(b"x")
+        raise self.error
+
+
+@pytest.mark.parametrize("error", [sqlite3.OperationalError("disk I/O error"), KeyboardInterrupt()])
+def test_copy_db_failure_removes_the_partial_target_and_propagates(
+    tmp_path: Path, source: tuple[sqlite3.Connection, Path], error: BaseException
+) -> None:
+    folder = tmp_path / "kopie"
+    folder.mkdir()
+    with contextlib.closing(sqlite3.connect(source[1], factory=_BreaksAfterCopying)) as conn:
+        conn.target, conn.error = folder / "kopia.db", error
+        with pytest.raises(type(error)) as info:
+            copy_db(conn, folder / "kopia.db")
+    assert info.value is error
+    assert list(folder.iterdir()) == []
+
+
+@pytest.mark.parametrize("content", [b"", b"something else"], ids=["empty", "other"])
+def test_copy_db_never_overwrites_an_existing_file(
+    tmp_path: Path, source: tuple[sqlite3.Connection, Path], content: bytes
+) -> None:
+    target = tmp_path / "kopia.db"
+    target.write_bytes(content)
+    with pytest.raises(FileExistsError):
+        copy_db(source[0], target)
+    assert target.read_bytes() == content
+
+
+def test_copy_db_can_be_stopped_and_leaves_nothing(tmp_path: Path) -> None:
+    source = tmp_path / "source.db"
+    target = tmp_path / "copy.db"
+
+    def stop() -> None:
+        raise KeyError("stop")
+
+    with contextlib.closing(open_db(source, create=True)) as conn:
+        conn.execute("CREATE TABLE filler (data BLOB)")
+        conn.execute("INSERT INTO filler VALUES (zeroblob(9000000))")  # more than one step
+        with pytest.raises(KeyError, match="stop"):
+            copy_db(conn, target, check=stop)
+        assert not conn.in_transaction
+        assert not list(tmp_path.glob("copy.db*"))
+        steps: list[int] = []
+        copy_db(conn, target, check=lambda: steps.append(1))
+    assert len(steps) > 1
+    with contextlib.closing(open_db(target)) as copy:
+        assert copy.execute("SELECT length(data) FROM filler").fetchone() == (9_000_000,)

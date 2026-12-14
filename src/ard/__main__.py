@@ -12,7 +12,7 @@ import multiprocessing
 import os
 import sys
 
-COMMANDS = ("gui", "ingest", "search", "export", "import", "selftest")
+from ard.cli.args import add_commands
 
 
 def _version() -> str:
@@ -29,7 +29,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"ard {_version()}")
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("gui", help="start the GUI (default)")
-    sub.add_parser("ingest", help="index recordings (development CLI)")
+    add_commands(sub)
     sub.add_parser("search", help="search the index (development CLI)")
     sub.add_parser("export", help="export the database")
     sub.add_parser("import", help="import a database")
@@ -52,6 +52,10 @@ def main(argv: list[str] | None = None) -> int:
         from ard.ui.main_window import run_gui
 
         return run_gui(_version())
+    if command in ("ingest", "rechunk", "status"):
+        from ard.cli import commands
+
+        return commands.run(args)
     print(f"ard {command}: not implemented yet", file=sys.stderr)
     return 2
 

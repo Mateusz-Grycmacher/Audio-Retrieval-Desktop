@@ -9,6 +9,7 @@ Synthetic data only.
 from __future__ import annotations
 
 import logging
+import multiprocessing
 import os
 import signal
 import struct
@@ -182,6 +183,39 @@ class BuggyLoader(FakeLoader):
         raise RuntimeError("synthetic bug")
 
 
+@dataclass
+class InterruptibleASR(FakeASR):
+    """Segments without end. The file `stop_seen` appears once the worker was asked to stop
+
+    after this recording, so a test knows that the first Ctrl+C was handled.
+    """
+
+    folder: Path | None = None
+
+    def segments(self, samples: Any, **options: Any) -> Iterator[RawSegment]:
+        assert self.folder is not None
+        return self._until_cancelled(self.folder)
+
+    def _until_cancelled(self, folder: Path) -> Iterator[RawSegment]:
+        hold_lock(folder)
+        hang_marker(folder).touch()
+        for found in _endless():
+            if _stop_event.is_set():
+                stop_seen(folder).touch()
+            yield found
+
+
+def stop_seen(folder: Path) -> Path:
+    return folder / "stop_seen"
+
+
+class EndlessLoader(FakeLoader):
+    """A transcription that only `cancel` ends; needs the entry `expose_stop`."""
+
+    def transcription(self, job: Any) -> Any:
+        return InterruptibleASR(folder=self.folder)
+
+
 # --- worker entries (the process target) --------------------------------------------------------
 
 
@@ -293,3 +327,40 @@ def _ignore(message: Any) -> None:
 def supervise(job: Any, loader: FakeLoader) -> None:
     """Process target: another application that indexes until it is killed."""
     supervisor.StageRunner("transcription", job, on_message=_ignore, loader=loader).run()
+
+
+# --- the command line ---------------------------------------------------------------------------
+
+
+def command_line(argv: list[str], loader: FakeLoader) -> None:
+    """Process target: `ard <argv>` with fake models; ends with the exit code of the command."""
+    from ard.__main__ import _parser
+    from ard.cli import commands
+    from clilab import real_process_backend
+
+    backend = real_process_backend(loader, entry=expose_stop)
+    raise SystemExit(commands.run(_parser().parse_args(argv), backend))
+
+
+def group_command_line(argv: list[str], loader: FakeLoader) -> None:
+    """`command_line` as the leader of its own process group, like a job of a shell."""
+    os.setpgid(0, 0)
+    command_line(argv, loader)
+
+
+class SlowStart(FakeLoader):
+    """Holds the worker of one stage before its first own instruction (arguments are read there).
+
+    The file `starting` appears; the worker goes on when the test writes `go`.
+    """
+
+    def __reduce__(self) -> Any:
+        return _slow_start, (self.folder, dict(self.plan))
+
+
+def _slow_start(folder: Path, plan: dict[int | str, Act]) -> SlowStart:
+    if multiprocessing.current_process().name == "ard-worker":
+        number = len(list(folder.glob("starting-*"))) + 1
+        (folder / f"starting-{number}").touch()
+        wait_until((folder / f"go-{number}").exists)
+    return SlowStart(folder, plan)

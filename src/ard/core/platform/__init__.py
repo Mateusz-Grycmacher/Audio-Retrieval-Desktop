@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import sys
 from collections.abc import Callable, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
@@ -72,6 +73,7 @@ class Platform(Protocol):
     def lock_file(self, path: Path) -> FileLock: ...  # raises DbLocked if held elsewhere
     def system_dirs(self) -> tuple[Path, ...]: ...
     def available_memory(self) -> int | None: ...
+    def children_without_ctrl_c(self) -> AbstractContextManager[None]: ...
 
 
 _instance: Platform | None = None
