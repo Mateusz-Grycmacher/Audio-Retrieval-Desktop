@@ -57,6 +57,7 @@ LEAF_TABLE: list[tuple[str, str, str, frozenset[str]]] = [
         frozenset({"needed_mb", "available_mb"}),
     ),
     ("IngestCancelled", "IngestError", "ingest.cancelled", frozenset()),
+    ("WorkerCrashed", "IngestError", "ingest.worker_crashed", frozenset({"exit_code"})),
 ]
 
 CATEGORY_NAMES = [
@@ -259,3 +260,14 @@ def test_error_message_insufficient_memory_names_both_values() -> None:
     assert "1767" in msg
     assert "912" in msg
     assert "{" not in msg
+
+
+def test_from_code_gives_the_class_with_detail_and_params() -> None:
+    error = errors.from_code("ingest.audio_decode", "cannot open", {"a": 1})
+    assert type(error) is errors.AudioDecodeFailed
+    assert (error.detail, error.params) == ("cannot open", {"a": 1})
+
+
+@pytest.mark.parametrize("code", [None, "", "ingest.unknown"])
+def test_from_code_unknown_gives_none(code: str | None) -> None:
+    assert errors.from_code(code, "x", {}) is None

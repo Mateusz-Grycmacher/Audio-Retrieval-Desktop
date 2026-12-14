@@ -57,6 +57,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "ingest.asr": "Transkrypcja nagrania nie powiodła się.",
     "ingest.embedding": "Przygotowanie nagrania do wyszukiwania nie powiodło się.",
     "ingest.gpu_failure": "Błąd karty graficznej podczas indeksowania.",
+    "ingest.worker_crashed": "Proces indeksowania nieoczekiwanie zakończył działanie.",
     "ingest.file_changed": (
         "Plik nagrania zmienił się od skanowania. Przeskanuj folder i spróbuj ponownie."
     ),

@@ -21,7 +21,7 @@ Conventions:
 
 ## 1. Package structure `[in progress]`
 
-The skeleton exists (M0): every module below is present, with a docstring only unless its section is marked `[implemented]` or `[in progress]` (M1 so far: `core/errors.py`, §9.1; `core/appdirs.py`, §2.1; the data model, validation, loading and saving in `core/config.py`, §2.2–§2.4; the relative paths, root folder and name validation in `core/paths.py`, §3.1–§3.3; the platform layer in `core/platform/`, §3.4; the database connections, lock, schema, migrations, backups and repositories in `core/db/connection.py`, `lock.py`, `schema.py`, `migrations/`, `backups.py`, `types.py`, `failures.py` (§6.4) and `repo.py`, §4.1–§4.4, §4.6; device detection and the model registry in `core/models/device.py` and `registry.py`, §5.1–§5.2; the embedding model in `core/models/onnx.py`, §5.4; the text normalization and lemmatization in `core/text/normalize.py` and `lemma.py`, §7.1; the source folder scan in `ingest/scan.py`, audio extraction in `ingest/audio.py` and ASR with the hallucination filter in `ingest/asr.py`, §6.2; chunking in `ingest/chunking.py`, §6.3; the stages and their messages in `ingest/pipeline.py` and `ingest/messages.py`, §6.1, §6.5; the error messages in `ui/strings.py`, §9.2). `__main__.py` parses the commands, prints the version (`--version`), runs `selftest` (§11.3) and opens the placeholder window for `gui` (§8.2); the other commands are reported as not implemented. The import directions are enforced by `lint-imports` (contracts in `pyproject.toml`).
+The skeleton exists (M0): every module below is present, with a docstring only unless its section is marked `[implemented]` or `[in progress]` (M1 so far: `core/errors.py`, §9.1; `core/appdirs.py`, §2.1; the data model, validation, loading and saving in `core/config.py`, §2.2–§2.4; the relative paths, root folder and name validation in `core/paths.py`, §3.1–§3.3; the platform layer in `core/platform/`, §3.4; the database connections, lock, schema, migrations, backups and repositories in `core/db/connection.py`, `lock.py`, `schema.py`, `migrations/`, `backups.py`, `types.py`, `failures.py` (§6.4) and `repo.py`, §4.1–§4.4, §4.6; device detection and the model registry in `core/models/device.py` and `registry.py`, §5.1–§5.2; the embedding model in `core/models/onnx.py`, §5.4; the text normalization and lemmatization in `core/text/normalize.py` and `lemma.py`, §7.1; the source folder scan in `ingest/scan.py`, audio extraction in `ingest/audio.py` and ASR with the hallucination filter in `ingest/asr.py`, §6.2; chunking in `ingest/chunking.py`, §6.3; the stages and their messages in `ingest/pipeline.py` and `ingest/messages.py`, §6.1, §6.5; the worker process and its supervisor in `ingest/worker.py` and `ingest/supervisor.py`, §6.1; the worker's logging in `core/logs.py`, §9.3; the error messages in `ui/strings.py`, §9.2). `__main__.py` parses the commands, prints the version (`--version`), runs `selftest` (§11.3) and opens the placeholder window for `gui` (§8.2); the other commands are reported as not implemented. The import directions are enforced by `lint-imports` (contracts in `pyproject.toml`).
 
 ```
 src/ard/
@@ -38,7 +38,7 @@ src/ard/
 │   ├── db/              # connection.py, lock.py, schema.py, migrations/, backups.py, types.py, failures.py, repo.py, transfer.py
 │   ├── text/            # normalize.py, lemma.py, highlight.py
 │   └── models/          # registry.py, mode_manager.py, onnx.py, device.py (no Qt)
-├── ingest/              # scan.py, audio.py, asr.py, glossary.py, chunking.py, pipeline.py, messages.py, worker.py
+├── ingest/              # scan.py, audio.py, asr.py, glossary.py, chunking.py, pipeline.py, messages.py, worker.py, supervisor.py
 ├── retrieval/           # search.py, fusion.py, rerank.py, locate.py
 └── ui/                  # main_window.py, mode_bridge.py, state_map.py, search_tab.py, ingest_tab.py, player.py, dialogs/, strings.py
 ```
@@ -442,7 +442,7 @@ The constructor parameters exist for tests: `None` means the real roots, `ctypes
 | `open_in_vlc` | VLC from `shutil.which("vlc")`, started with `--start-time=<s>` (`subprocess.Popen`, detached, argument list, no shell) | VLC path from the registry (`HKLM\SOFTWARE\VideoLAN\VLC`) or `%ProgramFiles%\VideoLAN\VLC\vlc.exe` |
 | `show_in_folder` | Returns `False`; the UI opens the parent folder with `QDesktopServices` | `explorer.exe /select,<path>` |
 
-- **`prepare_cuda_libs` never raises.** A failing load or `add_dll_directory` goes into `error` and loading continues with the next library; when `add_dll_directory` fails, that folder's DLLs are skipped. A failing folder check or listing (e.g. `PermissionError`) and a failing root discovery (`report.missing` = every package) are recorded the same way. An existing but empty library folder is not `missing`. `WindowsPlatform` caches its report, so the DLL directories are registered once per instance. It must run **before** the first import of `ctranslate2` or `onnxruntime`: in the GUI process at startup, and as the first statement of the worker entry point. Its report feeds the device detection (§5) and the „Pomoc → Diagnostyka” report.
+- **`prepare_cuda_libs` never raises.** A failing load or `add_dll_directory` goes into `error` and loading continues with the next library; when `add_dll_directory` fails, that folder's DLLs are skipped. A failing folder check or listing (e.g. `PermissionError`) and a failing root discovery (`report.missing` = every package) are recorded the same way. An existing but empty library folder is not `missing`. `WindowsPlatform` caches its report, so the DLL directories are registered once per instance. It must run **before** the first import of `ctranslate2` or `onnxruntime`: in the GUI process at startup, and in the worker in `ModelLoader`, through `detect_device` (§5.1), before the model is loaded (§6.1). `ard.ingest.asr` and `ard.core.models.onnx` therefore import `faster_whisper` and `onnxruntime` only when a model is constructed. Its report feeds the device detection (§5) and the „Pomoc → Diagnostyka” report.
 - Methods that start external programs return `False` when the program is not available. The UI then falls back to its default behaviour (HLD §7.2). They never pass user data through a shell.
 - `atomic_replace` is the single implementation of atomic file replacement. It is used for `config.toml` (§2.4), the database import in „Zastąp” mode (§4) and `mimeapps.list`.
 - `ard.core.platform` does not import Qt. Qt-based fallbacks live in `ard.ui`.
@@ -498,7 +498,7 @@ def lock_db(db_path: Path, *, create: bool = False) -> FileLock: ...  # DbLocked
 - The lock is per open handle: a second `lock_db` for the same database in the same process also raises `DbLocked`.
 - The lock is released on `FileLock.close()` or when the process exits, also after a hard kill. On Windows the release after a kill may take a moment (§3.4), so a caller that has just killed the holder retries briefly.
 - The worker process is started by the lock owner and opens the database without taking the lock. Read-only opens (`.ardb` files, backups) take no lock.
-- The callers (GUI startup §8, CLI §8.1, worker §6.1) do not exist yet.
+- The callers of `lock_db` (GUI startup §8, CLI §8.1) do not exist yet. `StageRunner` and the worker (§6.1) rely on the lock of their caller and do not check it.
 
 ### 4.3 Schema (`schema.py`, `migrations/`) `[implemented]`
 
@@ -1110,7 +1110,7 @@ class ModeManager:
   - Public methods are called from one thread (the GUI thread).
   - Loading, releasing and waiting run on a single internal worker thread, so the GUI never blocks. A method called in a state that does not allow it raises `WrongMode`.
   - Events (`StateChanged`, `Progress`, `PromptRequired`, `Error`, plus everything forwarded from the worker's IPC messages, §6.1) are delivered to the listeners **from the internal thread**. The Qt adapter re-emits them as queued signals.
-- **Dependency injection** (`RetrievalLoader`, `WorkerLauncher`, `Clock`, and the `GpuProbe` from `device.py` (§5.1)) keeps the state machine testable with `FakeModelLoader` and without a GPU (LLD §10).
+- **Dependency injection** (`RetrievalLoader`, `WorkerLauncher`, `Clock`, and the `GpuProbe` from `device.py` (§5.1)) keeps the state machine testable with `FakeModelLoader` and without a GPU (LLD §10). `WorkerLauncher` creates one `StageRunner` (§6.1) per stage; its `run` blocks the internal thread, and `interrupt` is called from the GUI thread.
 - **Pre-flight of `start_ingestion`:** it is refused (`PreflightFailed`) when:
   - the state is not `RETRIEVAL`;
   - the job contains no recording;
@@ -1123,17 +1123,13 @@ class ModeManager:
   - `cancel`: return to search.
 
   The state stays `SWITCHING_TO_INGEST` until `answer()` is called.
-- **GPU failure during a stage (ADR-0004):** the worker reports `GpuFailure` in `StageFinished.error` (§6.1) after its own batch reduction has run out (§6.1). The manager emits `PromptRequired(kind="gpu_failure")` with the choices `cpu` (continue the remaining queue on the CPU) and `stop`.
+- **GPU failure during a stage (ADR-0004):** the worker reports `GpuFailure` in `StageFinished.error` (§6.1) after its own batch reduction has run out, or when a model cannot be initialized on the GPU (§6.1). The manager emits `PromptRequired(kind="gpu_failure")` with the choices `cpu` (continue the remaining queue on the CPU) and `stop`.
 - **Model used per recording:** stage A stores the exact model and device in `recordings.asr_model`, e.g. `large-v3/cuda/float16` or `large-v3-turbo/cpu/int8` (`WhisperEngine.name`, §6.2 "ASR"), so quality differences can be traced and reprocessed later.
 - **Interruption:**
   - **`interrupt("now")`:**
-    1. sets the worker's `cancel_event`;
-    2. after 5 s, `terminate()`;
-    3. after another 2 s, `kill()`.
-
-    It then moves to `SWITCHING_TO_RETRIEVAL` (HLD §2.2).
+    calls `StageRunner.interrupt("now")`, which does the escalation of §6.1 (`cancel`, `terminate()` after 5 s, `kill()` after another 2 s). When `run` returns, the manager moves to `SWITCHING_TO_RETRIEVAL` (HLD §2.2).
   - **`interrupt("after_current")`:**
-    - in stage A: sets `stop_after_current`; the worker finishes the current recording and ends the stage; **stage B still runs** for the recordings transcribed in this run, so they become searchable;
+    - in stage A: calls `StageRunner.interrupt("after_current")`; the worker finishes the current recording and ends the stage; **stage B still runs** for the recordings transcribed in this run, so they become searchable;
     - in stage B: the remaining recordings of stage B are processed.
 
     In both cases „Przerwij teraz” stays available.
@@ -1209,12 +1205,12 @@ class RetrievalModels:
 
 ## 6. Ingestion (`ard.ingest`) `[in progress]`
 
-Implemented: the source folder scan (`scan.py`, §6.2 "Scan", M2 S4) and audio extraction, whole or in parts (`audio.py`, §6.2 "Audio", M2 S5, S8a). ASR (`asr.py`, M2 S6) is implemented and checked with the real model on a synthetic lecture. Chunking (`chunking.py`, §6.3, M2 S7) is implemented. The stages A and B (`pipeline.py`, §6.5) and their messages (`messages.py`, §6.1) are implemented (M2 S9). Missing: the worker process (§6.1), glossary, the job builder.
+Implemented: the source folder scan (`scan.py`, §6.2 "Scan", M2 S4) and audio extraction, whole or in parts (`audio.py`, §6.2 "Audio", M2 S5, S8a). ASR (`asr.py`, M2 S6) is implemented and checked with the real model on a synthetic lecture. Chunking (`chunking.py`, §6.3, M2 S7) is implemented. The stages A and B (`pipeline.py`, §6.5) and their messages (`messages.py`, §6.1) are implemented (M2 S9). The worker process and its supervisor (`worker.py`, `supervisor.py`, §6.1) are implemented (M2 S10). Missing: glossary, the job builder.
 
-### 6.1 Worker process and IPC
+### 6.1 Worker process and IPC (`worker.py`, `supervisor.py`, `messages.py`) `[implemented]`
 
-- Start: `multiprocessing.get_context("spawn").Process(target=worker.run_stage, args=(stage, job, events, queue))`.
-- The job is a picklable frozen dataclass; the worker never receives a `ModelRegistry` (it holds a lock and does not pickle), only `models_dir`, and builds what it needs itself. `IngestJob` is in `ard.ingest.pipeline` (implemented, M2 S9); `WorkerEvents` is design (M2 S10):
+- `ard.ingest.worker` is the code inside the spawned process, `ard.ingest.supervisor` the parent's side: it starts the process, receives its messages, interrupts it and restarts it after a crash. `ModeManager` (§5.3) and the CLI both use `StageRunner`.
+- The job is a picklable frozen dataclass; the worker never receives a `ModelRegistry` (it holds a lock and does not pickle), only `models_dir`, and builds what it needs itself. `IngestJob` is in `ard.ingest.pipeline`:
 
 ```python
 @dataclass(frozen=True)
@@ -1229,15 +1225,49 @@ class IngestJob:
     chunking: ChunkingConfig
     app_version: str                     # stored per recording (ADR-0025)
 
+# ard.ingest.worker
 @dataclass(frozen=True)
 class WorkerEvents:
     cancel: multiprocessing.synchronize.Event
     stop_after_current: multiprocessing.synchronize.Event
+
+EXIT_CRASHED = 1      # an unexpected exception (§9.4)
+EXIT_ORPHANED = 3     # the parent process is gone
+
+@dataclass(frozen=True)
+class EmbeddingSetup:
+    embedder: Embedder
+    index: IndexInfo
+    stem: Callable[[str], str]
+
+class ModelLoader:                       # picklable; tests pass their own with fake models
+    def transcription(self, job: IngestJob) -> AsrEngine: ...
+    def embedding(self, job: IngestJob) -> EmbeddingSetup: ...
+
+def enter(entry: WorkerEntry, stage: Stage, events: WorkerEvents, jobs: Connection, messages: Connection,
+          loader: ModelLoader) -> None: ...              # the process target: receives the job, calls entry
+def run_stage(stage: Stage, job: IngestJob, events: WorkerEvents, messages: Connection,
+              loader: ModelLoader) -> None: ...
+
+# ard.ingest.supervisor
+CANCEL_TIMEOUT_S = 5.0
+TERMINATE_TIMEOUT_S = 2.0
+MAX_CRASHED_IN_ROW = 3
+WorkerEntry = Callable[[Stage, IngestJob, WorkerEvents, Connection, ModelLoader], None]
+
+class StageRunner:                       # one run of one stage
+    def __init__(self, stage: Stage, job: IngestJob, *, on_message: Emit,
+                 loader: ModelLoader | None = None, entry: WorkerEntry = run_stage,
+                 cancel_timeout_s: float = CANCEL_TIMEOUT_S,
+                 terminate_timeout_s: float = TERMINATE_TIMEOUT_S) -> None: ...
+    def run(self) -> StageFinished: ...  # blocks until the process has exited
+    def interrupt(self, how: Literal["now", "after_current"]) -> None: ...   # any thread, or a signal handler
 ```
 
-- `WorkerEvents` are created fresh by the parent for every worker (from the spawn context) and never reused or touched by the parent after `terminate()`/`kill()` (a killed process may die holding the event's internal lock). The worker only polls them with `is_set()`, never `wait()`.
+- `WorkerEvents` are created fresh by `StageRunner` for every worker (from the spawn context) and never reused or touched by the parent after `terminate()`/`kill()` (a killed process may die holding the event's internal lock). The worker only polls them with `is_set()`, never `wait()`. The runner sets each one once, in a background thread: a worker that died by itself inside `is_set()` holds the event's lock forever.
 - Stages A (ASR) and B (embedding) are separate processes, started one after another (HLD §2.1).
-- Messages from the worker to the GUI (`queue`): picklable frozen dataclasses in `ard.ingest.messages`; the stages (§6.5) produce all of them (union `StageMessage`) except `Log`, which is added with the worker (M2 S10):
+- **Channel:** a one-way `Pipe` of the spawn context, not a `Queue`: the parent closes its copy of the sending end after the start, so a process killed in the middle of a message gives `EOFError` or `OSError`; `Queue.get` would block forever. Sending is synchronous and serialized by a lock, so no message is lost at exit.
+- Messages: picklable frozen dataclasses in `ard.ingest.messages`; the stages (§6.5) produce all of them (union `StageMessage`) except `Log`, which comes from the worker's logging and is written to the parent's log, not passed to `on_message`:
 
 | Type | Fields |
 |---|---|
@@ -1246,14 +1276,27 @@ class WorkerEvents:
 | `Progress` | `recording_id`, `fraction` (0..1, not decreasing); the receiver computes the time left |
 | `RecordingDone` | `recording_id`, `status` (`"transcribed"` or `"done"`) |
 | `RecordingFailed` | `recording_id`, `rel_path`, `stage`, `error` (an `ArdError`: code and params for the Polish message; R7a, ADR-0027), `stored` (`True`: the recording now has the status `error`; `False`: it keeps its status, ADR-0033) |
-| `Log` | `level`, `message` |
+| `Log` | `level: int`, `logger`, `message` (with the traceback, if any) |
 | `BatchReduced` | `recording_id`, `old_batch_size`, `new_batch_size` |
 | `StageFinished` | `stage`, `outcome` (`"completed"`, `"stopped"` after the current recording, `"cancelled"`, `"failed"`), `done: tuple[int, ...]`, `failed: tuple[RecordingFailed, ...]` (for the list at the end), `error: ArdError \| None` (only with `"failed"`; a `GpuFailure` here lets the manager offer the CPU, §5.3) |
 
-- The worker exits when its parent is gone (the GUI crashed or was killed and released the lock, §4.2): every `cancel_event` checkpoint also checks `multiprocessing.parent_process().is_alive()`, so an orphaned worker never writes alongside a new instance (to be implemented with the worker).
-- Interruption: `cancel_event` (cooperative), then `terminate()` after 5 s, then `kill()` after another 2 s (HLD §2.2). `stop_after_current` (a second `Event`) ends the stage after the current recording (§5.3).
+- **The job** is sent through a second one-way pipe by a background thread after the start, not as a process argument: `Process.start()` writes the arguments while the child reads them, so with a large job (64 KB on Linux, about 4 KB on Windows) a child that dies or stalls while starting would block the parent beyond the reach of any time limit.
+- **`enter` and `run_stage`**, in order:
+  1. ignores `SIGINT` (Ctrl+C in a terminal reaches both processes; the parent decides) and sets `HF_HUB_OFFLINE=1`;
+  2. starts a daemon thread that waits for the parent's sentinel and calls `os._exit(EXIT_ORPHANED)` when the parent is gone (the GUI crashed or was killed and released the lock, §4.2), then receives the job, redirects `stderr` and forwards logging (§9.3). The thread works also during a long native call, and an open transaction is simply discarded, so an orphaned worker never writes alongside a new instance. A message that cannot be sent because the parent is gone ends the process the same way;
+  3. opens the database, loads the models with `loader` and runs the stage (§6.5) with a `send` to the channel as `emit`; the embedder and the database are closed at the end. `cancel` is checked before and after the loading;
+  4. an `ArdError` before the stage begins (missing model, unusable database; a missing database file is `NotAnArdDatabase`, and no new one is created) is sent as `StageStarted(stage, 0)` and `StageFinished("failed")`, a cancellation there as `"cancelled"`; exit code 0;
+  5. any other exception is logged at `CRITICAL` with its traceback; exit code `EXIT_CRASHED`. The channel is closed in every case before the process exits, which starts the time limit for the exit in the parent.
+- **`ModelLoader`:** `detect_device(job.device)` (it also loads the CUDA libraries of this process, §3.4; a fallback to the CPU is logged as a warning), then the model of the registry (§5.2): on the GPU the role of `job.asr.model` (`asr` or `asr_light`) in `float16`, on the CPU always `asr_light` in `int8` (ADR-0004); the embedding model with `OnnxEmbedder.from_entry`, its `IndexInfo` from the manifest, and `index_text` with a `Lemmatizer` as `stem`. `ModelInitFailed` on the GPU becomes `GpuFailure`, so the caller can offer the CPU (§5.3).
+- **`StageRunner.run`** delivers exactly one `StageStarted` first and one `StageFinished` last, whatever happens to the processes. After a restart `RecordingStarted` may come again for the same recording.
+- **Interruption** (HLD §2.2): `interrupt("now")` makes the runner set `cancel`; when the process has not exited after `cancel_timeout_s`, `terminate()`, and after another `terminate_timeout_s`, `kill()`. The same limits apply to a process that does not exit after its `StageFinished` or after closing the channel. A process that does not end within 5 s after `kill()` (stuck in a driver) is abandoned. Without a `StageFinished` from the worker the runner reports `"cancelled"` with the recordings finished so far (one committed just before a `kill()` may be missing there; the database is right). `interrupt` only records the request (no lock), and the events are set by the thread in `run`. `interrupt("after_current")` sets `stop_after_current`. An exception from `on_message`, of any class, kills the process and propagates.
+- **Crash of the process** (it exits without `StageFinished` and without being interrupted; §9.4):
+  - before this process sent its `StageStarted` (it could not start, or died while loading the models; also after a restart): no recording is at fault, so the stage ends as `"failed"` with `WorkerCrashed` (`exit_code`; `None` when the process could not be started), without a retry; as `"stopped"` when a stop was requested (Ctrl+C can end a process that does not ignore it yet);
+  - later: the recording it was working on is the first one of the job still waiting for this stage in the database and not reported as failed (a native crash can happen before `RecordingStarted`). A recording that was started and whose end is already stored is reported now (`RecordingDone`, or `RecordingFailed` from the stored reason with `errors.from_code`), and the crash is not counted against the next one. The process is started again with the recordings still waiting;
+  - the second crash on the same recording ends it as `RecordingFailed`: `WorkerCrashed`, stored as `error`; or `OutOfMemory`, not stored (ADR-0033), when the process was killed by `SIGKILL` that the runner did not send (on Linux: normally the system out of memory; on Windows such a kill cannot be told from a crash). The stage goes on with the others. A recording reset meanwhile is reported with `InvalidTransition`, not stored. When the database cannot be used after a crash, the stage ends as `"failed"` with that `ArdError`, or with `WorkerCrashed` for any other error;
+  - `MAX_CRASHED_IN_ROW` recordings failed like this without a finished one between them end the stage as `"failed"` with `WorkerCrashed`: the fault is probably not in the recordings, so they are put back with `reset_failed` (ADR-0033) and have `stored=False` in `StageFinished.failed`;
+  - a requested stop after the current recording is honoured when that recording failed or turned out to be finished (`"stopped"`).
 - **CUDA out-of-memory in the worker (ADR-0004):** the current part of the recording (the whole recording when it fits the memory, §6.2) is retried with half the batch size, down to 1 (the smaller size stays for its following parts), with a `BatchReduced` message each time. Any other CUDA error, or an out-of-memory error at batch size 1, ends the stage with `GpuFailure` in `StageFinished.error`; the recording returns to its previous status.
-- TODO (M2 S10): handling of unexpected exceptions in the worker and process exit codes.
 
 ### 6.2 Scan, audio, ASR, chunking, glossary
 
@@ -1510,7 +1553,7 @@ def chunk_report(chunks: Sequence[ChunkIn], segments: Sequence[SegmentRow], para
 
 ### 6.4 Errors in the worker `[in progress]`
 
-Implemented in the stages (§6.5, M2 S9). Missing: the worker's handling of unexpected exceptions (M2 S10) and the mixed-parameters warning (M2 S11).
+Implemented in the stages (§6.5, M2 S9) and in the worker and its supervisor (§6.1, M2 S10). Missing: the mixed-parameters warning (M2 S11).
 
 | Kind | Errors | Effect |
 |---|---|---|
@@ -1518,8 +1561,9 @@ Implemented in the stages (§6.5, M2 S9). Missing: the worker's handling of unex
 | Temporary (ADR-0033) | `SourceFileUnavailable` (any `OSError` on the source file: missing, unreadable, ambiguous name), `FileChanged` (the fingerprint differs from the job's, or size or mtime changed while it was read, also when that made the decoding or ASR fail), `InsufficientMemory`, `OutOfMemory` (also any `MemoryError` of a step) | `RecordingFailed(stored=False)`, the status is kept; the stage continues |
 | Recording reset meanwhile | `InvalidTransition` from a stage write, from `mark_error`, or because the stored fingerprint differs from the job's before the recording starts | `RecordingFailed(stored=False)`; the stage continues |
 | Cancelled | `IngestCancelled`, `ScanCancelled` (from `fingerprint`) | the current recording keeps its status (nothing written); outcome `"cancelled"` |
-| Whole stage | `SourceFolderUnavailable` (checked after a `SourceFileUnavailable`: the root is not a folder, cannot be listed or is empty, e.g. a disconnected drive), `DbDiskFull`, `DbBusy`, `DbReadOnly`, `CorruptDatabase`, `DbLocked`, `EmbeddingMismatch`, `ModelInitFailed` (also an embedding dimension other than `VEC_DIM`), `GpuFailure` (after the batch halving ran out, ADR-0004), every other `ArdError` | the current recording keeps its status (nothing written); outcome `"failed"` with the error |
+| Whole stage | `SourceFolderUnavailable` (checked after a `SourceFileUnavailable`: the root is not a folder, cannot be listed or is empty, e.g. a disconnected drive), `DbDiskFull`, `DbBusy`, `DbReadOnly`, `CorruptDatabase`, `DbLocked`, `EmbeddingMismatch`, `ModelInitFailed` (also an embedding dimension other than `VEC_DIM`), `GpuFailure` (after the batch halving ran out, ADR-0004, or when a model cannot be initialized on the GPU, §6.1), every other `ArdError` | the current recording keeps its status (nothing written); outcome `"failed"` with the error |
 | Bug | any other exception | propagates from the stage; the worker logs the traceback (§9.4) and exits. Nothing partial is written |
+| Process crash (§6.1) | the process exits without `StageFinished`: a native crash, a bug (row above) or a kill by the system | restarted; the second crash on one recording: `RecordingFailed` with `WorkerCrashed` (`mark_error`, `stored=True`), or with `OutOfMemory` (`stored=False`) after a `SIGKILL` by the system. A crash before the stage began, or `MAX_CRASHED_IN_ROW` recordings in a row: outcome `"failed"` with `WorkerCrashed` |
 
 - **`sqlite3` errors** are mapped by the context manager `db_errors()` (`core/db/connection.py`), which the stages put around every database call: by the primary result code, `SQLITE_FULL` → `DbDiskFull`, `SQLITE_BUSY`/`SQLITE_LOCKED` → `DbBusy`, `SQLITE_READONLY` → `DbReadOnly`, `SQLITE_CORRUPT`/`SQLITE_NOTADB` → `CorruptDatabase`. `sqlite-vec` hides the result code when it cannot allocate its vector storage (blocks of ~4 MB, the usual way a disk fills in stage B), so its message `Could not insert a new vector chunk` also maps to `DbDiskFull`. Other errors pass unchanged. `transaction` and the repository keep raising `sqlite3` errors, so other callers choose for themselves.
 - **Stored reason (ADR-0033):** `mark_error(conn, id, failure, fingerprint=…)` stores a `Failure` (`core/db/failures.py`: `stage`, `code`, `params`, `detail`) as a JSON object in `error_msg`. `detail` is cut to `ERROR_MSG_MAX` characters before encoding, so the JSON is always complete; params that are not JSON scalars are stored as text, and a character that UTF-8 cannot encode (a lone surrogate) as its `\\udcXX` escape. Stages replace the absolute source path in `detail` with the `rel_path`, and the source folder with `<root>` (also in their `repr` form, with doubled backslashes), and any other absolute path (drive, UNC, POSIX; e.g. of the installation) with `<path>`, so no local path enters a database that moves between computers. `load_failure(text)` never raises: anything that is not such an object becomes `Failure(stage=None, code=None, params={}, detail=text)`. `ui.strings.failure_message(failure)` gives the Polish text.
@@ -1626,7 +1670,7 @@ Implemented: the placeholder `MainWindow` and `run_gui` (§8.2, M1a). Missing: e
 
 ## 9. Error handling and logging (`ard.core.errors`, `ard.core.logs`, `ard.core.diagnostics`) `[in progress]`
 
-Implemented: §9.1 and the message lookup of §9.2 (M1). Missing: logging (§9.3), unexpected-error handling (§9.4) and the diagnostic report (§9.5).
+Implemented: §9.1 and the message lookup of §9.2 (M1). Implemented for the worker process (M2 S10): logging (§9.3) and unexpected errors (§9.4). Missing: `setup_logging` (§9.3), unexpected errors in the GUI process (§9.4) and the diagnostic report (§9.5).
 
 ### 9.1 Exception hierarchy (`errors.py`) `[implemented]`
 
@@ -1639,6 +1683,8 @@ class ArdError(Exception):
     params: dict[str, Any]               # message placeholders
     def __init__(self, detail: str = "", **params: Any) -> None: ...
     def __str__(self) -> str: ...        # the detail, or the code when the detail is empty
+
+def from_code(code: str | None, detail: str, params: Mapping[str, Any]) -> ArdError | None: ...   # None: unknown code
 ```
 
 All classes are defined in `ard.core.errors`; modules that raise them re-export the ones named in their own interface (e.g. `ard.core.paths`, §3.1). `ArdError` objects survive pickling (checked by a test), because they cross the worker boundary (§6.1); a subclass must therefore keep the generic constructor.
@@ -1651,7 +1697,7 @@ All classes are defined in `ard.core.errors`; modules that raise them re-export 
 | `DbError` | `DbDiskFull` (`db.disk_full`), `DbBusy` (`db.busy`), `DbReadOnly` (`db.read_only`), `NotAnArdDatabase` (`db.not_ard`), `SchemaTooNew` (`db.schema_too_new`; `found`, `supported`), `EmbeddingMismatch` (`db.embedding_mismatch`; `local`, `other`), `CorruptDatabase` (`db.corrupt`), `DbLocked` (`db.locked`; `path`), `StalePlan` (`db.stale_plan`), `InvalidTransition` (`db.invalid_transition`; `recording_id`, `status`) | §4.7 |
 | `ModelError` | `ModelMissing` (`model.missing`; `role`), `PackInvalid` (`model.pack_invalid`), `ModelInitFailed` (`model.init_failed`) | §5.2, §5.3, §5.4 |
 | `ModeError` | `WrongMode` (`mode.wrong`), `PreflightFailed` (`mode.preflight_failed`; `reasons`: list of str) | §5.3 |
-| `IngestError` | `InsufficientMemory` (`ingest.insufficient_memory`; `needed_mb`, `available_mb`), `IngestCancelled` (`ingest.cancelled`), `AudioDecodeFailed` (`ingest.audio_decode`), `OutOfMemory` (`ingest.out_of_memory`), `AsrFailed` (`ingest.asr`), `EmbeddingFailed` (`ingest.embedding`), `GpuFailure` (`ingest.gpu_failure`), `FileChanged` (`ingest.file_changed`), `SourceFileUnavailable` (`ingest.source_file`), `SourceFolderUnavailable` (`ingest.source_folder`), `ScanCancelled` (`ingest.scan_cancelled`) | §6 |
+| `IngestError` | `InsufficientMemory` (`ingest.insufficient_memory`; `needed_mb`, `available_mb`), `IngestCancelled` (`ingest.cancelled`), `AudioDecodeFailed` (`ingest.audio_decode`), `OutOfMemory` (`ingest.out_of_memory`), `AsrFailed` (`ingest.asr`), `EmbeddingFailed` (`ingest.embedding`), `GpuFailure` (`ingest.gpu_failure`), `WorkerCrashed` (`ingest.worker_crashed`; `exit_code`), `FileChanged` (`ingest.file_changed`), `SourceFileUnavailable` (`ingest.source_file`), `SourceFolderUnavailable` (`ingest.source_folder`), `ScanCancelled` (`ingest.scan_cancelled`) | §6 |
 
 Codes match `^[a-z]+\.[a-z_]+$` and are unique. Names after the code are the message params.
 
@@ -1676,18 +1722,26 @@ def failure_message(failure: Failure) -> str: ...   # the same template rules; g
 - The GUI shows the Polish message for `code`, formatted with `params`. The English `detail` and the traceback go into a collapsed „Szczegóły” (*Details*) section with a „Kopiuj” (*Copy*) button.
 - Errors that do not stop work (e.g. an issue loaded from `config.toml`, a VRAM warning) go to the status bar or to a non-modal notification. Errors that need a decision use a dialog. The `PromptRequired` events of `ModeManager` (§5.3) are always dialogs.
 
-### 9.3 Logging (`logs.py`) `[design]`
+### 9.3 Logging (`logs.py`) `[in progress]`
+
+Implemented: the worker's side (M2 S10). Missing: `setup_logging` and `ard.log` (M2 S11), the level switch in the GUI (M5).
 
 ```python
-def setup_logging(*, level: str | None = None) -> None: ...          # GUI process and CLI
-def worker_log_handler(queue: multiprocessing.Queue) -> logging.Handler: ...   # inside the worker
+def setup_logging(*, level: str | None = None) -> None: ...          # GUI process and CLI; [design]
+
+WORKER_LOGS_KEPT = 5
+def configured_level() -> int: ...                                   # ARD_LOG=debug -> DEBUG, else INFO
+def worker_log_path(pid: int) -> Path: ...                           # logs_dir() / "worker-<pid>.log"
+def start_worker_logging(send: Callable[[int, str, str], None]) -> None: ...   # inside the worker
+def capture_stderr(path: Path) -> bool: ...                          # inside the worker; False: not possible
+def tidy_worker_logs(pid: int) -> None: ...                          # in the parent, after the worker exited
 ```
 
 - **One log file** per installation: `appdirs.logs_dir() / "ard.log"`, UTF-8, `RotatingFileHandler` (5 MB × 5 files). Line format: `2026-11-28T14:03:11.123Z LEVEL process logger: message`.
 - **Level:** `INFO` by default. `DEBUG` is enabled by `ARD_LOG=debug`, or by the „Pomoc → Diagnostyka” switch until the next restart. Third-party loggers (`onnxruntime`, `faster_whisper`, `PIL`, …) are capped at `WARNING`, except in `DEBUG` mode.
 - **Worker process:**
-  - Python log records are forwarded through the IPC queue (the `Log` message, §6.1) and written by the GUI process, so only one process writes `ard.log`.
-  - The worker's `stderr` is redirected at the OS level (file descriptor 2) to `logs/worker-<pid>.log`, to capture output from native libraries (CUDA, CTranslate2) when they crash. The 5 newest worker logs are kept, and empty ones are deleted when the worker exits normally.
+  - Python log records are forwarded through the worker's channel (the `Log` message, §6.1) and written by the parent process under the same logger name with `processName` `ard-worker`, so only one process writes `ard.log`.
+  - The worker's `stderr` is redirected at the OS level (file descriptor 2) to `logs/worker-<pid>.log`, to capture output from native libraries (CUDA, CTranslate2) when they crash. `faulthandler` writes there too. After the process has exited, the parent deletes its log when it is empty and keeps the 5 newest. Neither a missing folder nor a locked file stops indexing.
 - **Content: no restrictions** (the user's decision). Logs may contain paths, query texts and transcript fragments, which helps debugging quality problems. The Diagnostics report says so next to its "Copy" button, so the client knows the report contains their data.
 - What is logged at `INFO`:
   - application start (version, OS, device report);
@@ -1698,7 +1752,9 @@ def worker_log_handler(queue: multiprocessing.Queue) -> logging.Handler: ...   #
 
   At `DEBUG` additionally: queries with timings per retrieval step, ASR batch sizes, VRAM readings.
 
-### 9.4 Unexpected errors `[design]`
+### 9.4 Unexpected errors `[in progress]`
+
+Implemented: the worker process (M2 S10). Missing: the GUI process and the `ModeManager` thread (M5/M6).
 
 - **GUI process:**
   - `sys.excepthook` and `threading.excepthook` are replaced, and Qt messages are routed to logging via `qInstallMessageHandler`.
@@ -1708,7 +1764,7 @@ def worker_log_handler(queue: multiprocessing.Queue) -> logging.Handler: ...   #
     3. shows the dialog „Wystąpił nieoczekiwany błąd” (*An unexpected error occurred*) with „Kopiuj raport” (*Copy report*).
   - **The application keeps running.**
 - **`ModeManager` internal thread:** an unhandled exception becomes an `Error` event, and the manager moves to the safest reachable state: release everything, then `LOADING_RETRIEVAL`, or `IDLE` if that fails.
-- **Worker process:** an unhandled exception is sent as a `Log` message at `ERROR` with the traceback, and the process exits with code 1. The manager treats a non-zero exit code (or death by a signal) like an interruption: the current recording keeps its previous status (HLD §2.2). If the same recording makes the worker die twice in one run, it is marked `error` (`ingest.worker_crashed`), so one bad file cannot block the whole queue.
+- **Worker process:** an unhandled exception is sent as a `Log` message at `CRITICAL` with the traceback, and the process exits with code 1. `StageRunner` (§6.1) treats a non-zero exit code (or death by a signal) like an interruption: the current recording keeps its previous status (HLD §2.2) and the process is started again. If the same recording makes the worker die twice in one run, it is marked `error` (`ingest.worker_crashed`), or keeps its status when the system killed the process for lack of memory, so one bad file cannot block the whole queue. A crash while the models are first loaded, or of three recordings in a row, ends the stage instead (§6.1).
 
 ### 9.5 Diagnostic report (`diagnostics.py`) `[design]`
 
@@ -1731,7 +1787,7 @@ The „Pełna weryfikacja modeli” (*Full model verification*) button runs `reg
 
 ## 10. Tests `[in progress]`
 
-Exists: the directory layout, the pytest configuration (§10.1), the `ard_home` fixture, the platform-marker hook, unit tests from M1 (`tests/unit/test_errors.py`, `test_appdirs.py`, `test_paths_rel.py` and `test_paths_names.py` (both with Hypothesis property tests), `test_paths_root.py`, `test_paths_structure.py`, `test_platform.py`, `test_config_validate.py` (with a Hypothesis property test that `validate` never raises), `test_config_load.py` (with a Hypothesis property test that `load_config` never raises on arbitrary file content), `test_config_save.py` (with a Hypothesis property test that `save_config` then `load_config` round-trips valid configs), `test_config_store.py`, `test_db_open.py`, `test_db_schema.py`, `test_db_migrations.py` (the migration runner, with fake steps injected with monkeypatch on a schema-1 database built from the stored fixture), `test_db_migration_v0002.py` (steps after v0002 held back by setting `CURRENT_SCHEMA_VERSION` to 2; migration v0002 on the stored schema-1 fixture: columns, unchanged old rows, FTS and vectors still searchable, legacy `chunking_params`, `meta.chunking_version` removed, an interrupted step leaving schema 1 intact, the `open_db` backup, a chain test over every stored fixture), `test_db_migration_v0003.py` (migration v0003 on the stored schema-2 fixture: FTS recreated with `remove_diacritics 2`, external content kept, the rebuilt index passes the integrity check, data and `text_stem` unchanged, queries without diacritics find fixture chunks, an interrupted step leaving schema 2 intact, the `open_db` backup), `test_text_normalize.py`, `test_text_lemma.py` (real `morfeusz2`, synthetic words), `test_chunking.py` (`params_json`, every closing rule, hard limits with a word-based token counter, overlap, splitting of long segments, the short last chunk of ADR-0031, a pinned example, `make_context`, a Hypothesis property that chunks stay within the hard limits and cover every spoken segment, `chunk_report`), `test_onnx_embedder.py` (`OnnxEmbedder` on real ONNX Runtime CPU EP and `tokenizers` with the tiny fixture model, §10.2: pinned fixture hashes, missing/corrupt files, dimension check, `count_tokens`, a numpy reference of the CLS vector independent of batch size, order and padding, `MAX_LENGTH` limit with the query prefix counted, cancellation before every batch, out-of-memory halving with ONNX Runtime exception classes, `GpuFailure` and CPU error propagation, `is_out_of_memory`, `close`, the CPU batch size, non-finite output, the pad token check, the silent CUDA fallback, a non-ASCII path), `test_fakes_embedder.py` (`FakeEmbedder` keeps the `Embedder` contract), `test_pipeline_transcription.py` and `test_pipeline_embedding.py` (stages A and B on a real database and small WAV files with `FakeASR` and `FakeEmbedder`, through `Lab` in `tests/stages.py`, which checks the message order of every run: cancellation at every checkpoint, resuming, every error class of §6.4, recordings in parts, pickling), `test_db_failures.py` (the stored reason, `load_failure` never raises), `test_db_errors_map.py` (`db_errors()` on real SQLite failures), `test_config_chunking.py` (`[chunking]` ranges, the cross-key rule, saving and `ConfigStore.update`), `test_scan.py` (small synthetic files and sparse 16–17 MiB files in `tmp_path`; the fingerprint against an independent reference; every scan category; NFC/NFD twins on Linux only, unreadable files and unlisted folders only as non-root outside Windows, case collisions only on case-sensitive file systems; names with a backslash, a newline or invalid UTF-8; a stale report applied after indexing; a reused `RootFolder`), `test_audio.py` (real PyAV on generated media from `tests/media.py`, fast suite: formats, downmix and resampling, missing index, drift, memory check and buffer growth through injected `available_memory` and `FakePlatform.memory`, a header claiming hours, `MemoryError` mapping, cancellation, bad and truncated files, a non-ASCII file name, `PermissionError` propagating, source unchanged and no files written), `test_audio_parts.py` (`AudioReader` with small `PartLimits`: one part or several, the joined parts equal to the whole recording (with a Hypothesis property), cuts in silent gaps and without silence, equal parts, wrong headers in both directions, growth refused, `media`, cancellation, the file released on close), `test_asr.py` (`FakeASR`: `transcribe_parts` with shifted times, the filter across a cut, out-of-memory in a later part, errors of the parts iterator unchanged, no finished part kept in memory; every filter rule and its boundaries, sanitizing with a Hypothesis property that the output always passes the repository checks, cancellation per segment, batch halving on out-of-memory (CTranslate2, cuBLAS, cuDNN messages), the engine generator closed after cancel and every attempt, `GpuFailure`/`AsrFailed`/`OutOfMemory` for every error kind, long segments opening with a credit phrase kept), `test_db_transaction.py`, `test_db_backups.py`, `test_db_lock.py` (real OS locks via `platform.current()`; symlink cases skip where symlinks are unavailable), `test_db_repo_reads.py`, `test_db_repo_writes.py`, `test_db_repo_index.py`, `test_db_repo_versions.py` and `test_db_repo_file_info.py` (`refresh_file_info` in every status, derived data kept; a real database; the schema-2 columns written by the stage writes and cleared by the resets, `chunking_summary`; KNN through `chunks_vec`; stage B rows inserted by raw SQL through `tests/dbdata.py`; every transition, nothing written on `InvalidTransition`, `ValueError` or a failure injected by a trigger), `test_models_device.py` (`FakeGpuProbe`, `FakeClock` and `FakePlatform.cuda_report`; the `NvmlProbe` tests replace the pynvml functions, so no real NVML call is made), `test_models_registry.py` (synthetic packs in `tmp_path` with small files and their SHA-256; symlink cases skip where symlinks are unavailable), `test_selftest.py` (fake checks; the `lemmatizer` check runs real `morfeusz2`; one `slow` test runs the real self-test)), `tests/integration/test_db_portable.py` with `tests/portable_db.py` (a database built through the public repository API with NFD-written Polish paths; a same-OS round trip always runs, the cross-OS build and open only with `ARD_PORTABLE_DB_OUT` / `ARD_PORTABLE_DB` set, §10.6), the first integration test `tests/integration/test_db_lock_processes.py` (a spawned child holds `lock_db`; the parent gets `DbLocked` with the database path, and can lock again after the child closes the lock or is killed, retrying for up to 5 s because Windows releases a killed holder late), the `fake_platform` fixture, `FakePlatform`, `FakeGpuProbe` and `FakeClock` (§10.2, §10.3), the `tests/dbdata.py` helpers and the stored schema fixtures `tests/fixtures/db/schema_v1.sql`, `schema_v2.sql`, `schema_v3.sql` (§10.2), `tests/integration/test_text_fts.py` (lemmatized `text_stem` with the schema-3 tokenizer on a fresh database: inflected forms, queries without diacritics, `ł` folding, bound `MATCH` expressions), the CI workflow (§10.6) and the release workflows (§10.7). Missing: the other fixtures (§10.2, including `db` and `fake_clock`), the other fakes (§10.3) and the media manifest (§10.5).
+Exists: the directory layout, the pytest configuration (§10.1), the `ard_home` fixture, the platform-marker hook, unit tests from M1 (`tests/unit/test_errors.py`, `test_appdirs.py`, `test_paths_rel.py` and `test_paths_names.py` (both with Hypothesis property tests), `test_paths_root.py`, `test_paths_structure.py`, `test_platform.py`, `test_config_validate.py` (with a Hypothesis property test that `validate` never raises), `test_config_load.py` (with a Hypothesis property test that `load_config` never raises on arbitrary file content), `test_config_save.py` (with a Hypothesis property test that `save_config` then `load_config` round-trips valid configs), `test_config_store.py`, `test_db_open.py`, `test_db_schema.py`, `test_db_migrations.py` (the migration runner, with fake steps injected with monkeypatch on a schema-1 database built from the stored fixture), `test_db_migration_v0002.py` (steps after v0002 held back by setting `CURRENT_SCHEMA_VERSION` to 2; migration v0002 on the stored schema-1 fixture: columns, unchanged old rows, FTS and vectors still searchable, legacy `chunking_params`, `meta.chunking_version` removed, an interrupted step leaving schema 1 intact, the `open_db` backup, a chain test over every stored fixture), `test_db_migration_v0003.py` (migration v0003 on the stored schema-2 fixture: FTS recreated with `remove_diacritics 2`, external content kept, the rebuilt index passes the integrity check, data and `text_stem` unchanged, queries without diacritics find fixture chunks, an interrupted step leaving schema 2 intact, the `open_db` backup), `test_text_normalize.py`, `test_text_lemma.py` (real `morfeusz2`, synthetic words), `test_chunking.py` (`params_json`, every closing rule, hard limits with a word-based token counter, overlap, splitting of long segments, the short last chunk of ADR-0031, a pinned example, `make_context`, a Hypothesis property that chunks stay within the hard limits and cover every spoken segment, `chunk_report`), `test_onnx_embedder.py` (`OnnxEmbedder` on real ONNX Runtime CPU EP and `tokenizers` with the tiny fixture model, §10.2: pinned fixture hashes, missing/corrupt files, dimension check, `count_tokens`, a numpy reference of the CLS vector independent of batch size, order and padding, `MAX_LENGTH` limit with the query prefix counted, cancellation before every batch, out-of-memory halving with ONNX Runtime exception classes, `GpuFailure` and CPU error propagation, `is_out_of_memory`, `close`, the CPU batch size, non-finite output, the pad token check, the silent CUDA fallback, a non-ASCII path), `test_fakes_embedder.py` (`FakeEmbedder` keeps the `Embedder` contract), `test_pipeline_transcription.py` and `test_pipeline_embedding.py` (stages A and B on a real database and small WAV files with `FakeASR` and `FakeEmbedder`, through `Lab` in `tests/stages.py`, which checks the message order of every run: cancellation at every checkpoint, resuming, every error class of §6.4, recordings in parts, pickling), `test_db_failures.py` (the stored reason, `load_failure` never raises), `test_worker.py` (`run_stage` in the pytest process with a recording connection, exit code 1 in a real process, `ModelLoader` with fake detection, registry and engines), `test_logs_worker.py` (level, forwarding, third-party loggers, `stderr` capture, old worker logs), `test_db_errors_map.py` (`db_errors()` on real SQLite failures), `test_config_chunking.py` (`[chunking]` ranges, the cross-key rule, saving and `ConfigStore.update`), `test_scan.py` (small synthetic files and sparse 16–17 MiB files in `tmp_path`; the fingerprint against an independent reference; every scan category; NFC/NFD twins on Linux only, unreadable files and unlisted folders only as non-root outside Windows, case collisions only on case-sensitive file systems; names with a backslash, a newline or invalid UTF-8; a stale report applied after indexing; a reused `RootFolder`), `test_audio.py` (real PyAV on generated media from `tests/media.py`, fast suite: formats, downmix and resampling, missing index, drift, memory check and buffer growth through injected `available_memory` and `FakePlatform.memory`, a header claiming hours, `MemoryError` mapping, cancellation, bad and truncated files, a non-ASCII file name, `PermissionError` propagating, source unchanged and no files written), `test_audio_parts.py` (`AudioReader` with small `PartLimits`: one part or several, the joined parts equal to the whole recording (with a Hypothesis property), cuts in silent gaps and without silence, equal parts, wrong headers in both directions, growth refused, `media`, cancellation, the file released on close), `test_asr.py` (`FakeASR`: `transcribe_parts` with shifted times, the filter across a cut, out-of-memory in a later part, errors of the parts iterator unchanged, no finished part kept in memory; every filter rule and its boundaries, sanitizing with a Hypothesis property that the output always passes the repository checks, cancellation per segment, batch halving on out-of-memory (CTranslate2, cuBLAS, cuDNN messages), the engine generator closed after cancel and every attempt, `GpuFailure`/`AsrFailed`/`OutOfMemory` for every error kind, long segments opening with a credit phrase kept), `test_db_transaction.py`, `test_db_backups.py`, `test_db_lock.py` (real OS locks via `platform.current()`; symlink cases skip where symlinks are unavailable), `test_db_repo_reads.py`, `test_db_repo_writes.py`, `test_db_repo_index.py`, `test_db_repo_versions.py` and `test_db_repo_file_info.py` (`refresh_file_info` in every status, derived data kept; a real database; the schema-2 columns written by the stage writes and cleared by the resets, `chunking_summary`; KNN through `chunks_vec`; stage B rows inserted by raw SQL through `tests/dbdata.py`; every transition, nothing written on `InvalidTransition`, `ValueError` or a failure injected by a trigger), `test_models_device.py` (`FakeGpuProbe`, `FakeClock` and `FakePlatform.cuda_report`; the `NvmlProbe` tests replace the pynvml functions, so no real NVML call is made), `test_models_registry.py` (synthetic packs in `tmp_path` with small files and their SHA-256; symlink cases skip where symlinks are unavailable), `test_selftest.py` (fake checks; the `lemmatizer` check runs real `morfeusz2`; one `slow` test runs the real self-test)), `tests/integration/test_db_portable.py` with `tests/portable_db.py` (a database built through the public repository API with NFD-written Polish paths; a same-OS round trip always runs, the cross-OS build and open only with `ARD_PORTABLE_DB_OUT` / `ARD_PORTABLE_DB` set, §10.6), the first integration test `tests/integration/test_supervisor.py` (`StageRunner` with real spawned processes and the fakes of `tests/workers.py`: both stages, interruption and escalation, every crash rule of §6.1, a process dying inside a message, a worker whose parent is killed), `tests/integration/test_db_lock_processes.py` (a spawned child holds `lock_db`; the parent gets `DbLocked` with the database path, and can lock again after the child closes the lock or is killed, retrying for up to 5 s because Windows releases a killed holder late), the `fake_platform` fixture, `FakePlatform`, `FakeGpuProbe` and `FakeClock` (§10.2, §10.3), the `tests/dbdata.py` helpers and the stored schema fixtures `tests/fixtures/db/schema_v1.sql`, `schema_v2.sql`, `schema_v3.sql` (§10.2), `tests/integration/test_text_fts.py` (lemmatized `text_stem` with the schema-3 tokenizer on a fresh database: inflected forms, queries without diacritics, `ł` folding, bound `MATCH` expressions), the CI workflow (§10.6) and the release workflows (§10.7). Missing: the other fixtures (§10.2, including `db` and `fake_clock`), the other fakes (§10.3) and the media manifest (§10.5).
 
 Tests cover the meaningful parts of the project (ADR-0012): pure logic, the DB layer, the cross-cutting invariants, GUI state mapping, security-relevant input handling and bug fixes. Those parts follow **TDD**: test first, then implementation. Scaffolding, thin library wrappers, widget layout, spikes, packaging and `tools/` have no tests. The process is described by the skill `.claude/skills/tdd/SKILL.md`.
 
@@ -1798,7 +1854,7 @@ markers = [
 
 ### 10.2 Shared fixtures (`tests/conftest.py`, `tests/dbdata.py`, `tests/media.py`, `tests/stages.py`, `tests/rootfs.py`) `[in progress]`
 
-Exists: `ard_home`, `fake_platform`, `tests/dbdata.py` (including `build_schema_db`, which replaces the planned `schema_fixture`), `tests/portable_db.py` (§10) `tests/media.py` (M2 S5) and `tests/stages.py` (M2 S9). Missing: `db`, `make_root` (`tests/rootfs.py`), `fake_clock`.
+Exists: `ard_home`, `fake_platform`, `worker_process_state` (M2 S10), `tests/dbdata.py` (including `build_schema_db`, which replaces the planned `schema_fixture`), `tests/portable_db.py` (§10) `tests/media.py` (M2 S5) and `tests/stages.py` (M2 S9). Missing: `db`, `make_root` (`tests/rootfs.py`), `fake_clock`.
 
 | Fixture / helper | Provides |
 |---|---|
@@ -1806,7 +1862,8 @@ Exists: `ard_home`, `fake_platform`, `tests/dbdata.py` (including `build_schema_
 | `db` | A freshly created database (`open_db(create=True)`) with `meta` filled for `FakeEmbedder` (dimension 1024) |
 | `make_root(tmp_path, layout)` | Builds a source folder from a dict, e.g. `{"Session_1": ["a.avi", "sub/b.mp4"], "loose.avi": None}`. Files are created by `media.py`, so they are valid media unless marked `"broken"` |
 | `tests/media.py` | PyAV generators into `tmp_path`: `write_media(path, seconds, *, acodec, vcodec, fmt, rate, freqs, vbr, video_seconds, signal)`, `tone_avi(path, seconds, *, vcodec, acodec, vbr, rate, freqs, video_seconds)`, `avi_pcm`, `mp4_aac`, `audio_only(path, seconds, codec, *, rate, freqs)` (container from the suffix), `gap_wav` (16-bit PCM with quieter gaps `(start_s, end_s, gain)`), `live_mkv` (no length in the header), `video_only`, `random_bytes`; the signals `tone_signal`, `gap_signal`; byte edits `strip_index`, `truncate`, `set_avi_header_length`; oracles `audio_packet_count`, `header_duration_s`, `sha256`, `has_encoder`, `is_open` (this process holds the file open) |
-| `tests/stages.py` | `Lab(base)`: a source folder with small WAV files and a real database; builds the `IngestJob`, runs `run_transcription` / `run_embedding` with the fakes and keeps the messages. `check_protocol` checks the message order of every run (§6.1, §6.5); `assert_clean` checks that an error keeps no frames |
+| `tests/stages.py` | `Lab(base)`: a source folder with small WAV files and a real database; builds the `IngestJob`, runs `run_transcription` / `run_embedding` with the fakes and keeps the messages. `check_protocol` checks the message order of every run (§6.1, §6.5); `assert_clean` checks that an error keeps no frames. `check_protocol(supervised=True)` is for `StageRunner`: errors are compared by value and a recording may start again after a restart |
+| `worker_process_state` | Restores what `run_stage` and the worker logging change in the pytest process (SIGINT handler, file descriptor 2, root logger, `HF_HUB_OFFLINE`) |
 | `fake_platform` | A `FakePlatform` (§10.3) set as `platform._instance`, so `platform.current()` returns it; the previous instance is restored afterwards. Used by the config tests (`atomic_replace`) and the DB lock tests (`lock_file`), later by `ModeManager` and import tests |
 | `dbdata` (`tests/dbdata.py`) | Raw-SQL helpers for database tests: `insert_chunks` (chunks, FTS rows and 1024-dim vectors without the repository), `unit_vectors`, `write_index_meta`, `meta_rows`, `fill_versions` (the schema-2 columns by raw SQL), `insert_segments`, `force_status`, `fill_stage_results`, counts, `check_fts_integrity` (`INSERT INTO chunks_fts(chunks_fts, rank) VALUES('integrity-check', 1)`: the form that compares an external-content index with `chunks`) and a `snapshot` of every table except `meta`. Stored schema fixtures: `FIXTURES_DB` (`tests/fixtures/db/`), `fixture_versions()` and `build_schema_db(path, version=1, *, data=True)` (a database file from the stored fixture on a plain connection with sqlite-vec loaded, not migrated; `data=False` keeps only the DDL and the `meta` rows). The repository tests use a local `conn` fixture until `db` exists |
 | `fake_clock` | A `FakeClock` (§10.3) for timeouts in `ModeManager` (no real waiting) |
@@ -1818,7 +1875,7 @@ Generated media are created in `tmp_path` (or a session-scoped cache directory) 
 
 ### 10.3 Fakes (`tests/fakes.py`) `[in progress]`
 
-Exists: `FakePlatform` (with `ReplaceCall`), `FakeGpuProbe`, `FakeClock`, `FakeASR` (M2 S6), `FakeEmbedder` (M2 S8), the helpers `CountingFlag` (a cancel flag set after n checks), `StateFlag` (set while a condition holds) and `MemorySequence` (scripted `available_memory`). Missing: `FakeReranker`, `FakeModelLoader`, `stubborn_worker`.
+Exists: `FakePlatform` (with `ReplaceCall`), `FakeGpuProbe`, `FakeClock`, `FakeASR` (M2 S6), `FakeEmbedder` (M2 S8), the helpers `CountingFlag` (a cancel flag set after n checks), `StateFlag` (set while a condition holds) and `MemorySequence` (scripted `available_memory`). Missing: `FakeReranker`, `FakeModelLoader`. The fakes of the worker process are in `tests/workers.py`.
 
 | Fake | Contract |
 |---|---|
@@ -1829,17 +1886,19 @@ Exists: `FakePlatform` (with `ReplaceCall`), `FakeGpuProbe`, `FakeClock`, `FakeA
 | `FakeGpuProbe` | Implements `GpuProbe` (§5.1). `gpu_info()` returns the configured `info`; `free_mb()` steps through `free_values` (the last one repeats; an empty list gives `None`). Counts `gpu_info_calls` and `free_calls`; with a `clock`, records the virtual time of each `free_mb()` call in `free_call_times`. Also drives `free_vram_mb()` / `wait_for_vram()` for the low-VRAM prompt and the VRAM-not-released warning |
 | `FakeClock` | Implements `Clock` (§5.1): `monotonic()` returns the virtual `now`; `sleep(s)` adds `s` to `now` and appends it to `sleeps`. No real waiting |
 | `FakePlatform` | Implements `Platform` (§3.4). `atomic_replace` records a `ReplaceCall(src, dst, src_bytes)` (the content of `src` at call time) in `replace_calls`, then raises `fail_with` if set, or else really replaces `dst` with `src`. `prepare_cuda_libs` increments `cuda_calls` and returns `cuda_report` (default: an empty successful report), `system_dirs` returns `()`; `lock_file` appends the path to `lock_calls`, then raises `lock_fail_with` if set, or else opens (creating) the file and returns a `FileLock` on it without taking an OS lock. `available_memory()` increments `memory_calls` and returns `memory` (bytes, default `None` = unknown). Defined in `tests/fakes.py`, imported as `from fakes import …` (`tests/` has no `__init__.py`, so pytest puts it on `sys.path`) |
-| `stubborn_worker` | A worker entry point that ignores `cancel_event` and sleeps in a loop. It tests the `terminate()` / `kill()` path |
+| `tests/workers.py` | Spawn-picklable helpers for `StageRunner` (§6.1): `FakeLoader` (the `ModelLoader` with `FakeASR` / `FakeEmbedder`, with a plan of crashes and waits per attempt, counted in a file of the test folder), and worker entry points, e.g. `stubborn`, which ignores `cancel` (the `terminate()` / `kill()` path) |
 
-### 10.4 Interruption and timing `[design]`
+### 10.4 Interruption and timing `[in progress]`
 
-- **Cooperative interruption** (fakes, fast suite): for each checkpoint (switching, audio extraction, ASR, embedding, DB write), a parametrized test sets `cancel_event` and asserts:
-  - the worker exits within **2 s**;
+Implemented: the worker process (`tests/integration/test_supervisor.py`, `tests/unit/test_worker.py`). Missing: `ModeManager` (M6) and the chaos test (M2 S13).
+
+- **Cooperative interruption** (fakes, fast suite): for each checkpoint (switching, audio extraction, ASR, embedding, DB write), a test sets `cancel` in the pytest process (`test_pipeline_transcription.py`, `test_pipeline_embedding.py`), and one interruption during ASR uses a real worker (`test_supervisor.py`). Asserted:
+  - the real worker exits on its own, far below the (raised) `terminate()` limit;
   - the interrupted recording keeps its status;
   - finished recordings are intact;
   - no file is left in the temporary folder or next to the source (audio is decoded into memory, ADR-0030);
-  - `ModeManager` ends in `RETRIEVAL`.
-- **Hard interruption** (fast suite): `stubborn_worker` must be terminated within **5 s + 2 s + 1 s** of slack. The test uses the real clock, and its timeout is raised to 30 s.
+  - `ModeManager` ends in `RETRIEVAL` (M6).
+- **Hard interruption** (fast suite): `StageRunner` must end a worker that hangs while loading the model (`terminate()`, every OS) and `workers.stubborn`, which ignores `SIGTERM` (`kill()`, Linux only); the tests use shortened limits and the real clock.
 - **Chaos test** (`slow`): 50 runs of a real worker process (with fakes inside) killed at random moments (seed fixed, printed on failure). After each run it asserts `PRAGMA integrity_check == "ok"`, no partially visible recording, matching chunk/FTS/vector counts per `done` recording, and no orphaned temp files after the next start.
 - Timing assertions use **upper bounds only**, never exact durations, so slow CI runners do not cause false failures.
 
@@ -2161,3 +2220,4 @@ queries:
 | 2026-12-14 | §6.2 recordings too long for the memory processed in parts: design note for M2 S8a (ADR-0032) |
 | 2026-12-14 | M2 S8a: §6.2 recordings in parts implemented (`AudioReader`, `AudioPart`, `PartLimits`, `ASR_WORK_PER_SECOND`, `MEMORY_RESERVE` 768 MiB, cuts at the quietest place; `transcribe_parts`); §6.1 out-of-memory per part; §6.4 cancellation row; §10 `test_audio_parts.py`, §10.2 `gap_wav`, §10.3 `FakeASR` scripts and helpers (ADR-0032) |
 | 2026-12-14 | M2 S9: §6.5 new, stages A and B implemented (`run_transcription`, `run_embedding`, `IngestJob`); §6.1 messages in `messages.py` (`StageFinished.outcome`, `RecordingFailed.stored`, no separate `GpuFailure` message); §6.4 error classes, `db_errors()`, `Failure` as JSON (ADR-0033); §4.4 `mark_error` with `Failure` deletes chunks, `reset_failed`; §6.2 `AudioReader.header_s`, `transcribe_parts(on_progress=…)`; §4.1 `db_errors`, §4.7; §5.4 `Embedder.batch_size`; §9.1 new codes, §9.2 `failure_message`; §1, §10, §10.2, §10.3; review fixes: `AsrOutOfMemory` renamed to `OutOfMemory` and used in both stages, `MemoryError` while decoding never ends a recording early, VAD model loaded with the engine, other absolute paths masked in the stored reason |
+| 2026-12-14 | M2 S10: §6.1 worker process implemented (`run_stage`, `ModelLoader`, `StageRunner`, `Log`, `WorkerCrashed`): a one-way pipe instead of a queue, parent watcher, escalation, restart after a crash; §9.1, §9.3 worker logging (`logs.py`), §9.4; §10, §10.2–§10.4 tests (`tests/workers.py`); §3.4 CUDA libraries loaded in `ModelLoader`; §4.2 callers; §5.3 interruption through `StageRunner`; §6.4 the process-crash class |

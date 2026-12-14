@@ -7,6 +7,7 @@ Synthetic data only.
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
@@ -210,11 +211,35 @@ class Lab:
         return [(m.recording_id, type(m.error), m.stored) for m in found]
 
 
-def check_protocol(sent: Sequence[Any], result: Any, stage: str) -> None:
-    """The message order of LLD §6.1 and §6.5, whatever happened in the run."""
+def failure_key(message: Any) -> tuple[Any, ...]:
+    """A `RecordingFailed` as plain values: pickled errors compare by identity."""
+    error = message.error
+    return (
+        message.recording_id,
+        message.rel_path,
+        message.stage,
+        message.stored,
+        type(error),
+        error.detail,
+        repr(error.params),
+    )
+
+
+def check_protocol(
+    sent: Sequence[Any], result: Any, stage: str, *, supervised: bool = False
+) -> None:
+    """The message order of LLD §6.1 and §6.5, whatever happened in the run.
+
+    With `supervised`, the messages crossed a process boundary (failures are compared by
+    value) and a restarted worker may announce the current recording again.
+    """
     assert type(sent[0]).__name__ == "StageStarted"
     assert type(sent[-1]).__name__ == "StageFinished"
-    assert result is sent[-1]
+    if supervised:
+        assert (result.outcome, result.done) == (sent[-1].outcome, sent[-1].done)
+        assert type(result.error) is type(sent[-1].error)
+    else:
+        assert result is sent[-1]
     assert (sent[0].stage, result.stage) == (stage, stage)
     assert (result.error is not None) == (result.outcome == "failed")
 
@@ -224,7 +249,7 @@ def check_protocol(sent: Sequence[Any], result: Any, stage: str) -> None:
     for message in sent[1:-1]:
         name = type(message).__name__
         if name == "RecordingStarted":
-            assert current is None
+            assert current is None or (supervised and current == message.recording_id)
             current = message.recording_id
             continue
         assert message.recording_id == current, f"{name} outside its recording"
@@ -238,7 +263,13 @@ def check_protocol(sent: Sequence[Any], result: Any, stage: str) -> None:
         else:
             assert name in ("Progress", "BatchReduced")
     assert result.done == tuple(done)
-    assert [id(m) for m in result.failed] == [id(m) for m in failed]
+    if supervised:
+        if result.outcome == "failed":  # a series of crashes puts its recordings back
+            kept = {m.recording_id: m.stored for m in result.failed}
+            failed = [dataclasses.replace(m, stored=kept[m.recording_id]) for m in failed]
+        assert [failure_key(m) for m in result.failed] == [failure_key(m) for m in failed]
+    else:
+        assert [id(m) for m in result.failed] == [id(m) for m in failed]
     if current is not None:  # only a stage that ended early leaves a recording open
         assert result.outcome in ("cancelled", "failed")
 

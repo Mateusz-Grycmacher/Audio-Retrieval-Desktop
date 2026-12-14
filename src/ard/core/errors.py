@@ -7,6 +7,7 @@ placeholders of the user-facing message.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any, ClassVar
 
 
@@ -165,6 +166,10 @@ class GpuFailure(IngestError):
     code = "ingest.gpu_failure"
 
 
+class WorkerCrashed(IngestError):
+    code = "ingest.worker_crashed"  # params: exit_code (None: the process did not start)
+
+
 class FileChanged(IngestError):
     code = "ingest.file_changed"
 
@@ -179,3 +184,16 @@ class SourceFolderUnavailable(IngestError):
 
 class ScanCancelled(IngestError):
     code = "ingest.scan_cancelled"
+
+
+def from_code(code: str | None, detail: str, params: Mapping[str, Any]) -> ArdError | None:
+    """The error with this ``code``, e.g. of a stored failure; None for an unknown code."""
+    kinds = ArdError.__subclasses__()
+    while kinds:
+        kind = kinds.pop()
+        if code and getattr(kind, "code", None) == code:
+            error = kind(detail)
+            error.params = dict(params)
+            return error
+        kinds += kind.__subclasses__()
+    return None

@@ -11,6 +11,7 @@ from ard.core.paths import RelPath
 
 __all__ = [
     "BatchReduced",
+    "Log",
     "Outcome",
     "Progress",
     "RecordingDone",
@@ -20,6 +21,7 @@ __all__ = [
     "StageFinished",
     "StageMessage",
     "StageStarted",
+    "WorkerMessage",
 ]
 
 Outcome = Literal["completed", "stopped", "cancelled", "failed"]
@@ -75,6 +77,15 @@ class StageFinished:
     error: ArdError | None = None  # only with outcome "failed"
 
 
+@dataclass(frozen=True)
+class Log:
+    """A log record of the worker, written to the log of the parent process."""
+
+    level: int
+    logger: str
+    message: str
+
+
 StageMessage = (
     StageStarted
     | RecordingStarted
@@ -84,3 +95,5 @@ StageMessage = (
     | RecordingFailed
     | StageFinished
 )
+
+WorkerMessage = StageMessage | Log
