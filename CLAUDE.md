@@ -71,7 +71,7 @@ Modules:
 
 Invariants that span multiple modules:
 
-- **Exclusive modes (§2.1, R11).** Retrieval and ingestion never run at the same time, and only one mode's models are ever in memory. `ModeManager` is the only place that loads or unloads models. The flow is:
+- **Exclusive modes (§2.1, R11).** Retrieval and ingestion never run at the same time, and only one mode's models are ever in memory. `ModeManager` is the only place that loads or unloads models in the GUI; the development commands run the stages without it and are not run next to the GUI (ADR-0036). The flow is:
   1. In RETRIEVAL mode (the default), the embedding model and the reranker are loaded in the GUI process.
   2. "Uruchom indeksowanie" unloads them and verifies that VRAM was freed via `pynvml`.
   3. Ingestion runs in a separate **spawned worker process**. Stage A loads only Whisper. Stage B runs in a separate process and loads only the embedding model.

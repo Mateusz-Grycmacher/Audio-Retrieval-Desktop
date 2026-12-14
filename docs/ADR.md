@@ -47,6 +47,7 @@ Rules:
 | [ADR-0033](#adr-0033-temporary-failures-keep-the-status-reprocessing-resumes-at-the-failed-stage-structured-error-reason) | Temporary failures keep the status; reprocessing resumes at the failed stage; structured error reason | Accepted | 2026-12-14 |
 | [ADR-0034](#adr-0034-no-background-decoding-of-the-next-recording) | No background decoding of the next recording | Accepted | 2026-12-14 |
 | [ADR-0035](#adr-0035-ard-ingest-stops-without-a-gpu-unless-the-cpu-is-requested) | `ard ingest` stops without a GPU unless the CPU is requested | Accepted | 2026-12-14 |
+| [ADR-0036](#adr-0036-exclusive-modes-are-enforced-in-the-gui-only) | Exclusive modes are enforced in the GUI only | Accepted | 2026-12-14 |
 
 ---
 
@@ -809,3 +810,21 @@ HLD §8.1 says that the app switches to the CPU automatically, with a visible me
 ### Consequences
 - Running without a GPU needs an explicit option; the message names it.
 - The worker needs a way to refuse the CPU fallback, so that a GPU lost between the check and the start of the worker is reported too.
+
+## ADR-0036: Exclusive modes are enforced in the GUI only
+
+Status: Accepted · Date: 2026-12-14 · Supersedes: —
+Affects: HLD §2.1; requirement R11
+
+### Context
+HLD §2.1 makes the mode manager the only place that loads models and says that the exclusivity of the modes also holds across processes. The development commands (`ard ingest`, `ard rechunk`) run the stages in worker processes without the mode manager. They lock the database they write, but a command that works on another database could load models while the GUI or another command holds its own.
+
+### Decision
+The exclusivity of the modes is enforced in the GUI, by the mode manager. The development commands get no additional lock for the use of models: the developer does not run them next to the GUI or next to each other. The lock of a database that is written stays in force for the commands too.
+
+### Alternatives considered
+- A lock per user for the use of models, shared by the GUI and the commands: more code for a case that only a developer can cause.
+
+### Consequences
+- Running a command next to the GUI may exhaust the GPU memory. Data is not at risk: every write is one transaction under the database lock.
+- A single command still holds the models of one stage only, since each stage runs in its own process.

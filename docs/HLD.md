@@ -3,7 +3,7 @@
 
 | | |
 |---|---|
-| Version | 0.39 (draft) |
+| Version | 0.40 (draft) |
 | Date | 2026-12-14 |
 | Platform | One application, **Audio Retrieval Desktop (ARD)**, **installed on Linux x64 and Windows 10/11 x64** (equal target platforms). Development happens on Linux first, then the Windows version is verified and polished (§13). Machines: Linux (dev: indexing + tests) and Windows (client: mainly search). Both machines: Lenovo Legion, RTX 3060 Laptop 6 GB, different NVIDIA driver versions; CPU fallback |
 
@@ -32,7 +32,7 @@ A desktop application for searching information spoken in Polish-language video 
 | R8 | The session script (one PDF/DOCX/TXT file with `skrypt` in its name, inside the session folder) and the optional `glossary.txt` are used to improve transcription quality (ADR-0022) |
 | R9 | Search GUI: query field, result list, session filter, configurable N, built-in player, full transcript view |
 | R5a | `root-folder` is chosen in the GUI with a **„Wybierz folder źródłowy”** (*Choose source folder*) button (system folder dialog) and remembered in the configuration |
-| R11 | **Exclusive modes:** ingestion and retrieval never run at the same time, and memory (VRAM/RAM) only ever holds the models of one mode. Ingestion models are loaded only after clicking **„Uruchom indeksowanie”** (*Start indexing*), after the retrieval models have been released; when ingestion ends, the reverse happens (§2.1) |
+| R11 | **Exclusive modes:** ingestion and retrieval never run at the same time, and memory (VRAM/RAM) only ever holds the models of one mode. Ingestion models are loaded only after clicking **„Uruchom indeksowanie”** (*Start indexing*), after the retrieval models have been released; when ingestion ends, the reverse happens (§2.1). Enforced in the GUI (ADR-0036) |
 | R12 | **Ingestion can be interrupted at any moment** (also while loading models, extracting audio, running ASR, embedding or writing), with a guaranteed consistent database and released VRAM; the app returns to search mode within seconds (§2.2) |
 | R13 | **Single instance:** only one instance of the application runs per user; starting it again brings the running window to the front and passes it any `ard://` link. The open database is protected by a lock file (ADR-0003) |
 | R14 | **Updates:** stable releases are delivered manually as a delivery folder (installer, Polish update note, model pack only when needed). Upgrading keeps configuration, database and models; the database is backed up before migration and can be restored from the app. A Polish „Co nowego” window shows the changes (§8.5, ADR-0008) |
@@ -83,6 +83,7 @@ flowchart LR
 | `ard.ingest` | Scan, audio extraction, ASR, script glossary, chunking, embedding, job queue in a worker |
 | `ard.retrieval` | Hybrid search, RRF, reranking, moment localization |
 | `ard.ui` | Main window: shared bar (source folder, database, GPU status), „Wyszukiwanie” and „Indeksowanie” tabs, player, settings, diagnostics |
+| `ard.cli` | Development commands: indexing, re-chunking into a new database, database status |
 
 Machine roles are not built into the application. Every computer runs the same app with full functionality; the "Linux indexes, Windows searches" split only reflects how it is used. The client can index new recordings at any time in the „Indeksowanie” tab. Databases are moved and merged between computers by the migration mechanism (§6.6).
 
@@ -124,6 +125,7 @@ So that every stage has the full 6 GB of VRAM available (largest possible `batch
 - **Closing the application during indexing** requires confirmation and acts like „Przerwij teraz” (§2.2).
 - The same rule applies to CPU (no-GPU mode): one set of models in RAM at a time.
 - Exclusivity also holds across processes: only one application instance runs per user (R13, ADR-0003).
+- **Development commands** (`ard ingest`, `ard rechunk`) run the same worker processes without the mode manager and have no lock for the use of models; they are not meant to run next to the GUI or each other. The lock of the database they write applies to them too (ADR-0036).
 
 ### 2.2 Interrupting indexing at any moment
 
@@ -590,7 +592,8 @@ The detailed rules and the pre-commit checklist are in the `security` skill (`.c
 Audio-Retrieval-Desktop/
 ├── pyproject.toml                 # uv, single package, entry point `ard`
 ├── src/ard/
-│   ├── __main__.py                # app start (GUI) + CLI (`ard ingest`, `ard search`) for tests
+│   ├── __main__.py                # app start: GUI or a command
+│   ├── cli/                       # development commands: ard ingest, ard rechunk, ard status
 │   ├── core/
 │   │   ├── config.py              # TOML, platformdirs
 │   │   ├── db/                    # schema, migrations, repositories, backup, export/import/merge
@@ -604,6 +607,8 @@ Audio-Retrieval-Desktop/
 │   │   ├── asr.py                 # faster-whisper
 │   │   ├── glossary.py            # session script → terms (§11)
 │   │   ├── chunking.py
+│   │   ├── job.py                 # selection of the recordings to index
+│   │   ├── quality.py             # chunk-quality report
 │   │   ├── pipeline.py            # stages A/B, transactions, interruption points
 │   │   ├── worker.py              # code of the worker process (spawn)
 │   │   └── supervisor.py          # its start, progress IPC, interruption, restart after a crash
