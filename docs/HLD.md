@@ -3,7 +3,7 @@
 
 | | |
 |---|---|
-| Version | 0.40 (draft) |
+| Version | 0.41 (draft) |
 | Date | 2026-12-14 |
 | Platform | One application, **Audio Retrieval Desktop (ARD)**, **installed on Linux x64 and Windows 10/11 x64** (equal target platforms). Development happens on Linux first, then the Windows version is verified and polished (§13). Machines: Linux (dev: indexing + tests) and Windows (client: mainly search). Both machines: Lenovo Legion, RTX 3060 Laptop 6 GB, different NVIDIA driver versions; CPU fallback |
 
@@ -545,6 +545,7 @@ Document embeddings are computed on Linux and query embeddings on Windows, so bo
   - testing the **CPU fallback path**. With no GPU attached, the VM is exactly the "client without a working driver" scenario;
   - the recordings folder shared from the host (virtiofs / Samba share) as `root-folder`, which additionally tests path portability (§4.2).
 - **GPU test on Windows (ADR-0018):** run from M0 onwards in a Windows VM on the dev machine with the RTX 3060 passed through (the integrated GPU then drives the host display; working since M0: the frozen package ran ONNX Runtime and Whisper on CUDA in the VM). The client's physical laptop remains the final confirmation before release (M9), with a short checklist: diagnostics, query time, playback.
+- **Models:** only those whose own licence and the licences of the models they were derived from allow commercial use (ADR-0037).
 - All dependencies allow redistribution: Whisper MIT, mmlw Apache 2.0, bge MIT / Apache 2.0, Qt LGPL, FFmpeg in PyAV LGPL. `polish-reranker-roberta-v3` is under the **Gemma Terms of Use** (a model distilled from Gemma): the model pack ships the terms, a NOTICE file and a note that the files were converted, and the client licence includes the Gemma use restrictions (ADR-0015).
 
 ### 8.4 Code portability rules (so that the Windows port is a verification, not a rewrite)

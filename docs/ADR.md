@@ -48,6 +48,7 @@ Rules:
 | [ADR-0034](#adr-0034-no-background-decoding-of-the-next-recording) | No background decoding of the next recording | Accepted | 2026-12-14 |
 | [ADR-0035](#adr-0035-ard-ingest-stops-without-a-gpu-unless-the-cpu-is-requested) | `ard ingest` stops without a GPU unless the CPU is requested | Accepted | 2026-12-14 |
 | [ADR-0036](#adr-0036-exclusive-modes-are-enforced-in-the-gui-only) | Exclusive modes are enforced in the GUI only | Accepted | 2026-12-14 |
+| [ADR-0037](#adr-0037-only-models-licensed-for-commercial-use) | Only models licensed for commercial use | Accepted | 2026-12-14 |
 
 ---
 
@@ -828,3 +829,21 @@ The exclusivity of the modes is enforced in the GUI, by the mode manager. The de
 ### Consequences
 - Running a command next to the GUI may exhaust the GPU memory. Data is not at risk: every write is one transaction under the database lock.
 - A single command still holds the models of one stage only, since each stage runs in its own process.
+
+## ADR-0037: Only models licensed for commercial use
+
+Status: Accepted · Date: 2026-12-14 · Supersedes: —
+Affects: HLD §8.3
+
+### Context
+The client is a company, so the application is used commercially. While the voices of the synthetic lecture set were chosen, one voice turned out to be fine-tuned from a voice published for research only, although its own card named a permissive licence. The licence line of a model card alone is therefore not enough.
+
+### Decision
+A model is used, in the application and in the tools that make its test data, only when its licence and the licences of the models it was fine-tuned or distilled from allow commercial use. Whisper, `mmlw-retrieval-roberta-large` and `polish-reranker-roberta-v3` (Gemma terms, ADR-0015) meet this and stay.
+
+### Alternatives considered
+- Checking only the licence line of the model card: misses the licence of the base model.
+
+### Consequences
+- The licence and the base models are checked before a model is added or updated.
+- The speech of the lecture set comes only from voices with a permissive chain (LLD §13.1).

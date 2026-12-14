@@ -269,4 +269,4 @@ Copyright © 2026 Mateusz Grycmacher.
 
 This project is licensed under the **[PolyForm Noncommercial License 1.0.0](LICENSE.md)**. You may use, modify and distribute the software **for noncommercial purposes only**. Any commercial use requires a separate written agreement with the copyright holder.
 
-The application uses third-party libraries and models that are distributed under their own licenses.
+The application uses third-party libraries and models that are distributed under their own licenses; the models are not part of this repository. The reranker `polish-reranker-roberta-v3` is provided under the [Gemma Terms of Use](https://ai.google.dev/gemma/terms), including their use restrictions.
