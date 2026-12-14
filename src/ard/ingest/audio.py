@@ -98,7 +98,7 @@ class AudioReader:
     """Decodes the first audio stream of a file once, whole or in parts (LLD §6.2 "Audio").
 
     Opening raises ``AudioDecodeFailed`` for a file that is not media; ``OSError`` (e.g. a
-    missing file) propagates. Use as a context manager.
+    missing file) and ``MemoryError`` propagate, also while decoding. Use as a context manager.
     """
 
     def __init__(
@@ -122,7 +122,7 @@ class AudioReader:
         self._media: MediaInfo | None = None
         try:
             self._container: Any = av.open(str(path), mode="r")
-        except OSError:
+        except (OSError, MemoryError):
             raise
         except av.error.FFmpegError as exc:
             raise AudioDecodeFailed(f"cannot open: {exc}") from exc
@@ -137,6 +137,12 @@ class AudioReader:
         self._closed = True
         self._data = None
         self._container.close()
+
+    @property
+    def header_s(self) -> float | None:
+        """The length the header claims; None when unknown."""
+        streams = self._container.streams.audio
+        return _header_seconds(self._path, self._container, streams[0]) if streams else None
 
     @property
     def media(self) -> MediaInfo:
@@ -173,7 +179,7 @@ class AudioReader:
         stream = self._container.streams.audio[0]
         limits = self._limits
         window = round(limits.window_s * SAMPLE_RATE)
-        header_s = _header_seconds(self._path, self._container, stream)
+        header_s = self.header_s or _UNKNOWN_DURATION_S
         step, seconds = self._plan(header_s, split)
         planned = math.ceil(header_s * _ESTIMATE_MARGIN * SAMPLE_RATE)
         self._data = self._allocate(max(1, math.ceil(seconds * SAMPLE_RATE)))
@@ -315,7 +321,7 @@ class AudioReader:
                     yield from self._counted(arrays)
             if resampler is not None:
                 yield from self._counted(_drain(resampler, None))
-        except OSError:
+        except (OSError, MemoryError):  # never taken for a damaged end of the recording
             raise
         except av.error.FFmpegError as exc:
             if self._decoded == 0:
@@ -441,8 +447,8 @@ def _packet_samples(packet: Any) -> int:
     return 0
 
 
-def _header_seconds(path: Path, container: Any, stream: Any) -> float:
-    """The container's claimed duration, else a bit-rate estimate, else an upper bound."""
+def _header_seconds(path: Path, container: Any, stream: Any) -> float | None:
+    """The container's claimed duration, else a bit-rate estimate, else None."""
     if container.duration:
         return float(container.duration) / 1_000_000
     if stream.duration and stream.time_base:
@@ -450,7 +456,7 @@ def _header_seconds(path: Path, container: Any, stream: Any) -> float:
     bit_rate = container.bit_rate or stream.bit_rate
     if bit_rate:
         return float(path.stat().st_size * 8 / bit_rate)
-    return _UNKNOWN_DURATION_S
+    return None
 
 
 def _drifts(video: Any, duration_s: float) -> bool:

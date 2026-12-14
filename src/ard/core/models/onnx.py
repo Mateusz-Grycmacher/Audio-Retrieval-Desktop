@@ -20,6 +20,7 @@ from ard.core.errors import (
     IngestCancelled,
     ModelInitFailed,
     ModelMissing,
+    OutOfMemory,
 )
 
 if TYPE_CHECKING:
@@ -67,6 +68,7 @@ class Embedder(Protocol):
     name: str
     dim: int
     device: DeviceName
+    batch_size: int
 
     def count_tokens(self, text: str) -> int: ...
 
@@ -191,11 +193,17 @@ class OnnxEmbedder:
             feed = self._feed([encodings[i] for i in batch])
             try:
                 vectors = self._run(feed)
-            except (IngestCancelled, MemoryError):
+            except IngestCancelled:
                 raise
+            except MemoryError as exc:
+                raise OutOfMemory(f"embedding ran out of host memory: {exc}") from None
             except Exception as exc:
                 if self.device != "cuda":
-                    raise
+                    if is_out_of_memory(exc):
+                        raise OutOfMemory(f"embedding ran out of host memory: {exc}") from None
+                    raise EmbeddingFailed(
+                        f"embedding failed: {type(exc).__name__}: {exc}"
+                    ) from None
                 if is_out_of_memory(exc) and size > 1:
                     size //= 2
                     self.batch_size = self._max_batch = size

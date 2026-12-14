@@ -14,6 +14,7 @@ import threading
 import unicodedata
 import weakref
 from collections.abc import Iterator, Sequence
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -643,11 +644,33 @@ def test_transcribe_oom_at_batch_one_on_cuda_raises_gpu_failure(start: int) -> N
     assert engine.calls[-1].batch_size == 1
 
 
-def test_transcribe_oom_at_batch_one_on_cpu_raises_asr_failed() -> None:
+def test_transcribe_oom_at_batch_one_on_cpu_is_out_of_host_memory() -> None:
     engine = _cpu_engine(script=spaced("Zdanie."), oom_at_batch_size=1, oom_after=0)
-    with pytest.raises(errors.AsrFailed) as info:
+    with pytest.raises(errors.OutOfMemory):
+        asr.transcribe(engine, SAMPLES, batch_size=2)
+    assert [c.batch_size for c in engine.calls] == [2, 1]
+
+
+class OrtError(Exception):
+    """ONNX Runtime (the VAD, always on the CPU) raises its own Exception classes."""
+
+
+@pytest.mark.parametrize("device", ["cuda", "cpu"])
+@pytest.mark.parametrize(
+    "error",
+    [
+        RuntimeError("mkl_malloc: failed to allocate memory"),
+        RuntimeError("std::bad_alloc"),
+        OrtError("bad allocation"),
+        OrtError("Failed to allocate memory for requested buffer of size 1024"),
+    ],
+    ids=["mkl", "bad_alloc", "msvc", "vad"],
+)
+def test_transcribe_host_allocation_error_is_out_of_memory(device: str, error: Exception) -> None:
+    engine = FakeASR(script=spaced("Jeden."), error=error)
+    engine.device = device  # type: ignore[assignment]
+    with pytest.raises(errors.OutOfMemory):
         asr.transcribe(engine, SAMPLES, batch_size=1)
-    assert not isinstance(info.value, errors.GpuFailure)
 
 
 def test_transcribe_other_runtime_error_on_cuda_raises_gpu_failure_without_retry() -> None:
@@ -732,9 +755,9 @@ def test_transcribe_other_engine_errors_fail_only_the_recording(
         asr.transcribe(engine, np.zeros(16_000, dtype=np.float32), batch_size=2)
 
 
-def test_transcribe_host_memory_error_is_asr_out_of_memory_without_retry() -> None:
+def test_transcribe_host_memory_error_is_out_of_memory_without_retry() -> None:
     engine = FakeASR(script=list(spaced("Jeden.")), error=MemoryError(), error_after=0)
-    with pytest.raises(errors.AsrOutOfMemory):
+    with pytest.raises(errors.OutOfMemory):
         asr.transcribe(engine, np.zeros(16_000, dtype=np.float32), batch_size=4)
     assert [c.batch_size for c in engine.calls] == [4]
 
@@ -956,7 +979,7 @@ def test_transcribe_parts_reports_every_batch_step_once() -> None:
         pytest.param("cpu", RuntimeError("bad input"), errors.AsrFailed, id="cpu_runtime"),
         pytest.param("cuda", ValueError("bad input"), errors.AsrFailed, id="value_error"),
         pytest.param("cuda", OSError("engine io"), errors.AsrFailed, id="engine_os_error"),
-        pytest.param("cuda", MemoryError(), errors.AsrOutOfMemory, id="host_memory"),
+        pytest.param("cuda", MemoryError(), errors.OutOfMemory, id="host_memory"),
     ],
 )
 def test_transcribe_parts_engine_error_in_a_later_part_is_mapped(
@@ -1062,3 +1085,80 @@ def test_transcribe_parts_kept_error_holds_no_audio(kind: str) -> None:
     gc.collect()
     assert info.value.__traceback__ is not None  # the error is still held
     assert refs[0]() is None
+
+
+# progress (stage A, LLD §6.5)
+
+
+def test_transcribe_parts_on_progress_gets_segment_ends_in_the_recordings_time() -> None:
+    engine = FakeASR(script=spaced("Jeden.", "Dwa."))  # ends at 2 s and 5 s in every part
+    ends: list[float] = []
+    asr.transcribe_parts(
+        engine, [part(0.0), part(10.0, last=True)], batch_size=2, on_progress=ends.append
+    )
+    assert ends == pytest.approx([2.0, 5.0, 12.0, 15.0])
+
+
+def test_transcribe_parts_on_progress_comes_while_the_engine_runs() -> None:
+    engine = FakeASR(script=spaced("Jeden.", "Dwa.", "Trzy."))
+    yielded: list[int] = []
+    asr.transcribe_parts(
+        engine,
+        [part(0.0, last=True)],
+        batch_size=2,
+        on_progress=lambda _: yielded.append(engine.yielded),
+    )
+    assert yielded == [1, 2, 3]
+
+
+def test_transcribe_parts_on_progress_skips_non_finite_ends() -> None:
+    script = [
+        seg("Jeden.", 0.0, 1.0),
+        seg("Dwa.", 1.0, math.nan, words=()),
+        seg("Trzy.", 2.0, math.inf, words=()),
+        seg("Cztery.", 3.0, 4.0),
+    ]
+    ends: list[float] = []
+    asr.transcribe_parts(
+        FakeASR(script=script),
+        [part(10.0, last=True)],
+        batch_size=2,
+        on_progress=ends.append,
+    )
+    assert ends == pytest.approx([11.0, 14.0])
+
+
+def test_transcribe_parts_on_progress_starts_the_part_again_after_oom() -> None:
+    engine = FakeASR(script=spaced("Jeden.", "Dwa."), oom_at_batch_size=4, oom_after=1)
+    ends: list[float] = []
+    asr.transcribe_parts(engine, [part(10.0, last=True)], batch_size=4, on_progress=ends.append)
+    assert ends == pytest.approx([12.0, 12.0, 15.0])
+
+
+def test_transcribe_parts_error_of_on_progress_is_not_an_engine_error() -> None:
+    def broken(_: float) -> None:
+        raise KeyError("queue")
+
+    with pytest.raises(KeyError):
+        asr.transcribe_parts(
+            FakeASR(script=spaced("Jeden.")),
+            [part(0.0, last=True)],
+            batch_size=2,
+            on_progress=broken,
+        )
+
+
+def test_whisper_engine_without_the_vad_model_does_not_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Loaded lazily it would fail every recording of the stage instead (LLD §6.4).
+    from faster_whisper import vad
+
+    def missing() -> None:
+        raise OrtError("Load model from silero_vad_v6.onnx failed. File doesn't exist")
+
+    monkeypatch.setattr(vad, "get_vad_model", missing)
+    for name in ("model.bin", "config.json", "tokenizer.json", "preprocessor_config.json"):
+        (tmp_path / name).write_bytes(b"x")
+    with pytest.raises(errors.ModelInitFailed, match="VAD"):
+        asr.WhisperEngine(tmp_path, device="cpu", compute_type="int8", label="large-v3")

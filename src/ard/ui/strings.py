@@ -6,8 +6,10 @@ equal to the error's params.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
+from ard.core.db.failures import Failure
 from ard.core.errors import ArdError
 
 APP_TITLE = "Audio Retrieval Desktop"
@@ -30,6 +32,9 @@ ERROR_MESSAGES: dict[str, str] = {
     ),
     "db.corrupt": "Plik bazy danych jest uszkodzony.",
     "db.locked": "Baza danych {path} jest używana przez inny program.",
+    "db.disk_full": "Brak miejsca na dysku z bazą danych. Zwolnij miejsce i uruchom ponownie.",
+    "db.busy": "Baza danych jest chwilowo zajęta przez inny program. Spróbuj ponownie.",
+    "db.read_only": "Nie można zapisywać w bazie danych: plik jest tylko do odczytu.",
     "db.stale_plan": "Baza danych zmieniła się od przygotowania scalania. Przygotuj je ponownie.",
     "db.invalid_transition": (
         "Nagranie zmieniło stan w trakcie przetwarzania. Uruchom indeksowanie ponownie."
@@ -44,14 +49,21 @@ ERROR_MESSAGES: dict[str, str] = {
         "dostępne {available_mb} MB. Zamknij inne programy i spróbuj ponownie."
     ),
     "ingest.cancelled": "Indeksowanie przerwano.",
-    "ingest.asr_out_of_memory": (
-        "Za mało pamięci RAM do transkrypcji tego nagrania. "
+    "ingest.out_of_memory": (
+        "Za mało pamięci RAM do przetworzenia tego nagrania. "
         "Zamknij inne programy i spróbuj ponownie."
     ),
     "ingest.audio_decode": "Nie udało się odczytać dźwięku z nagrania.",
     "ingest.asr": "Transkrypcja nagrania nie powiodła się.",
     "ingest.embedding": "Przygotowanie nagrania do wyszukiwania nie powiodło się.",
     "ingest.gpu_failure": "Błąd karty graficznej podczas indeksowania.",
+    "ingest.file_changed": (
+        "Plik nagrania zmienił się od skanowania. Przeskanuj folder i spróbuj ponownie."
+    ),
+    "ingest.source_file": "Nie można otworzyć pliku nagrania. Sprawdź, czy plik jest na dysku.",
+    "ingest.source_folder": (
+        "Folder źródłowy jest niedostępny lub pusty. Sprawdź, czy dysk jest podłączony."
+    ),
     "ingest.scan_cancelled": "Skanowanie folderu źródłowego przerwano.",
 }
 
@@ -64,8 +76,17 @@ def _display(value: Any) -> Any:
 
 def error_message(err: ArdError) -> str:
     """Polish message for an error; never raises."""
-    template = ERROR_MESSAGES.get(getattr(err, "code", ""), ERROR_GENERIC)
+    return _message(getattr(err, "code", ""), err.params)
+
+
+def failure_message(failure: Failure) -> str:
+    """Polish message for a stored failure (ADR-0033); never raises."""
+    return _message(failure.code or "", failure.params)
+
+
+def _message(code: str, params: Mapping[str, Any]) -> str:
+    template = ERROR_MESSAGES.get(code, ERROR_GENERIC)
     try:
-        return template.format(**{k: _display(v) for k, v in err.params.items()})
+        return template.format(**{k: _display(v) for k, v in params.items()})
     except (KeyError, IndexError, ValueError):
         return template

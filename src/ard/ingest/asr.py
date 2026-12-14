@@ -22,11 +22,11 @@ import numpy.typing as npt
 from ard.core.db.types import SegmentIn, Word
 from ard.core.errors import (
     AsrFailed,
-    AsrOutOfMemory,
     GpuFailure,
     IngestCancelled,
-    IngestError,
+    ModelInitFailed,
     ModelMissing,
+    OutOfMemory,
 )
 from ard.ingest.audio import AudioPart
 
@@ -91,6 +91,8 @@ SILENCE_ONLY: tuple[str, ...] = (
 )
 
 
+# Host RAM: MKL in CTranslate2, the C++ runtimes, ONNX Runtime on the CPU (the VAD).
+_HOST_OOM_MARKERS = ("failed to allocate memory", "bad allocation", "bad_alloc")
 _OOM_MARKERS = ("out of memory", "alloc_failed", "cudaerrormemoryallocation")
 _MODEL_FILES = ("model.bin", "config.json", "tokenizer.json", "preprocessor_config.json")
 
@@ -177,11 +179,13 @@ def transcribe_parts(
     initial_prompt: str | None = None,
     cancel: CancelFlag | None = None,
     on_batch_reduced: Callable[[int], None] | None = None,
+    on_progress: Callable[[float], None] | None = None,
 ) -> Transcript:
     """One transcript of a recording given in parts (LLD §6.2 "ASR", ADR-0032).
 
     Out-of-memory restarts the current part with half the batch size (ADR-0004), which
-    stays for the following parts. Errors raised by ``parts`` pass through unchanged.
+    stays for the following parts. Errors raised by ``parts`` and the callbacks pass
+    through unchanged. ``on_progress`` gets the end of every segment, in seconds.
     """
     if batch_size < 1:
         raise ValueError(f"batch_size must be at least 1, got {batch_size}")
@@ -190,14 +194,40 @@ def transcribe_parts(
     while (part := next(iterator, None)) is not None:
         samples, start_s = [part.samples], part.start_s
         del part  # neither the next part nor a kept error may find the audio still in use
+        report_end = None if on_progress is None else _end_reporter(on_progress, start_s)
         segments, batch_size = _transcribe_part(
-            engine, samples.pop(), batch_size, hotwords, initial_prompt, cancel, on_batch_reduced
+            engine,
+            samples.pop(),
+            batch_size,
+            hotwords,
+            initial_prompt,
+            cancel,
+            on_batch_reduced,
+            report_end,
         )
         raw.extend(_shifted(s, start_s) for s in segments)
     kept, report = filter_segments(raw)
     if report.dropped or report.collapsed:
         log.info("hallucination filter: dropped %s, collapsed %d", report.dropped, report.collapsed)
     return Transcript(tuple(kept), report, batch_size, engine.name)
+
+
+class _CallbackFailed(Exception):
+    """Carries an error of a caller's callback past the mapping of the engine's errors."""
+
+    def __init__(self, error: BaseException) -> None:
+        super().__init__()
+        self.error = error
+
+
+def _end_reporter(
+    on_progress: Callable[[float], None], offset: float
+) -> Callable[[RawSegment], None]:
+    def report(segment: RawSegment) -> None:
+        if math.isfinite(segment.end_s):
+            on_progress(segment.end_s + offset)
+
+    return report
 
 
 def _transcribe_part(
@@ -208,6 +238,7 @@ def _transcribe_part(
     initial_prompt: str | None,
     cancel: CancelFlag | None,
     on_batch_reduced: Callable[[int], None] | None,
+    on_segment: Callable[[RawSegment], None] | None,
 ) -> tuple[list[RawSegment], int]:
     """The engine's segments and the batch size that worked.
 
@@ -215,27 +246,37 @@ def _transcribe_part(
     engine, and with them the audio, alive as long as the error is kept.
     """
     while True:
-        error: IngestError
+        error: BaseException
         try:
-            segments = _collect(engine, samples, batch_size, hotwords, initial_prompt, cancel)
+            segments = _collect(
+                engine, samples, batch_size, hotwords, initial_prompt, cancel, on_segment
+            )
             return segments, batch_size
         except IngestCancelled as exc:
             error = IngestCancelled(str(exc))
+        except _CallbackFailed as exc:
+            error = exc.error
         except MemoryError as exc:  # host RAM: a smaller batch does not help (ADR-0030)
-            error = AsrOutOfMemory(f"ASR ran out of host memory: {exc}")
+            error = OutOfMemory(f"ASR ran out of host memory: {exc}")
         except RuntimeError as exc:
-            if is_out_of_memory(exc) and batch_size > 1:
+            host = _is_host_out_of_memory(exc)
+            if is_out_of_memory(exc) and not host and batch_size > 1:
                 batch_size //= 2
                 log.warning("ASR out of memory; retrying with batch size %d", batch_size)
                 if on_batch_reduced is not None:
                     on_batch_reduced(batch_size)
                 continue
-            if engine.device == "cuda":
+            if host or (is_out_of_memory(exc) and engine.device == "cpu"):
+                error = OutOfMemory(f"ASR ran out of host memory: {exc}")
+            elif engine.device == "cuda":
                 error = GpuFailure(f"ASR failed on the GPU: {exc}")
             else:
                 error = AsrFailed(f"ASR failed: {exc}")
         except Exception as exc:  # bad input or a library bug: only this recording fails
-            error = AsrFailed(f"ASR failed: {type(exc).__name__}: {exc}")
+            if _is_host_out_of_memory(exc):  # the VAD: ONNX Runtime on the CPU
+                error = OutOfMemory(f"ASR ran out of host memory: {exc}")
+            else:
+                error = AsrFailed(f"ASR failed: {type(exc).__name__}: {exc}")
         del samples
         raise error
 
@@ -261,6 +302,7 @@ def _collect(
     hotwords: str | None,
     initial_prompt: str | None,
     cancel: CancelFlag | None,
+    on_segment: Callable[[RawSegment], None] | None,
 ) -> list[RawSegment]:
     out: list[RawSegment] = []
     stream = engine.segments(
@@ -276,10 +318,20 @@ def _collect(
             except StopIteration:
                 return out
             out.append(segment)
+            if on_segment is not None:
+                try:
+                    on_segment(segment)
+                except BaseException as exc:
+                    raise _CallbackFailed(exc) from None
     finally:
         close = getattr(stream, "close", None)
         if close is not None:
             close()
+
+
+def _is_host_out_of_memory(exc: BaseException) -> bool:
+    message = str(exc).casefold()
+    return any(marker in message for marker in _HOST_OOM_MARKERS)
 
 
 def is_out_of_memory(exc: BaseException) -> bool:
@@ -455,7 +507,7 @@ class WhisperEngine:
         label: str,
         beam_size: int = BEAM_SIZE,
     ) -> None:
-        from faster_whisper import BatchedInferencePipeline, WhisperModel
+        from faster_whisper import BatchedInferencePipeline, WhisperModel, vad
 
         self.device = device
         self.name = f"{label}/{device}/{compute_type}"
@@ -466,9 +518,16 @@ class WhisperEngine:
                 f"{model_dir}: missing {', '.join(missing)}",
                 role="asr" if label == "large-v3" else "asr_light",
             )
-        self._model = WhisperModel(
-            str(model_dir), device=device, compute_type=compute_type, local_files_only=True
-        )
+        try:
+            vad.get_vad_model()  # cached; loaded lazily it would fail every recording instead
+        except Exception as exc:
+            raise ModelInitFailed(f"cannot load the VAD model: {exc}") from None
+        try:
+            self._model = WhisperModel(
+                str(model_dir), device=device, compute_type=compute_type, local_files_only=True
+            )
+        except Exception as exc:
+            raise ModelInitFailed(f"cannot load the ASR model: {exc}") from None
         self._pipeline = BatchedInferencePipeline(self._model)
 
     def segments(

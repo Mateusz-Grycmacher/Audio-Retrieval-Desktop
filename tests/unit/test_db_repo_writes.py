@@ -11,10 +11,11 @@ import math
 import sqlite3
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from ard.core.db import repo
+from ard.core.db import failures, repo
 from ard.core.db.connection import open_db, transaction
 from ard.core.db.types import (
     ChunkIn,
@@ -32,6 +33,7 @@ from dbdata import (
     check_fts_integrity,
     chunk_count,
     fill_stage_results,
+    fill_versions,
     force_status,
     fts_rowids,
     insert_chunks,
@@ -115,6 +117,10 @@ def _done(conn: sqlite3.Connection, raw: str, token: str, n: int = 1) -> tuple[i
     conn.execute("UPDATE recordings SET error_msg = NULL WHERE id = ?", (rid,))
     force_status(conn, rid, "done")
     return rid, chunk_ids
+
+
+def _failure(detail: str) -> Any:
+    return failures.Failure(stage="embedding", code="ingest.embedding", params={}, detail=detail)
 
 
 def _in_status(conn: sqlite3.Connection, status: Status) -> tuple[int, list[int]]:
@@ -379,7 +385,11 @@ def _op_reset_to_pending(conn: sqlite3.Connection, rid: int) -> None:
 
 
 def _op_mark_error(conn: sqlite3.Connection, rid: int) -> None:
-    repo.mark_error(conn, rid, "failure detail", fingerprint=_fp(conn, rid))
+    repo.mark_error(conn, rid, _failure("failure detail"), fingerprint=_fp(conn, rid))
+
+
+def _op_reset_failed(conn: sqlite3.Connection, rid: int) -> None:
+    repo.reset_failed(conn, rid)
 
 
 def _op_move(conn: sqlite3.Connection, rid: int) -> None:
@@ -412,6 +422,7 @@ MISSING_OPS: list[tuple[str, Op]] = [
     ("reset_to_transcribed", _op_reset_to_transcribed),
     ("reset_to_pending", _op_reset_to_pending),
     ("mark_error", _op_mark_error),
+    ("reset_failed", _op_reset_failed),
     ("move_recording", _op_move),
     ("delete_recording", _op_delete),
 ]
@@ -442,9 +453,10 @@ def test_write_on_deleted_recording_raises_invalid_transition(
 @pytest.mark.parametrize("status", STATUSES)
 def test_mark_error_allowed_from_every_status(conn: sqlite3.Connection, status: Status) -> None:
     rid, _ = _in_status(conn, status)
-    repo.mark_error(conn, rid, "decode failed", fingerprint=_fp(conn, rid))
+    repo.mark_error(conn, rid, _failure("decode failed"), fingerprint=_fp(conn, rid))
     row = _row(conn, rid)
-    assert (row.status, row.error_msg) == ("error", "decode failed")
+    assert row.status == "error"
+    assert failures.load_failure(row.error_msg) == _failure("decode failed")
 
 
 @pytest.mark.parametrize("status", STATUSES)
@@ -635,29 +647,52 @@ def test_reset_to_transcribed_leaves_other_recording_untouched(
 # --- mark_error ----------------------------------------------------------------------------------
 
 
-def test_mark_error_keeps_derived_data(conn: sqlite3.Connection, two_done: TwoDone) -> None:
-    a, a_chunks = two_done[0], two_done[1]
+def test_mark_error_keeps_segments_and_stage_a_results(
+    conn: sqlite3.Connection, two_done: TwoDone
+) -> None:
+    a = two_done[0]
+    fill_versions(conn, a)
     segments = repo.list_segments(conn, a)
-    repo.mark_error(conn, a, "late failure", fingerprint=_fp(conn, a))
+    before = _row(conn, a)
+    repo.mark_error(conn, a, _failure("late failure"), fingerprint=_fp(conn, a))
+    assert len(segments) == 3
     assert repo.list_segments(conn, a) == segments
-    assert chunk_count(conn, a) == len(a_chunks)
-    assert fts_rowids(conn, "alfa") == set(a_chunks)
-    assert set(vec_sessions(conn, a_chunks)) == set(a_chunks)
+    assert _stage_a(_row(conn, a)) == _stage_a(before)
 
 
-def test_mark_error_truncates_long_message(conn: sqlite3.Connection) -> None:
+def test_mark_error_on_done_deletes_chunks_fts_and_vectors(
+    conn: sqlite3.Connection, two_done: TwoDone
+) -> None:
+    a, a_chunks = two_done[0], two_done[1]
+    repo.mark_error(conn, a, _failure("late failure"), fingerprint=_fp(conn, a))
+    assert chunk_count(conn, a) == 0
+    assert fts_rowids(conn, "alfa") == set()
+    assert vec_sessions(conn, a_chunks) == {}
+    check_fts_integrity(conn)
+
+
+def test_mark_error_on_done_clears_stage_b_results(
+    conn: sqlite3.Connection, two_done: TwoDone
+) -> None:
+    a = two_done[0]
+    fill_versions(conn, a)
+    repo.mark_error(conn, a, _failure("late failure"), fingerprint=_fp(conn, a))
+    assert _stage_b(_row(conn, a)) == (None,) * 5
+
+
+def test_mark_error_truncates_long_detail(conn: sqlite3.Connection) -> None:
     rid = repo.add_recording(conn, rel("s1/a.avi"), INFO)
-    message = "ą" * (repo.ERROR_MSG_MAX + 50)
-    repo.mark_error(conn, rid, message, fingerprint=_fp(conn, rid))
-    stored = _row(conn, rid).error_msg
-    assert stored == message[: repo.ERROR_MSG_MAX]
+    detail = "ą" * (repo.ERROR_MSG_MAX + 50)
+    repo.mark_error(conn, rid, _failure(detail), fingerprint=_fp(conn, rid))
+    stored = failures.load_failure(_row(conn, rid).error_msg)
+    assert stored == _failure(detail[: repo.ERROR_MSG_MAX])
 
 
-def test_mark_error_message_at_limit_stored_whole(conn: sqlite3.Connection) -> None:
+def test_mark_error_detail_at_limit_stored_whole(conn: sqlite3.Connection) -> None:
     rid = repo.add_recording(conn, rel("s1/a.avi"), INFO)
-    message = "e" * repo.ERROR_MSG_MAX
-    repo.mark_error(conn, rid, message, fingerprint=_fp(conn, rid))
-    assert _row(conn, rid).error_msg == message
+    detail = "e" * repo.ERROR_MSG_MAX
+    repo.mark_error(conn, rid, _failure(detail), fingerprint=_fp(conn, rid))
+    assert failures.load_failure(_row(conn, rid).error_msg).detail == detail
 
 
 def test_error_msg_max_is_2000() -> None:
@@ -669,7 +704,96 @@ def test_mark_error_leaves_other_recording_untouched(
 ) -> None:
     a, _, b, b_chunks = two_done
     before = _other_state(conn, b, b_chunks)
-    repo.mark_error(conn, a, "x", fingerprint=_fp(conn, a))
+    repo.mark_error(conn, a, _failure("x"), fingerprint=_fp(conn, a))
+    assert _other_state(conn, b, b_chunks) == before
+
+
+# --- reset_failed (ADR-0033) ---------------------------------------------------------------------
+
+
+def _stage_a(row: RecordingRow) -> tuple[object, ...]:
+    return (
+        row.duration_s,
+        row.container,
+        row.video_codec,
+        row.audio_codec,
+        row.seek_warning,
+        row.asr_model,
+        row.glossary_hash,
+        row.asr_app_version,
+    )
+
+
+def _stage_b(row: RecordingRow) -> tuple[object, ...]:
+    return (
+        row.processed_at,
+        row.origin_host,
+        row.origin_db_id,
+        row.index_app_version,
+        row.chunking_params,
+    )
+
+
+def _fail(conn: sqlite3.Connection, rid: int) -> None:
+    repo.mark_error(conn, rid, _failure("failed"), fingerprint=_fp(conn, rid))
+
+
+def test_reset_failed_after_stage_b_failure_returns_to_transcribed(
+    conn: sqlite3.Connection,
+) -> None:
+    rid = repo.add_recording(conn, rel("s1/a.avi"), INFO)
+    _commit(conn, rid, [SEG, SegmentIn(1.0, 2.0, "dalej")])
+    before, segments = _row(conn, rid), repo.list_segments(conn, rid)
+    _fail(conn, rid)
+    assert repo.reset_failed(conn, rid) == "transcribed"
+    assert _row(conn, rid) == before  # status, stage A results, no error_msg
+    assert repo.list_segments(conn, rid) == segments
+    assert len(segments) == 2
+
+
+def test_reset_failed_with_transcription_of_silence_returns_to_transcribed(
+    conn: sqlite3.Connection,
+) -> None:
+    rid = repo.add_recording(conn, rel("s1/a.avi"), INFO)
+    _commit(conn, rid, [])
+    before = _row(conn, rid)
+    _fail(conn, rid)
+    assert repo.reset_failed(conn, rid) == "transcribed"
+    assert _row(conn, rid) == before
+
+
+def test_reset_failed_after_stage_a_failure_returns_to_pending(conn: sqlite3.Connection) -> None:
+    rid = repo.add_recording(conn, rel("s1/a.avi"), INFO)
+    before = _row(conn, rid)
+    _fail(conn, rid)
+    assert repo.reset_failed(conn, rid) == "pending"
+    assert _row(conn, rid) == before
+
+
+def test_reset_failed_to_pending_leaves_no_old_segments(conn: sqlite3.Connection) -> None:
+    # No asr_model: the transcription never finished, so any segments are not a transcript.
+    rid, _ = _in_status(conn, "error")
+    conn.execute("UPDATE recordings SET asr_model = NULL WHERE id = ?", (rid,))
+    assert repo.reset_failed(conn, rid) == "pending"
+    assert (segment_count(conn, rid), chunk_count(conn, rid)) == (0, 0)
+    check_fts_integrity(conn)
+
+
+@pytest.mark.parametrize("status", ["pending", "transcribed", "done"])
+def test_reset_failed_from_non_error_raises_invalid_transition(
+    conn: sqlite3.Connection, status: Status
+) -> None:
+    rid, _ = _in_status(conn, status)
+    _assert_invalid(conn, _op_reset_failed, rid, status)
+
+
+def test_reset_failed_leaves_other_recording_untouched(
+    conn: sqlite3.Connection, two_done: TwoDone
+) -> None:
+    a, _, b, b_chunks = two_done
+    _fail(conn, a)
+    before = _other_state(conn, b, b_chunks)
+    repo.reset_failed(conn, a)
     assert _other_state(conn, b, b_chunks) == before
 
 
@@ -834,6 +958,7 @@ WRITE_OPS: list[tuple[str, Op, Status]] = [
     ("reset_to_transcribed", _op_reset_to_transcribed, "done"),
     ("reset_to_pending", _op_reset_to_pending, "done"),
     ("mark_error", _op_mark_error, "done"),
+    ("reset_failed", _op_reset_failed, "error"),
     ("move_recording", _op_move, "done"),
     ("delete_recording", _op_delete, "done"),
 ]
@@ -873,6 +998,7 @@ ATOMIC_OPS: list[tuple[str, Op, Status]] = [
     ("reset_to_transcribed", _op_reset_to_transcribed, "done"),
     ("reset_to_pending", _op_reset_to_pending, "done"),
     ("mark_error", _op_mark_error, "done"),
+    ("reset_failed", _op_reset_failed, "error"),
     ("move_recording", _op_move, "done"),
     ("delete_recording", _op_delete, "done"),
 ]
@@ -971,7 +1097,7 @@ def test_stale_mark_error_after_reset_is_rejected(conn: sqlite3.Connection) -> N
     job_fingerprint = _fp(conn, rid)
     repo.reset_to_pending(conn, rid, _info(2))
     with pytest.raises(InvalidTransition) as exc_info:
-        repo.mark_error(conn, rid, "late failure", fingerprint=job_fingerprint)
+        repo.mark_error(conn, rid, _failure("late failure"), fingerprint=job_fingerprint)
     assert exc_info.value.params == {"recording_id": rid, "status": "pending"}
     row = _row(conn, rid)
     assert (row.status, row.error_msg) == ("pending", None)

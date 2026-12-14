@@ -463,31 +463,36 @@ def test_embed_passages_other_error_on_cuda_raises_gpu_failure_without_retry(
     [
         pytest.param(RuntimeError("bad input shape"), id="runtime"),
         pytest.param(ort_state.InvalidArgument("Unexpected input data type"), id="ort"),
-        pytest.param(RuntimeError(ORT_OOM_MESSAGE), id="oom_text_on_cpu"),
     ],
 )
-def test_embed_passages_error_on_cpu_propagates_unchanged(
+def test_embed_passages_error_on_cpu_fails_the_recording(
     embedder: Any, monkeypatch: pytest.MonkeyPatch, exc: Exception
 ) -> None:
-    rows = patch_run(monkeypatch, embedder, lambda n: exc)
+    patch_run(monkeypatch, embedder, lambda n: exc)
+    with pytest.raises(errors.EmbeddingFailed, match=str(exc)) as info:
+        embedder.embed_passages(TEXTS, batch_size=4)
+    assert info.value.__context__ is None or info.value.__suppress_context__
+
+
+def test_embed_passages_out_of_memory_on_cpu_is_not_retried(
+    embedder: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rows = patch_run(monkeypatch, embedder, lambda n: ort_state.RuntimeException(ORT_OOM_MESSAGE))
     reduced: list[int] = []
-    with pytest.raises(type(exc)) as info:
+    with pytest.raises(errors.OutOfMemory):
         embedder.embed_passages(TEXTS, batch_size=4, on_batch_reduced=reduced.append)
-    assert info.value is exc
     assert len(rows) == 1
     assert reduced == []
 
 
 @pytest.mark.parametrize("device", ["cuda", "cpu"])
-def test_embed_passages_memory_error_propagates(
+def test_embed_passages_memory_error_is_out_of_memory(
     embedder: Any, monkeypatch: pytest.MonkeyPatch, device: str
 ) -> None:
     embedder.device = device
-    exc = MemoryError()
-    patch_run(monkeypatch, embedder, lambda n: exc)
-    with pytest.raises(MemoryError) as info:
+    patch_run(monkeypatch, embedder, lambda n: MemoryError())
+    with pytest.raises(errors.OutOfMemory):
         embedder.embed_passages(TEXTS, batch_size=4)
-    assert info.value is exc
 
 
 # --- is_out_of_memory --------------------------------------------------------------------

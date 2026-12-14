@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import shutil
 import struct
+import sys
 from collections.abc import Sequence
 from fractions import Fraction
 from pathlib import Path
@@ -225,6 +226,19 @@ def gap_wav(
     return write_media(path, seconds, acodec="pcm_s16le", rate=rate, signal=signal)
 
 
+def live_mkv(path: Path, seconds: float, *, rate: int = 44_100) -> Path:
+    """AAC in a Matroska file written as a live stream: its header holds no length."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with av.open(str(path), "w", format="matroska", options={"live": "1"}) as out:
+        a = _add_audio_stream(out, "aac", rate, 1, vbr=False)
+        for _, frame in _audio_frames(tone_signal(seconds, rate), rate):
+            for packet in a.encode(frame):
+                out.mux(packet)
+        for packet in a.encode(None):
+            out.mux(packet)
+    return path
+
+
 def video_only(path: Path, seconds: float, *, vcodec: str = "mpeg4") -> Path:
     """A file with a video stream and no audio stream."""
     return write_media(path, seconds, acodec=None, vcodec=vcodec)
@@ -276,6 +290,26 @@ def random_bytes(path: Path, size: int = 64 * 1024, seed: int = 0) -> Path:
     """A file of seeded random bytes (not a media file)."""
     path.write_bytes(np.random.default_rng(seed).bytes(size))
     return path
+
+
+def is_open(path: Path) -> bool:
+    """True when this process holds `path` open (Linux: /proc; Windows: a rename fails)."""
+    if sys.platform == "linux":
+        target = str(path.resolve())
+        for fd in Path("/proc/self/fd").iterdir():
+            try:
+                if str(fd.readlink()) == target:
+                    return True
+            except OSError:  # the descriptor of the listing itself
+                continue
+        return False
+    probe = path.with_name(path.name + ".probe")
+    try:
+        path.rename(probe)
+    except PermissionError:
+        return True
+    probe.rename(path)
+    return False
 
 
 def sha256(path: Path) -> str:

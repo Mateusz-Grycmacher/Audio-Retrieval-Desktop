@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
-from ard.core.errors import IngestCancelled
+from ard.core.errors import GpuFailure, IngestCancelled
 from ard.core.models.device import GpuInfo
 from ard.core.platform import CudaLibsReport, FileLock
 
@@ -130,6 +130,16 @@ class CountingFlag:
 
 
 @dataclass
+class StateFlag:
+    """A `CancelFlag` that is set while `condition()` is true (e.g. once a fake was called)."""
+
+    condition: Callable[[], bool]
+
+    def is_set(self) -> bool:
+        return self.condition()
+
+
+@dataclass
 class MemorySequence:
     """`available_memory` that returns the given values in order (the last one repeats)."""
 
@@ -167,6 +177,8 @@ class FakeASR:
     per call, retries included; the last one repeats. `oom_from_call` and `error_from_call`
     (0-based call index) leave the earlier calls without a failure. `device` mirrors the
     device part of `name` ("<label>/<device>/<compute>"); tests keep both consistent.
+    `on_call(index, samples)` runs at the start of every call, while the recording is being
+    transcribed (e.g. to change the file or the database); its exceptions are engine errors.
     """
 
     script: Sequence[RawSegment] = ()
@@ -182,6 +194,7 @@ class FakeASR:
     scripts: Sequence[Sequence[RawSegment]] | None = None
     oom_from_call: int = 0
     error_from_call: int = 0
+    on_call: Callable[[int, Any], None] | None = None
 
     def segments(
         self,
@@ -193,6 +206,8 @@ class FakeASR:
     ) -> Iterator[RawSegment]:
         index = len(self.calls)
         self.calls.append(AsrCall(batch_size, hotwords, initial_prompt, len(samples)))
+        if self.on_call is not None:
+            self.on_call(index, samples)
         script = self.script
         if self.scripts:
             script = self.scripts[min(index, len(self.scripts) - 1)]
@@ -254,7 +269,11 @@ class FakeEmbedder:
     `embed_query` embeds the text as is (no query prefix: the fake has no asymmetry).
     `embed_passages` checks `cancel` before every batch of `batch_size` texts
     (`IngestCancelled`) and records each batch's size in `batches`. After `close()`
-    embedding raises `RuntimeError`.
+    embedding raises `RuntimeError`. With `oom_at_batch_size` set, the batch size is halved
+    from that size on, like the real embedder does on CUDA out-of-memory (ADR-0004): reported
+    through `on_batch_reduced`, kept for the following calls, `GpuFailure` at size 1. A text
+    containing `nan_for` gets a vector of NaN. `on_call(index, texts)` runs at the start of
+    every `embed_passages` call and may raise.
     """
 
     name: str = "fake-embedder"
@@ -264,6 +283,10 @@ class FakeEmbedder:
     calls: list[EmbedCall] = field(default_factory=list)
     batches: list[int] = field(default_factory=list)
     closed: bool = False
+    oom_at_batch_size: int | None = None
+    nan_for: str | None = None
+    on_call: Callable[[int, Sequence[str]], None] | None = None
+    max_batch: int | None = None  # set by the halving
 
     def count_tokens(self, text: str) -> int:
         return len(text.split()) + 2
@@ -286,15 +309,28 @@ class FakeEmbedder:
             batch_size = self.batch_size
         if batch_size < 1:
             raise ValueError("batch_size must be at least 1")
-        self.calls.append(EmbedCall("passages", tuple(texts), batch_size))
+        size = min(batch_size, self.max_batch or batch_size)
+        self.calls.append(EmbedCall("passages", tuple(texts), size))
+        if self.on_call is not None:
+            self.on_call(len(self.calls) - 1, texts)
         out = np.zeros((len(texts), self.dim), dtype=np.float32)
-        for start in range(0, len(texts), batch_size):
+        start = 0
+        while start < len(texts):
             if cancel is not None and cancel.is_set():
                 raise IngestCancelled("embedding cancelled")
-            batch = texts[start : start + batch_size]
+            if self.oom_at_batch_size is not None and size >= self.oom_at_batch_size:
+                if size == 1:
+                    raise GpuFailure("embedding failed on the GPU: out of memory")
+                size //= 2
+                self.batch_size = self.max_batch = size
+                if on_batch_reduced is not None:
+                    on_batch_reduced(size)
+                continue
+            batch = texts[start : start + size]
             self.batches.append(len(batch))
             for i, text in enumerate(batch, start):
                 out[i] = self._vector(text)
+            start += len(batch)
         return out
 
     def close(self) -> None:
@@ -307,6 +343,8 @@ class FakeEmbedder:
     def _vector(self, text: str) -> np.ndarray:
         if self.count_tokens(text) > FAKE_MAX_LENGTH:
             raise ValueError(f"text has more than {FAKE_MAX_LENGTH} tokens")
+        if self.nan_for is not None and self.nan_for in text:
+            return np.full(self.dim, np.nan, dtype=np.float32)
         v = np.zeros(self.dim, dtype=np.float64)
         for token in _TOKEN.findall(text.casefold()):
             digest = hashlib.blake2b(token.encode("utf-8"), digest_size=8).digest()

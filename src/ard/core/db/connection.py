@@ -15,9 +15,46 @@ from urllib.parse import quote
 import sqlite_vec
 
 from ard.core.db import backups, migrations, schema
-from ard.core.errors import CorruptDatabase, NotAnArdDatabase, SchemaTooNew
+from ard.core.errors import (
+    ArdError,
+    CorruptDatabase,
+    DbBusy,
+    DbDiskFull,
+    DbReadOnly,
+    NotAnArdDatabase,
+    SchemaTooNew,
+)
 
-__all__ = ["open_db", "transaction"]
+__all__ = ["db_errors", "open_db", "transaction"]
+
+_DB_ERRORS: dict[int, type[ArdError]] = {
+    sqlite3.SQLITE_FULL: DbDiskFull,
+    sqlite3.SQLITE_BUSY: DbBusy,
+    sqlite3.SQLITE_LOCKED: DbBusy,
+    sqlite3.SQLITE_READONLY: DbReadOnly,
+    sqlite3.SQLITE_CORRUPT: CorruptDatabase,
+    sqlite3.SQLITE_NOTADB: CorruptDatabase,
+}
+# sqlite-vec reports a failed allocation of its vector storage (blocks of ~4 MB) with the
+# generic code; in practice the disk is full.
+_VEC_STORAGE_ERROR = "could not insert a new vector chunk"
+
+
+@contextmanager
+def db_errors() -> Iterator[None]:
+    """``sqlite3`` errors of a full, busy, read-only or damaged database as ``ArdError``s.
+
+    Every other exception passes unchanged (LLD §6.4).
+    """
+    try:
+        yield
+    except sqlite3.Error as exc:
+        mapped = _DB_ERRORS.get(getattr(exc, "sqlite_errorcode", 0) & 0xFF)
+        if mapped is None and _VEC_STORAGE_ERROR in str(exc).casefold():
+            mapped = DbDiskFull
+        if mapped is None:
+            raise
+        raise mapped(str(exc)) from exc
 
 
 @contextmanager

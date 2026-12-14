@@ -18,6 +18,7 @@ import numpy as np
 import numpy.typing as npt
 
 from ard.core.db.connection import transaction
+from ard.core.db.failures import ERROR_MSG_MAX, Failure, dump_failure
 from ard.core.db.schema import read_meta, utc_now
 from ard.core.db.types import (
     ChunkIn,
@@ -52,11 +53,12 @@ __all__ = [
     "move_recording",
     "read_index_info",
     "refresh_file_info",
+    "reset_failed",
     "reset_to_pending",
     "reset_to_transcribed",
 ]
 
-ERROR_MSG_MAX = 2000
+
 VEC_DIM = 1024  # fixed by chunks_vec in the schema
 
 _INDEX_KEYS = ("embedding_model", "embedding_model_revision", "embedding_dim")
@@ -215,6 +217,16 @@ def _delete_chunks(conn: sqlite3.Connection, recording_id: int) -> None:
     conn.execute("DELETE FROM chunks WHERE recording_id = ?", (recording_id,))
 
 
+def _delete_index(conn: sqlite3.Connection, recording_id: int) -> None:
+    """The chunks and the stage B results of a recording."""
+    _delete_chunks(conn, recording_id)
+    conn.execute(
+        "UPDATE recordings SET processed_at = NULL, origin_host = NULL, origin_db_id = NULL, "
+        "index_app_version = NULL, chunking_params = NULL WHERE id = ?",
+        (recording_id,),
+    )
+
+
 def _delete_derived(conn: sqlite3.Connection, recording_id: int) -> None:
     _delete_chunks(conn, recording_id)
     conn.execute("DELETE FROM segments WHERE recording_id = ?", (recording_id,))
@@ -283,20 +295,23 @@ def delete_recording(conn: sqlite3.Connection, recording_id: int) -> None:
         _prune_session(conn, session_id)
 
 
+def _clear_to_pending(conn: sqlite3.Connection, recording_id: int) -> None:
+    _delete_index(conn, recording_id)
+    conn.execute("DELETE FROM segments WHERE recording_id = ?", (recording_id,))
+    conn.execute(
+        "UPDATE recordings SET status = 'pending', duration_s = NULL, container = NULL, "
+        "video_codec = NULL, audio_codec = NULL, seek_warning = 0, error_msg = NULL, "
+        "asr_model = NULL, glossary_hash = NULL, asr_app_version = NULL WHERE id = ?",
+        (recording_id,),
+    )
+
+
 def reset_to_pending(
     conn: sqlite3.Connection, recording_id: int, info: FileInfo | None = None
 ) -> None:
     with transaction(conn):
         _require(conn, recording_id, _ANY)
-        _delete_derived(conn, recording_id)
-        conn.execute(
-            "UPDATE recordings SET status = 'pending', duration_s = NULL, container = NULL, "
-            "video_codec = NULL, audio_codec = NULL, seek_warning = 0, error_msg = NULL, "
-            "asr_model = NULL, glossary_hash = NULL, processed_at = NULL, origin_host = NULL, "
-            "origin_db_id = NULL, asr_app_version = NULL, index_app_version = NULL, "
-            "chunking_params = NULL WHERE id = ?",
-            (recording_id,),
-        )
+        _clear_to_pending(conn, recording_id)
         if info is not None:
             conn.execute(
                 "UPDATE recordings SET file_size = ?, file_mtime = ?, fingerprint = ? WHERE id = ?",
@@ -316,13 +331,8 @@ def refresh_file_info(conn: sqlite3.Connection, recording_id: int, info: FileInf
 def reset_to_transcribed(conn: sqlite3.Connection, recording_id: int) -> None:
     with transaction(conn):
         _require(conn, recording_id, {"done"})
-        _delete_chunks(conn, recording_id)
-        conn.execute(
-            "UPDATE recordings SET status = 'transcribed', processed_at = NULL, "
-            "origin_host = NULL, origin_db_id = NULL, index_app_version = NULL, "
-            "chunking_params = NULL WHERE id = ?",
-            (recording_id,),
-        )
+        _delete_index(conn, recording_id)
+        conn.execute("UPDATE recordings SET status = 'transcribed' WHERE id = ?", (recording_id,))
 
 
 def commit_transcription(
@@ -392,14 +402,35 @@ def _check_chunking_params(chunking_params: str) -> None:
 
 
 def mark_error(
-    conn: sqlite3.Connection, recording_id: int, message: str, *, fingerprint: str
+    conn: sqlite3.Connection, recording_id: int, failure: Failure, *, fingerprint: str
 ) -> None:
+    """Status ``error`` with the reason; chunks and vectors go, the transcription stays."""
+    message = dump_failure(failure)
     with transaction(conn):
         _require(conn, recording_id, _ANY, fingerprint)
+        _delete_index(conn, recording_id)
         conn.execute(
             "UPDATE recordings SET status = 'error', error_msg = ? WHERE id = ?",
-            (message[:ERROR_MSG_MAX], recording_id),
+            (message, recording_id),
         )
+
+
+def reset_failed(conn: sqlite3.Connection, recording_id: int) -> Status:
+    """Put a failed recording back before the stage that failed (ADR-0033)."""
+    with transaction(conn):
+        _require(conn, recording_id, {"error"})
+        (asr_model,) = conn.execute(
+            "SELECT asr_model FROM recordings WHERE id = ?", (recording_id,)
+        ).fetchone()
+        if asr_model is None:
+            _clear_to_pending(conn, recording_id)
+            return "pending"
+        _delete_index(conn, recording_id)
+        conn.execute(
+            "UPDATE recordings SET status = 'transcribed', error_msg = NULL WHERE id = ?",
+            (recording_id,),
+        )
+        return "transcribed"
 
 
 # --- stage B and the index meta keys ----------------------------------------------------

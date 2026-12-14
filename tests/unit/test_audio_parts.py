@@ -522,6 +522,28 @@ def test_reader_media_is_available_only_from_the_last_part_on(tmp_path: Path) ->
     assert seen == [False, False, True]
 
 
+# --- length from the header (progress of stage A, LLD §6.5) ----------------------------------
+
+
+@pytest.mark.parametrize("claimed_s", [None, 1.0, 60.0], ids=["true", "too_short", "too_long"])
+def test_reader_header_s_is_the_claimed_length_before_decoding(
+    tmp_path: Path, claimed_s: float | None
+) -> None:
+    path = media.avi_pcm(tmp_path / "a.avi", 3.0)
+    if claimed_s is not None:
+        path = media.set_avi_header_length(path, tmp_path / "b.avi", claimed_s)
+    expected = media.header_duration_s(path)
+    with _reader(path, lambda: PLENTY) as reader:
+        assert reader.header_s == pytest.approx(expected)
+        assert reader.header_s == pytest.approx(claimed_s or 3.0, abs=0.25)
+
+
+def test_reader_header_s_is_none_when_the_header_has_no_length(tmp_path: Path) -> None:
+    path = media.live_mkv(tmp_path / "a.mkv", 1.0)
+    with _reader(path, lambda: None) as reader:
+        assert reader.header_s is None
+
+
 # --- cancellation and release ---------------------------------------------------------------
 
 

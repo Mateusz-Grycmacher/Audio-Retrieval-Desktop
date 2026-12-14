@@ -95,6 +95,18 @@ class StalePlan(DbError):
     code = "db.stale_plan"
 
 
+class DbDiskFull(DbError):
+    code = "db.disk_full"
+
+
+class DbBusy(DbError):
+    code = "db.busy"
+
+
+class DbReadOnly(DbError):
+    code = "db.read_only"
+
+
 class InvalidTransition(DbError):
     code = "db.invalid_transition"  # params: recording_id, status
 
@@ -137,8 +149,8 @@ class AudioDecodeFailed(IngestError):
     code = "ingest.audio_decode"
 
 
-class AsrOutOfMemory(IngestError):
-    code = "ingest.asr_out_of_memory"
+class OutOfMemory(IngestError):
+    code = "ingest.out_of_memory"
 
 
 class AsrFailed(IngestError):
@@ -151,6 +163,18 @@ class EmbeddingFailed(IngestError):
 
 class GpuFailure(IngestError):
     code = "ingest.gpu_failure"
+
+
+class FileChanged(IngestError):
+    code = "ingest.file_changed"
+
+
+class SourceFileUnavailable(IngestError):
+    code = "ingest.source_file"
+
+
+class SourceFolderUnavailable(IngestError):
+    code = "ingest.source_folder"
 
 
 class ScanCancelled(IngestError):
