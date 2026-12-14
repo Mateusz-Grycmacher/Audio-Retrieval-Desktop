@@ -43,6 +43,7 @@ Rules:
 | [ADR-0029](#adr-0029-changed-files-are-flagged-not-reprocessed-automatically) | Changed files are flagged, not reprocessed automatically | Accepted | 2026-12-09 |
 | [ADR-0030](#adr-0030-audio-decoded-into-memory-instead-of-a-temporary-wav-with-a-memory-check) | Audio decoded into memory instead of a temporary WAV, with a memory check | Accepted | 2026-12-09 |
 | [ADR-0031](#adr-0031-chunking-algorithm-version-stored-with-the-parameters-short-last-chunk-merged-or-rebalanced) | Chunking algorithm version stored with the parameters; short last chunk merged or rebalanced | Accepted | 2026-12-10 |
+| [ADR-0032](#adr-0032-recordings-too-long-for-the-memory-are-transcribed-in-parts) | Recordings too long for the memory are transcribed in parts | Accepted | 2026-12-14 |
 
 ---
 
@@ -723,3 +724,24 @@ ADR-0026 stores the chunking parameters with every indexed recording, so a datab
 ### Consequences
 - No schema change: the number is a key in the stored JSON. The first released algorithm is version 1.
 - A code change to chunking must raise the number in the same commit; the chunking tests pin the expected chunks, so an unintended change fails them.
+
+## ADR-0032: Recordings too long for the memory are transcribed in parts
+
+Status: Accepted · Date: 2026-12-14 · Supersedes: —
+Affects: HLD §6 (stage A), §8.3 (requirements); ADR-0030 refined (a recording that does not fit is split instead of failing)
+
+### Context
+ADR-0030 decodes a whole recording into memory (~230 MB per hour) and fails it when it does not fit the available RAM. A long recording on a computer with little free memory could then never be indexed, although only a part of the audio is needed at a time.
+
+### Decision
+A recording that fits the available memory is processed whole, as before. One that does not fit is decoded and transcribed in consecutive parts: each part is as long as the available memory allows, at most 2 hours. Parts are cut in silence near the limit, so that words are not split, and the times of every part are shifted to the time of the recording. The transcript is written to the database only when all parts are done, in one transaction. A recording fails with the memory message only when not even a short part fits.
+
+### Alternatives considered
+- Failing the recording (ADR-0030): the user has to free memory or use another computer.
+- Always fixed 2-hour parts: unnecessary cuts when memory is sufficient, and 2 hours may still not fit.
+- Temporary files on disk: rejected in ADR-0030, and faster-whisper loads the audio into memory anyway.
+
+### Consequences
+- Interruption does not change: an interrupted recording keeps its previous status and starts again from its first part.
+- Segments, chunks and playback see one continuous recording; no schema change.
+- The shortest allowed part, the search for silence and the case without silence are designed in LLD §6.2 before the implementation (M2 S8a).
