@@ -250,7 +250,8 @@ def test_unexpected_exception_is_logged_and_ends_the_process_with_code_1(
     sender.close()
     received: list[Any] = []
     try:
-        with pytest.raises(EOFError):
+        # The end of the pipe: BrokenPipeError from poll() on Windows.
+        with pytest.raises((EOFError, BrokenPipeError)):
             while receiver.poll(JOIN_TIMEOUT_S):
                 received.append(receiver.recv())
         process.join(JOIN_TIMEOUT_S)
