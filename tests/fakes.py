@@ -117,6 +117,33 @@ class FakeGpuProbe:
         return self.free_values[index] if self.free_values else None
 
 
+@dataclass
+class CountingFlag:
+    """A `CancelFlag` whose `is_set()` turns True after `set_after` calls (never if None)."""
+
+    set_after: int | None = None
+    calls: int = 0
+
+    def is_set(self) -> bool:
+        self.calls += 1
+        return self.set_after is not None and self.calls > self.set_after
+
+
+@dataclass
+class MemorySequence:
+    """`available_memory` that returns the given values in order (the last one repeats)."""
+
+    values: list[int | None]
+    calls: int = 0
+    seen: list[int | None] = field(default_factory=list)
+
+    def __call__(self) -> int | None:
+        value = self.values[min(self.calls, len(self.values) - 1)]
+        self.calls += 1
+        self.seen.append(value)
+        return value
+
+
 @dataclass(frozen=True)
 class AsrCall:
     """One `FakeASR.segments` call."""
@@ -136,8 +163,10 @@ class FakeASR:
     whose `batch_size` is at or above it raises a CUDA out-of-memory `RuntimeError` after
     yielding `oom_after` segments (ADR-0004). With `error` set, the generator raises it
     after yielding `error_after` segments. `yielded` counts the segments handed out over
-    all calls. `device` mirrors the device part of `name` ("<label>/<device>/<compute>");
-    tests keep both consistent.
+    all calls. `scripts` (parts of a recording, ADR-0032) replaces `script` with one script
+    per call, retries included; the last one repeats. `oom_from_call` and `error_from_call`
+    (0-based call index) leave the earlier calls without a failure. `device` mirrors the
+    device part of `name` ("<label>/<device>/<compute>"); tests keep both consistent.
     """
 
     script: Sequence[RawSegment] = ()
@@ -150,6 +179,9 @@ class FakeASR:
     calls: list[AsrCall] = field(default_factory=list)
     yielded: int = 0
     closed: int = 0  # generators finished or closed (finally ran)
+    scripts: Sequence[Sequence[RawSegment]] | None = None
+    oom_from_call: int = 0
+    error_from_call: int = 0
 
     def segments(
         self,
@@ -159,28 +191,41 @@ class FakeASR:
         hotwords: str | None,
         initial_prompt: str | None,
     ) -> Iterator[RawSegment]:
+        index = len(self.calls)
         self.calls.append(AsrCall(batch_size, hotwords, initial_prompt, len(samples)))
-        oom = self.oom_at_batch_size is not None and batch_size >= self.oom_at_batch_size
-        return self._run(oom)
+        script = self.script
+        if self.scripts:
+            script = self.scripts[min(index, len(self.scripts) - 1)]
+        oom = (
+            self.oom_at_batch_size is not None
+            and batch_size >= self.oom_at_batch_size
+            and index >= self.oom_from_call
+        )
+        error = self.error if index >= self.error_from_call else None
+        return self._run(script, oom, error)
 
-    def _run(self, oom: bool) -> Iterator[RawSegment]:
+    def _run(
+        self, script: Sequence[RawSegment], oom: bool, error: BaseException | None
+    ) -> Iterator[RawSegment]:
         try:
-            yield from self._script(oom)
+            yield from self._script(script, oom, error)
         finally:
             self.closed += 1
 
-    def _script(self, oom: bool) -> Iterator[RawSegment]:
-        for i, segment in enumerate(self.script):
+    def _script(
+        self, script: Sequence[RawSegment], oom: bool, error: BaseException | None
+    ) -> Iterator[RawSegment]:
+        for i, segment in enumerate(script):
             if oom and i == self.oom_after:
                 raise RuntimeError(CUDA_OOM_MESSAGE)
-            if self.error is not None and i == self.error_after:
-                raise self.error
+            if error is not None and i == self.error_after:
+                raise error
             self.yielded += 1
             yield segment
         if oom:
             raise RuntimeError(CUDA_OOM_MESSAGE)
-        if self.error is not None:
-            raise self.error
+        if error is not None:
+            raise error
 
 
 FAKE_EMBED_DIM = 1024

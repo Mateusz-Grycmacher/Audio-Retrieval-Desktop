@@ -7,11 +7,11 @@ test on its own instead of breaking collection.
 
 from __future__ import annotations
 
+import math
 import os
 import sys
 import threading
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -21,7 +21,7 @@ import media
 from ard.core import errors
 from ard.core.db.types import MediaInfo
 from ard.ingest import audio
-from fakes import FakePlatform
+from fakes import CountingFlag, FakePlatform, MemorySequence
 
 SR = 16_000
 MIB = 1024 * 1024
@@ -34,33 +34,6 @@ FREQ = 440.0
 
 def _plenty() -> int:
     return PLENTY
-
-
-@dataclass
-class CountingFlag:
-    """A `CancelFlag` whose `is_set()` turns True after `set_after` calls (never if None)."""
-
-    set_after: int | None = None
-    calls: int = 0
-
-    def is_set(self) -> bool:
-        self.calls += 1
-        return self.set_after is not None and self.calls > self.set_after
-
-
-@dataclass
-class MemorySequence:
-    """`available_memory` that returns the given values in order (the last one repeats)."""
-
-    values: list[int | None]
-    calls: int = 0
-    seen: list[int | None] = field(default_factory=list)
-
-    def __call__(self) -> int | None:
-        value = self.values[min(self.calls, len(self.values) - 1)]
-        self.calls += 1
-        self.seen.append(value)
-        return value
 
 
 def _empty(path: Path) -> Path:
@@ -88,8 +61,9 @@ def _band_peak(samples: np.ndarray, hz: float, width: float = 10.0) -> float:
 
 
 def _needed_mb(header_seconds: float) -> float:
-    """The documented estimate in MiB: header * BYTES_PER_SECOND * 1.05 + MEMORY_RESERVE."""
-    return (header_seconds * audio.BYTES_PER_SECOND * 1.05 + audio.MEMORY_RESERVE) / MIB
+    """The documented need in MiB: 1.05 * header * (samples + ASR work) + MEMORY_RESERVE."""
+    per_second = audio.BYTES_PER_SECOND + audio.ASR_WORK_PER_SECOND
+    return (header_seconds * 1.05 * per_second + audio.MEMORY_RESERVE) / MIB
 
 
 def _assert_valid_samples(result: audio.Audio) -> None:
@@ -109,7 +83,8 @@ def _assert_valid_samples(result: audio.Audio) -> None:
 def test_audio_constants_match_contract() -> None:
     assert audio.SAMPLE_RATE == SR
     assert audio.BYTES_PER_SECOND == SR * 4
-    assert audio.MEMORY_RESERVE == 1536 * MIB
+    assert audio.MEMORY_RESERVE == 768 * MIB
+    assert audio.ASR_WORK_PER_SECOND == 160_000
     assert audio.DRIFT_TOLERANCE_S == 1.0
 
 
@@ -417,15 +392,16 @@ def test_load_audio_memory_reserve_alone_is_not_enough(tmp_path: Path) -> None:
 
 
 def test_load_audio_memory_check_counts_audio_size_on_top_of_reserve(tmp_path: Path) -> None:
-    # 10 s needs ~672 kB on top of the reserve: 300 kB extra is too little.
+    # 10 s needs ~2.35 MB on top of the reserve: 1 MB holds the samples (672 kB) but not
+    # the ASR's working memory (ADR-0032).
     path = media.avi_pcm(tmp_path / "a.avi", 10.0)
     with pytest.raises(errors.InsufficientMemory):
-        audio.load_audio(path, available_memory=lambda: audio.MEMORY_RESERVE + 300_000)
+        audio.load_audio(path, available_memory=lambda: audio.MEMORY_RESERVE + 1_000_000)
 
 
 def test_load_audio_memory_reserve_plus_audio_size_is_enough(tmp_path: Path) -> None:
     path = media.avi_pcm(tmp_path / "a.avi", 10.0)
-    result = audio.load_audio(path, available_memory=lambda: audio.MEMORY_RESERVE + 2 * MIB)
+    result = audio.load_audio(path, available_memory=lambda: audio.MEMORY_RESERVE + 3 * MIB)
     assert result.media.duration_s == pytest.approx(10.0, abs=0.05)
 
 
@@ -446,7 +422,7 @@ def test_load_audio_needed_mb_scales_with_duration(tmp_path: Path) -> None:
         with pytest.raises(errors.InsufficientMemory) as info:
             audio.load_audio(path, available_memory=lambda: 1 * MIB)
         needed.append(info.value.params["needed_mb"])
-    per_half_hour = 1800 * audio.BYTES_PER_SECOND * 1.05 / MIB  # ~115 MiB
+    per_half_hour = _needed_mb(1800.0) - _needed_mb(0.0)  # ~404 MiB
     assert needed[1] - needed[0] == pytest.approx(per_half_hour, abs=2)
 
 
@@ -622,7 +598,8 @@ def test_load_audio_header_claiming_hours_decodes_with_limited_memory(tmp_path: 
     # A damaged header (interrupted recording, HLD §6.7) must not reject a short recording.
     src = media.avi_pcm(tmp_path / "a.avi", 3.0)
     huge = media.set_avi_header_length(src, tmp_path / "huge.avi", 12 * 3600.0)
-    limited = audio.MEMORY_RESERVE + 1024 * MIB  # 1 GiB on top of the reserve
+    # Enough for the capped first buffer (3 h), far from enough for the claimed 12 h.
+    limited = math.ceil(_needed_mb(audio.MAX_FIRST_ALLOCATION_S / 1.05) + 1) * MIB
     result = audio.load_audio(huge, available_memory=lambda: limited)
     assert result.media.duration_s == pytest.approx(3.0, abs=0.05)
 
@@ -632,10 +609,8 @@ def test_load_audio_first_allocation_is_capped(tmp_path: Path) -> None:
     huge = media.set_avi_header_length(src, tmp_path / "huge.avi", 12 * 3600.0)
     with pytest.raises(errors.InsufficientMemory) as info:
         audio.load_audio(huge, available_memory=lambda: 1 * MIB)
-    cap_mb = (
-        audio.MAX_FIRST_ALLOCATION_S * audio.BYTES_PER_SECOND * 1.05 + audio.MEMORY_RESERVE
-    ) / MIB
-    assert info.value.params["needed_mb"] <= cap_mb + 1
+    cap_mb = _needed_mb(audio.MAX_FIRST_ALLOCATION_S / 1.05)  # the cap includes the margin
+    assert info.value.params["needed_mb"] == pytest.approx(cap_mb, abs=1)
 
 
 def test_load_audio_allocation_failure_is_insufficient_memory(

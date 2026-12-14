@@ -51,6 +51,17 @@ def tone_signal(
     return np.stack([AMPLITUDE * np.sin(2 * np.pi * f * t) for f in per_channel]).astype(np.float32)
 
 
+def gap_signal(seconds: float, rate: int, gaps: Sequence[tuple[float, float, float]]) -> np.ndarray:
+    """A mono tone, shape (1, samples), whose level is scaled inside the given gaps.
+
+    Each gap is `(start_s, end_s, gain)`; gain 0.0 is digital silence, 0.1 a quiet murmur.
+    """
+    signal = tone_signal(seconds, rate)
+    for start_s, end_s, gain in gaps:
+        signal[:, round(start_s * rate) : round(end_s * rate)] *= gain
+    return signal
+
+
 def _layout(channels: int) -> str:
     return {1: "mono", 2: "stereo"}[channels]
 
@@ -117,19 +128,21 @@ def write_media(
     freqs: float | Sequence[float] = DEFAULT_FREQ,
     vbr: bool = False,
     video_seconds: float | None = None,
+    signal: np.ndarray | None = None,
 ) -> Path:
     """Write a tone (and optionally a grey video) with interleaved packets.
 
     `freqs` is one frequency (mono) or one per channel (e.g. stereo).
     `video_seconds` defaults to `seconds`; set it to make audio and video lengths differ.
+    `signal`, shape (channels, samples) at `rate`, replaces the tone (`freqs` is ignored).
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     vlen = seconds if video_seconds is None else video_seconds
     with av.open(str(path), "w", format=_container_format(path, fmt)) as out:
         a = v = None
-        signal = None
         if acodec is not None:
-            signal = tone_signal(seconds, rate, freqs)
+            if signal is None:
+                signal = tone_signal(seconds, rate, freqs)
             a = _add_audio_stream(out, acodec, rate, signal.shape[0], vbr)
         if vcodec is not None:
             v = _add_video_stream(out, vcodec)
@@ -198,6 +211,18 @@ def audio_only(
 ) -> Path:
     """An audio-only file; the container comes from the suffix (.wav, .mp3, .m4a, .mkv)."""
     return write_media(path, seconds, acodec=codec, rate=rate, freqs=freqs)
+
+
+def gap_wav(
+    path: Path,
+    seconds: float,
+    gaps: Sequence[tuple[float, float, float]] = (),
+    *,
+    rate: int = 16_000,
+) -> Path:
+    """16-bit PCM WAV of `gap_signal`; at 16 kHz the decoded samples are not resampled."""
+    signal = gap_signal(seconds, rate, gaps)
+    return write_media(path, seconds, acodec="pcm_s16le", rate=rate, signal=signal)
 
 
 def video_only(path: Path, seconds: float, *, vcodec: str = "mpeg4") -> Path:

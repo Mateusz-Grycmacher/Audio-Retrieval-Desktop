@@ -8,11 +8,12 @@ instead of breaking collection. All texts are synthetic.
 
 from __future__ import annotations
 
+import gc
 import math
 import threading
 import unicodedata
-from collections.abc import Sequence
-from dataclasses import dataclass
+import weakref
+from collections.abc import Iterator, Sequence
 
 import numpy as np
 import pytest
@@ -22,8 +23,8 @@ from hypothesis import strategies as st
 from ard.core import errors
 from ard.core.db import repo
 from ard.core.db.types import SegmentIn, Word
-from ard.ingest import asr
-from fakes import CUDA_OOM_MESSAGE, FakeASR
+from ard.ingest import asr, audio
+from fakes import CUDA_OOM_MESSAGE, CountingFlag, FakeASR
 
 SAMPLES = np.zeros(16_000, dtype=np.float32)  # 1 s of silence; FakeASR ignores the content
 GOOD_LOGPROB = -0.2
@@ -79,18 +80,6 @@ def drops(report: asr.FilterReport, reason: str) -> int:
 
 def total_dropped(report: asr.FilterReport) -> int:
     return sum(report.dropped.values())
-
-
-@dataclass
-class CountingFlag:
-    """A `CancelFlag` whose `is_set()` turns True after `set_after` calls (never if None)."""
-
-    set_after: int | None = None
-    calls: int = 0
-
-    def is_set(self) -> bool:
-        self.calls += 1
-        return self.set_after is not None and self.calls > self.set_after
 
 
 def _cpu_engine(**kwargs: object) -> FakeASR:
@@ -790,3 +779,286 @@ def test_filter_report_keeps_collapsed_segments_for_measurement() -> None:
     _, report = asr.filter_segments([raw])
     assert report.collapsed == 1
     assert report.collapsed_segments == (raw,)
+
+
+# --- transcribe_parts (ADR-0032, M2 S8a) --------------------------------------------------------
+
+
+def part(start_s: float, *, last: bool = False, seconds: float = 1.0) -> audio.AudioPart:
+    """A silent part; its length identifies it in `FakeASR.calls`."""
+    samples = np.zeros(round(seconds * audio.SAMPLE_RATE), dtype=np.float32)
+    return audio.AudioPart(samples=samples, start_s=start_s, last=last)
+
+
+def three_parts() -> Iterator[audio.AudioPart]:
+    """Parts of 1, 2 and 3 s at 0, 10 and 20 s (so each one is recognizable by its length)."""
+    yield part(0.0, seconds=1.0)
+    yield part(10.0, seconds=2.0)
+    yield part(20.0, seconds=3.0, last=True)
+
+
+def _call_seconds(engine: FakeASR) -> list[float]:
+    return [c.samples_len / audio.SAMPLE_RATE for c in engine.calls]
+
+
+def test_transcribe_parts_shifts_segment_times_by_part_start() -> None:
+    engine = FakeASR(scripts=[spaced("Jeden.", "Dwa."), spaced("Trzy."), spaced("Cztery.")])
+    t = asr.transcribe_parts(engine, three_parts(), batch_size=2)
+    assert [s.text for s in t.segments] == ["Jeden.", "Dwa.", "Trzy.", "Cztery."]
+    assert [(s.start_s, s.end_s) for s in t.segments] == [
+        (0.0, 2.0),
+        (3.0, 5.0),
+        (10.0, 12.0),
+        (20.0, 22.0),
+    ]
+    assert _call_seconds(engine) == [1.0, 2.0, 3.0]
+
+
+def test_transcribe_parts_shifts_word_times_by_part_start() -> None:
+    second = [seg("drugie zdanie", 1.0, 3.0)]
+    engine = FakeASR(scripts=[spaced("Pierwsze."), second])
+    t = asr.transcribe_parts(engine, [part(0.0), part(100.5, last=True)], batch_size=2)
+    words = t.segments[1].words
+    assert words is not None
+    assert [w.text for w in words] == [" drugie", " zdanie"]
+    assert [w.start_s for w in words] == pytest.approx([101.5, 102.5])
+    assert [w.end_s for w in words] == pytest.approx([102.5, 103.5])
+    assert [w.prob for w in words] == [0.9, 0.9]
+
+
+def test_transcribe_parts_single_part_at_zero_equals_transcribe() -> None:
+    script = [
+        *spaced("Pierwsze zdanie.", "Napisy wykonane przez XYZ", "tak tak tak tak tak"),
+        seg("Koniec.", 12.0, 13.0),
+    ]
+    whole = asr.transcribe(FakeASR(script=script), SAMPLES, batch_size=2)
+    parts = [part(0.0, last=True)]
+    assert asr.transcribe_parts(FakeASR(script=script), parts, batch_size=2) == whole
+
+
+def test_transcribe_parts_passes_hotwords_and_prompt_for_every_part() -> None:
+    engine = FakeASR(scripts=[spaced("Jeden."), spaced("Dwa."), spaced("Trzy.")])
+    asr.transcribe_parts(
+        engine, three_parts(), batch_size=2, hotwords="termin", initial_prompt="Wstęp."
+    )
+    assert [(c.batch_size, c.hotwords, c.initial_prompt) for c in engine.calls] == [
+        (2, "termin", "Wstęp.")
+    ] * 3
+
+
+def test_transcribe_parts_batch_size_below_one_is_value_error() -> None:
+    with pytest.raises(ValueError, match="batch_size"):
+        asr.transcribe_parts(FakeASR(), [part(0.0, last=True)], batch_size=0)
+
+
+# filter over all parts
+
+
+def test_transcribe_parts_repeated_segment_rule_works_across_a_cut() -> None:
+    engine = FakeASR(
+        scripts=[
+            spaced("Wstęp.", "Bardzo dobrze.", "Bardzo dobrze."),
+            spaced("Bardzo dobrze.", "Dalej."),
+        ]
+    )
+    t = asr.transcribe_parts(engine, [part(0.0), part(10.0, last=True)], batch_size=2)
+    assert [s.text for s in t.segments] == ["Wstęp.", "Bardzo dobrze.", "Bardzo dobrze.", "Dalej."]
+    assert t.segments[-1].start_s == 13.0
+    assert drops(t.report, "repeated_segment") == 1
+
+
+def test_transcribe_parts_report_covers_all_parts() -> None:
+    engine = FakeASR(
+        scripts=[
+            spaced("Napisy wykonane przez XYZ", "Jeden."),
+            spaced("tak tak tak tak tak", "Subskrybuj kanał!"),
+            [seg("Szum.", no_speech_prob=0.9, avg_logprob=-1.5), seg("no no no no no", 3.0)],
+        ]
+    )
+    t = asr.transcribe_parts(engine, three_parts(), batch_size=2)
+    assert t.report.dropped == {"phrase": 2, "no_speech": 1}
+    assert t.report.collapsed == 2
+    assert len(t.report.dropped_segments) == 3
+    assert len(t.report.collapsed_segments) == 2
+
+
+def test_transcribe_parts_segment_past_the_cut_keeps_starts_non_decreasing() -> None:
+    # The engine may place a segment after the end of its part; the next part starts earlier.
+    engine = FakeASR(scripts=[[seg("Pierwsze.", 11.5, 12.5)], [seg("Drugie.", 0.5, 4.0)]])
+    t = asr.transcribe_parts(engine, [part(0.0), part(10.0, last=True)], batch_size=2)
+    assert [(s.start_s, s.end_s) for s in t.segments] == [(11.5, 12.5), (11.5, 14.0)]
+    repo._validate(list(t.segments))
+
+
+def test_transcribe_parts_without_parts_is_an_empty_transcript() -> None:
+    engine = FakeASR(script=spaced("Zdanie."))
+    t = asr.transcribe_parts(engine, iter(()), batch_size=2)
+    assert t == asr.Transcript((), asr.FilterReport({}, 0, (), ()), 2, engine.name)
+    assert engine.calls == []
+
+
+def test_transcribe_parts_silent_parts_give_an_empty_transcript() -> None:
+    engine = FakeASR(scripts=[(), (), ()])
+    t = asr.transcribe_parts(engine, three_parts(), batch_size=2)
+    assert t.segments == ()
+    assert total_dropped(t.report) == 0
+    assert len(engine.calls) == 3
+
+
+def test_transcribe_parts_silent_part_between_speech_keeps_later_times() -> None:
+    engine = FakeASR(scripts=[spaced("Jeden."), (), spaced("Trzy.")])
+    t = asr.transcribe_parts(engine, three_parts(), batch_size=2)
+    assert [(s.text, s.start_s) for s in t.segments] == [("Jeden.", 0.0), ("Trzy.", 20.0)]
+
+
+# out of memory and engine errors
+
+
+def test_transcribe_parts_oom_restarts_only_the_current_part() -> None:
+    second = spaced("Drugie.", "Trzecie.")
+    engine = FakeASR(
+        scripts=[spaced("Pierwsze."), second, second, spaced("Czwarte.")],
+        oom_at_batch_size=4,
+        oom_after=1,
+        oom_from_call=1,
+    )
+    reduced: list[int] = []
+    t = asr.transcribe_parts(engine, three_parts(), batch_size=4, on_batch_reduced=reduced.append)
+    assert [(c.samples_len // 16_000, c.batch_size) for c in engine.calls] == [
+        (1, 4),
+        (2, 4),
+        (2, 2),
+        (3, 2),  # the smaller batch stays for the following parts
+    ]
+    assert reduced == [2]
+    assert t.batch_size == 2
+    assert [(s.text, s.start_s) for s in t.segments] == [
+        ("Pierwsze.", 0.0),
+        ("Drugie.", 10.0),
+        ("Trzecie.", 13.0),
+        ("Czwarte.", 20.0),
+    ]
+
+
+def test_transcribe_parts_reports_every_batch_step_once() -> None:
+    engine = FakeASR(script=spaced("Zdanie."), oom_at_batch_size=2, oom_from_call=1)
+    reduced: list[int] = []
+    t = asr.transcribe_parts(engine, three_parts(), batch_size=4, on_batch_reduced=reduced.append)
+    assert [c.batch_size for c in engine.calls] == [4, 4, 2, 1, 1]
+    assert reduced == [2, 1]
+    assert t.batch_size == 1
+
+
+@pytest.mark.parametrize(
+    ("device", "error", "expected"),
+    [
+        pytest.param("cuda", RuntimeError("CUDA error"), errors.GpuFailure, id="cuda_runtime"),
+        pytest.param("cpu", RuntimeError("bad input"), errors.AsrFailed, id="cpu_runtime"),
+        pytest.param("cuda", ValueError("bad input"), errors.AsrFailed, id="value_error"),
+        pytest.param("cuda", OSError("engine io"), errors.AsrFailed, id="engine_os_error"),
+        pytest.param("cuda", MemoryError(), errors.AsrOutOfMemory, id="host_memory"),
+    ],
+)
+def test_transcribe_parts_engine_error_in_a_later_part_is_mapped(
+    device: str, error: Exception, expected: type[Exception]
+) -> None:
+    engine = FakeASR(script=spaced("Zdanie."), error=error, error_from_call=1)
+    engine.device = device  # type: ignore[assignment]
+    with pytest.raises(errors.ArdError) as info:
+        asr.transcribe_parts(engine, three_parts(), batch_size=2)
+    assert type(info.value) is expected
+    assert len(engine.calls) == 2
+
+
+def test_transcribe_parts_oom_at_batch_one_in_a_later_part_is_gpu_failure() -> None:
+    engine = FakeASR(script=spaced("Zdanie."), oom_at_batch_size=1, oom_from_call=1)
+    with pytest.raises(errors.GpuFailure):
+        asr.transcribe_parts(engine, three_parts(), batch_size=2)
+    assert [c.batch_size for c in engine.calls] == [2, 2, 1]
+
+
+def test_transcribe_parts_cancel_in_a_later_part_raises_and_closes_the_engine() -> None:
+    engine = FakeASR(script=spaced("Jeden.", "Dwa.", "Trzy."))
+    flag = CountingFlag(set_after=5)  # at least one check per segment: set inside the second part
+    with pytest.raises(errors.IngestCancelled):
+        asr.transcribe_parts(engine, three_parts(), batch_size=2, cancel=flag)
+    assert len(engine.calls) == 2
+    assert 3 < engine.yielded < 6
+    assert engine.closed == 2
+
+
+# errors of the parts iterator
+
+
+@pytest.mark.parametrize("parts_before", [0, 1])
+@pytest.mark.parametrize(
+    "error",
+    [
+        errors.IngestCancelled("cancelled"),
+        errors.InsufficientMemory("too little", needed_mb=900, available_mb=800),
+        errors.AudioDecodeFailed("damaged"),
+        OSError("disk gone"),
+        RuntimeError(CUDA_OOM_MESSAGE),
+    ],
+    ids=["cancelled", "memory", "decode", "os_error", "runtime_with_oom_text"],
+)
+def test_transcribe_parts_iterator_error_passes_unchanged(
+    error: Exception, parts_before: int
+) -> None:
+    def parts() -> Iterator[audio.AudioPart]:
+        for i in range(parts_before):
+            yield part(10.0 * i)
+        raise error
+
+    engine = FakeASR(script=spaced("Zdanie."))
+    reduced: list[int] = []
+    with pytest.raises(type(error)) as info:
+        asr.transcribe_parts(engine, parts(), batch_size=4, on_batch_reduced=reduced.append)
+    assert info.value is error
+    assert len(engine.calls) == parts_before
+    assert reduced == []
+
+
+# memory
+
+
+@pytest.mark.parametrize("oom", [False, True], ids=["no_retry", "after_oom_retry"])
+def test_transcribe_parts_drops_samples_before_requesting_the_next_part(oom: bool) -> None:
+    alive_at_next_request: list[bool] = []
+
+    def parts() -> Iterator[audio.AudioPart]:
+        for i in range(3):
+            current = part(10.0 * i, last=i == 2)
+            ref = weakref.ref(current.samples)
+            yield current
+            del current  # from here only transcribe_parts could keep the samples alive
+            gc.collect()
+            alive_at_next_request.append(ref() is not None)
+
+    engine = FakeASR(script=spaced("Zdanie."), oom_at_batch_size=4 if oom else None)
+    asr.transcribe_parts(engine, parts(), batch_size=4)
+    assert alive_at_next_request == [False, False, False]
+
+
+@pytest.mark.parametrize("kind", ["gpu", "memory", "other", "cancel"])
+def test_transcribe_parts_kept_error_holds_no_audio(kind: str) -> None:
+    raised: dict[str, BaseException | None] = {
+        "gpu": RuntimeError("device lost"),
+        "memory": MemoryError(),
+        "other": ValueError("bad input"),
+        "cancel": None,
+    }
+    refs: list[weakref.ref[np.ndarray]] = []
+
+    def parts() -> Iterator[audio.AudioPart]:
+        handed_over = [part(0.0, last=True)]
+        refs.append(weakref.ref(handed_over[0].samples))
+        yield handed_over.pop()  # the generator itself must not keep the part
+
+    engine = FakeASR(script=spaced("Zdanie."), error=raised[kind], error_after=0)
+    cancel = CountingFlag(0) if kind == "cancel" else None
+    with pytest.raises(errors.IngestError) as info:
+        asr.transcribe_parts(engine, parts(), batch_size=1, cancel=cancel)
+    gc.collect()
+    assert info.value.__traceback__ is not None  # the error is still held
+    assert refs[0]() is None

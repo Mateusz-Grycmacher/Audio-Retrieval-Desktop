@@ -11,8 +11,8 @@ import logging
 import math
 import re
 import unicodedata
-from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
@@ -25,8 +25,10 @@ from ard.core.errors import (
     AsrOutOfMemory,
     GpuFailure,
     IngestCancelled,
+    IngestError,
     ModelMissing,
 )
+from ard.ingest.audio import AudioPart
 
 __all__ = [
     "ALWAYS_DROP",
@@ -44,6 +46,7 @@ __all__ = [
     "filter_segments",
     "is_out_of_memory",
     "transcribe",
+    "transcribe_parts",
 ]
 
 log = logging.getLogger(__name__)
@@ -153,17 +156,73 @@ def transcribe(
     cancel: CancelFlag | None = None,
     on_batch_reduced: Callable[[int], None] | None = None,
 ) -> Transcript:
-    """Transcribe ``samples``; restarts with half the batch size on out-of-memory (ADR-0004)."""
+    """``transcribe_parts`` for audio that is one part."""
+    return transcribe_parts(
+        engine,
+        [AudioPart(samples, 0.0, last=True)],
+        batch_size=batch_size,
+        hotwords=hotwords,
+        initial_prompt=initial_prompt,
+        cancel=cancel,
+        on_batch_reduced=on_batch_reduced,
+    )
+
+
+def transcribe_parts(
+    engine: AsrEngine,
+    parts: Iterable[AudioPart],
+    *,
+    batch_size: int,
+    hotwords: str | None = None,
+    initial_prompt: str | None = None,
+    cancel: CancelFlag | None = None,
+    on_batch_reduced: Callable[[int], None] | None = None,
+) -> Transcript:
+    """One transcript of a recording given in parts (LLD §6.2 "ASR", ADR-0032).
+
+    Out-of-memory restarts the current part with half the batch size (ADR-0004), which
+    stays for the following parts. Errors raised by ``parts`` pass through unchanged.
+    """
     if batch_size < 1:
         raise ValueError(f"batch_size must be at least 1, got {batch_size}")
+    raw: list[RawSegment] = []
+    iterator = iter(parts)
+    while (part := next(iterator, None)) is not None:
+        samples, start_s = [part.samples], part.start_s
+        del part  # neither the next part nor a kept error may find the audio still in use
+        segments, batch_size = _transcribe_part(
+            engine, samples.pop(), batch_size, hotwords, initial_prompt, cancel, on_batch_reduced
+        )
+        raw.extend(_shifted(s, start_s) for s in segments)
+    kept, report = filter_segments(raw)
+    if report.dropped or report.collapsed:
+        log.info("hallucination filter: dropped %s, collapsed %d", report.dropped, report.collapsed)
+    return Transcript(tuple(kept), report, batch_size, engine.name)
+
+
+def _transcribe_part(
+    engine: AsrEngine,
+    samples: npt.NDArray[np.float32],
+    batch_size: int,
+    hotwords: str | None,
+    initial_prompt: str | None,
+    cancel: CancelFlag | None,
+    on_batch_reduced: Callable[[int], None] | None,
+) -> tuple[list[RawSegment], int]:
+    """The engine's segments and the batch size that worked.
+
+    Errors are raised outside ``except`` blocks: a context would keep the frames of the
+    engine, and with them the audio, alive as long as the error is kept.
+    """
     while True:
+        error: IngestError
         try:
-            raw = _collect(engine, samples, batch_size, hotwords, initial_prompt, cancel)
-            break
-        except IngestCancelled:
-            raise
+            segments = _collect(engine, samples, batch_size, hotwords, initial_prompt, cancel)
+            return segments, batch_size
+        except IngestCancelled as exc:
+            error = IngestCancelled(str(exc))
         except MemoryError as exc:  # host RAM: a smaller batch does not help (ADR-0030)
-            raise AsrOutOfMemory(f"ASR ran out of host memory: {exc}") from None
+            error = AsrOutOfMemory(f"ASR ran out of host memory: {exc}")
         except RuntimeError as exc:
             if is_out_of_memory(exc) and batch_size > 1:
                 batch_size //= 2
@@ -172,14 +231,27 @@ def transcribe(
                     on_batch_reduced(batch_size)
                 continue
             if engine.device == "cuda":
-                raise GpuFailure(f"ASR failed on the GPU: {exc}") from None
-            raise AsrFailed(f"ASR failed: {exc}") from None
+                error = GpuFailure(f"ASR failed on the GPU: {exc}")
+            else:
+                error = AsrFailed(f"ASR failed: {exc}")
         except Exception as exc:  # bad input or a library bug: only this recording fails
-            raise AsrFailed(f"ASR failed: {type(exc).__name__}: {exc}") from None
-    kept, report = filter_segments(raw)
-    if report.dropped or report.collapsed:
-        log.info("hallucination filter: dropped %s, collapsed %d", report.dropped, report.collapsed)
-    return Transcript(tuple(kept), report, batch_size, engine.name)
+            error = AsrFailed(f"ASR failed: {type(exc).__name__}: {exc}")
+        del samples
+        raise error
+
+
+def _shifted(seg: RawSegment, offset: float) -> RawSegment:
+    """``seg`` in the recording's time; invalid times stay invalid for the filter."""
+    if offset == 0 or not (_finite_nonneg(seg.start_s) and _finite_nonneg(seg.end_s)):
+        return seg if offset == 0 else replace(seg, start_s=math.nan)
+    return replace(
+        seg,
+        start_s=seg.start_s + offset,
+        end_s=seg.end_s + offset,
+        words=tuple(
+            replace(w, start_s=w.start_s + offset, end_s=w.end_s + offset) for w in seg.words
+        ),
+    )
 
 
 def _collect(
@@ -194,6 +266,7 @@ def _collect(
     stream = engine.segments(
         samples, batch_size=batch_size, hotwords=hotwords, initial_prompt=initial_prompt
     )
+    del samples  # a kept traceback must not hold the audio
     try:
         while True:
             if cancel is not None and cancel.is_set():
