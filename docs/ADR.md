@@ -44,6 +44,8 @@ Rules:
 | [ADR-0030](#adr-0030-audio-decoded-into-memory-instead-of-a-temporary-wav-with-a-memory-check) | Audio decoded into memory instead of a temporary WAV, with a memory check | Accepted | 2026-12-09 |
 | [ADR-0031](#adr-0031-chunking-algorithm-version-stored-with-the-parameters-short-last-chunk-merged-or-rebalanced) | Chunking algorithm version stored with the parameters; short last chunk merged or rebalanced | Accepted | 2026-12-10 |
 | [ADR-0032](#adr-0032-recordings-too-long-for-the-memory-are-transcribed-in-parts) | Recordings too long for the memory are transcribed in parts | Accepted | 2026-12-14 |
+| [ADR-0033](#adr-0033-temporary-failures-keep-the-status-reprocessing-resumes-at-the-failed-stage-structured-error-reason) | Temporary failures keep the status; reprocessing resumes at the failed stage; structured error reason | Accepted | 2026-12-14 |
+| [ADR-0034](#adr-0034-no-background-decoding-of-the-next-recording) | No background decoding of the next recording | Accepted | 2026-12-14 |
 
 ---
 
@@ -745,3 +747,45 @@ A recording that fits the available memory is processed whole, as before. One th
 - Interruption does not change: an interrupted recording keeps its previous status and starts again from its first part.
 - Segments, chunks and playback see one continuous recording; no schema change.
 - The shortest allowed part, the search for silence and the case without silence are designed in LLD §6.2 before the implementation (M2 S8a).
+
+## ADR-0033: Temporary failures keep the status; reprocessing resumes at the failed stage; structured error reason
+
+Status: Accepted · Date: 2026-12-14 · Supersedes: —
+Affects: HLD §2 (R7a), §5 (consistency), §6.5; ADR-0027 refined; LLD §4.4, §6.4
+
+### Context
+Designing the stage pipeline (M2 S9) showed three gaps. Recordings with the status `error` are never retried automatically, so a drive disconnected during a long run would mark hundreds of good recordings as failed. „Przetwórz ponownie” repeated the transcription also when only the indexing after it had failed. The database stored only an English description of the failure, while R7a asks for the reason in Polish after the run as well.
+
+### Decision
+- **Temporary failures** (the source file is missing, unreadable or changed during the run, or there is not enough RAM) are listed as failures of the run, but the recording keeps its previous status and the next run tries it again. When the whole source folder is unavailable, the stage stops and no further recording is tried. The status `error` is only for failures of the recording itself (damaged audio, ASR or embedding failure).
+- **„Przetwórz ponownie”** of a failed recording resumes at the stage that failed: a finished transcription is kept and only the indexing is repeated. A recording that failed in the transcription, or whose file changed on disk, is processed from the start.
+- **The stored reason** is a JSON object in the existing `error_msg` column: stage, error code, parameters and the technical description. The Polish text is made when it is displayed.
+
+### Alternatives considered
+- Every failure sets `error`: the whole list is permanent, but the user must reset good recordings by hand.
+- Reprocessing always from the start: simpler, but repeats 6–12 minutes of transcription per recording.
+- New database columns for the reason: needs a schema migration for little benefit.
+- A stored Polish text: old entries keep an old wording, and the app cannot recognise the kind of failure.
+
+### Consequences
+- After a restart, a temporary failure is no longer on the list of failed recordings; the recording is shown as not processed.
+- No schema change. An older plain-text reason is still shown as the technical description.
+
+## ADR-0034: No background decoding of the next recording
+
+Status: Accepted · Date: 2026-12-14 · Supersedes: —
+Affects: HLD §6.1, §8.3; ADR-0030 and ADR-0032 (memory per recording)
+
+### Context
+HLD §6.1 planned to decode the audio of the next recording in the background while the current one is transcribed. It would save an estimated 10–60 s per recording of 6–12 minutes, but it doubles the memory held for audio, needs an additional thread, and complicates interruption and the memory check.
+
+### Decision
+Recordings are processed strictly one after another: the audio of the next recording is decoded only after the current one is finished. This is the permanent design, not a postponed feature.
+
+### Alternatives considered
+- Background decoding from the start: more complex code and tests for a small gain.
+- Postponing the decision until the decoding time is measured: the user preferred the simpler design.
+
+### Consequences
+- Only one recording's audio is in memory at a time.
+- Indexing the full archive takes an estimated few hours longer, out of 35–65 hours.

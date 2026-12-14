@@ -3,7 +3,7 @@
 
 | | |
 |---|---|
-| Version | 0.35 (draft) |
+| Version | 0.36 (draft) |
 | Date | 2026-12-14 |
 | Platform | One application, **Audio Retrieval Desktop (ARD)**, **installed on Linux x64 and Windows 10/11 x64** (equal target platforms). Development happens on Linux first, then the Windows version is verified and polished (§13). Machines: Linux (dev: indexing + tests) and Windows (client: mainly search). Both machines: Lenovo Legion, RTX 3060 Laptop 6 GB, different NVIDIA driver versions; CPU fallback |
 
@@ -28,7 +28,7 @@ A desktop application for searching information spoken in Polish-language video 
 | R6c | Typical setup: **Linux (dev) does ingestion and tests, Windows (client) does retrieval**. The app must not depend on a specific NVIDIA driver version (§8.1) |
 | R6b | **Fast database migration** between computers in both directions: full copy (replace) or merge without losing work done on the other machine (§6.6) |
 | R7 | Ingestion is started **manually** |
-| R7a | During and after every ingestion stage (transcription, chunking, embedding) the app **lists the recordings that failed** in the run, with the reason in Polish; the list stays available after the run, with reprocessing of the failed recordings (ADR-0027) |
+| R7a | During and after every ingestion stage (transcription, chunking, embedding) the app **lists the recordings that failed** in the run, with the reason in Polish; the list stays available after the run, with reprocessing of the failed recordings (ADR-0027); a temporary failure (missing file, not enough RAM) keeps the recording in the queue for the next run (ADR-0033) |
 | R8 | The session script (one PDF/DOCX/TXT file with `skrypt` in its name, inside the session folder) and the optional `glossary.txt` are used to improve transcription quality (ADR-0022) |
 | R9 | Search GUI: query field, result list, session filter, configurable N, built-in player, full transcript view |
 | R5a | `root-folder` is chosen in the GUI with a **„Wybierz folder źródłowy”** (*Choose source folder*) button (system folder dialog) and remembered in the configuration |
@@ -244,7 +244,7 @@ One SQLite file holds everything. The full DDL, the `meta` keys and the migratio
 - `chunks`: the search units, with the segment range, the text and the normalized, lemmatized text (surface forms and lemmas, ADR-0028).
 - `chunks_fts` (FTS5 over the lemmatized text, diacritics folded) and `chunks_vec` (`sqlite-vec`, 1024-dim cosine vectors with the session as a filter column).
 
-**Consistency:** indexing has two stages (§2.1, §6.1), and each is written transactionally per recording. Stage A writes the segments and the status `transcribed`. Stage B writes chunks, FTS and vectors plus the status `done` in a single transaction. An interruption leaves no partial data: the interrupted recording returns to its previous state (`pending` or `transcribed`), and the next run resumes from the right stage, so the costly transcription is never repeated. Search sees only `done` recordings.
+**Consistency:** indexing has two stages (§2.1, §6.1), and each is written transactionally per recording. Stage A writes the segments and the status `transcribed`. Stage B writes chunks, FTS and vectors plus the status `done` in a single transaction. An interruption leaves no partial data: the interrupted recording returns to its previous state (`pending` or `transcribed`), and the next run resumes from the right stage, so the costly transcription is never repeated. A recording that fails gets the status `error` with the reason, except for temporary failures, which keep the previous status (ADR-0033). Search sees only `done` recordings.
 
 **Compatibility:** when opening a database, the app compares `meta.embedding_model` and `schema_version` with its own configuration. On a mismatch it shows a clear message instead of returning wrong results.
 
@@ -265,7 +265,7 @@ STAGE A: transcription (only Whisper loaded), for every `pending` recording:
   2. Audio extraction → 16 kHz mono float32 in memory (PyAV), AVI checks,  ~10-60 s  §6.7
      memory check (ADR-0030);
      in parts if too long (ADR-0032)
-     (the next recording is extracted in the background while ASR runs on the current one)
+     one recording at a time (ADR-0034)
   3. ASR faster-whisper (BatchedInferencePipeline, VAD, word_timestamps)    ~5-10 min / 1.5 h
   4. Post-processing: hallucination filter, (optional) term correction      §6.3
   5. Write segments, status `transcribed`, release the audio buffer
@@ -345,7 +345,7 @@ The parameters are settings in the advanced settings (ADR-0026), and every index
   - **„Przetwórz ponownie”** (*Reprocess*), also for recordings flagged as changed on disk (ADR-0029).
 - Before starting, a confirmation dialog shows the number of recordings, the estimated time, and a note that search will be unavailable until indexing ends.
 - Progress bar: stage (switching / A: transcription / B: embedding), current recording, whole queue, estimated time left; log panel; VRAM indicator.
-- **Failed recordings** (R7a, ADR-0027): a list that fills during the run (path relative to the source folder, stage, reason in Polish) and stays after it, with „Przetwórz ponownie” for the failed recordings.
+- **Failed recordings** (R7a, ADR-0027): a list that fills during the run (path relative to the source folder, stage, reason in Polish) and stays after it, with „Przetwórz ponownie” for the failed recordings, which resumes at the stage that failed (a finished transcription is kept). Temporary failures (file missing or changed, not enough RAM) are listed only during the run; those recordings stay in the queue. An unavailable source folder stops the run (ADR-0033).
 - Preview of the term glossary generated from the session script, editable and savable to `glossary.txt`.
 - List of structure problems: Windows-incompatible names and case collisions (they block indexing of the selected recordings, §4.2), source folder errors (§4, ADR-0022) and extra session scripts.
 - **„Eksportuj bazę…”** (*Export database…*) / **„Importuj bazę…”** (*Import database…*) (§6.6); also in the „Plik” (*File*) menu. Import is unavailable during indexing.
@@ -516,7 +516,7 @@ Both platforms are built from the same code and the same `ard.spec`. Only the la
   - Packs are built on the dev machine by `tools/build_model_pack.py`, which downloads the models (the only code that downloads models; besides it, only the packaging scripts fetch pinned, SHA-256-verified build tools, and `src/ard` never accesses the network), exports them to ONNX/CT2, quantizes and packs them. The pack is **identical for Linux and Windows** (ONNX/CT2 models are platform-independent).
   - At runtime the app sets `HF_HUB_OFFLINE=1` and loads models only from local paths, so **no network connection is ever made**.
   - Updating a model means a new pack with a new version. Changing the embedding model requires re-embedding the database (§12), which the app announces when the pack is imported.
-- **Requirements:** Linux x64 (glibc ≥ 2.34, ADR-0024) or Windows 10/11 x64; an NVIDIA driver meeting the minimum from §8.1. Without a GPU the app runs on CPU (slower). **RAM:** minimum 8 GB, recommended 16 GB; indexing holds each recording's audio in memory, ~230 MB per hour of recording (twice while the next one is decoded ahead), and transcription needs about 580 MB more per hour (measured in M2), so a 1.5 h recording needs ~2 GB of free memory; a recording that does not fit the free memory is transcribed in parts of at most 2 hours, cut in silence (ADR-0032), and fails with a message naming the memory needed only when not even a short part fits (ADR-0030). Free space: ~12 GB (app ~3.6 GB + models ~6.5 GB + temporary space) plus the database. Nothing else should have to be installed; on Windows this is confirmed on a clean system in M8 (the M0 smoke package ran in a VM that already had Git, uv and Python).
+- **Requirements:** Linux x64 (glibc ≥ 2.34, ADR-0024) or Windows 10/11 x64; an NVIDIA driver meeting the minimum from §8.1. Without a GPU the app runs on CPU (slower). **RAM:** minimum 8 GB, recommended 16 GB; indexing holds each recording's audio in memory, ~230 MB per hour of recording and transcription needs about 580 MB more per hour (measured in M2), so a 1.5 h recording needs ~2 GB of free memory; a recording that does not fit the free memory is transcribed in parts of at most 2 hours, cut in silence (ADR-0032), and fails with a message naming the memory needed only when not even a short part fits (ADR-0030). Free space: ~12 GB (app ~3.6 GB + models ~6.5 GB + temporary space) plus the database. Nothing else should have to be installed; on Windows this is confirmed on a clean system in M8 (the M0 smoke package ran in a VM that already had Git, uv and Python).
 
 ### 8.1 NVIDIA driver compatibility
 
