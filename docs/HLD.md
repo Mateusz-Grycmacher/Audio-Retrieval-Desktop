@@ -3,7 +3,7 @@
 
 | | |
 |---|---|
-| Version | 0.38 (draft) |
+| Version | 0.39 (draft) |
 | Date | 2026-12-14 |
 | Platform | One application, **Audio Retrieval Desktop (ARD)**, **installed on Linux x64 and Windows 10/11 x64** (equal target platforms). Development happens on Linux first, then the Windows version is verified and polished (§13). Machines: Linux (dev: indexing + tests) and Windows (client: mainly search). Both machines: Lenovo Legion, RTX 3060 Laptop 6 GB, different NVIDIA driver versions; CPU fallback |
 
@@ -310,7 +310,7 @@ segments, info = pipeline.transcribe(
 )
 ```
 
-- **CPU fallback:** `large-v3-turbo` with `compute_type="int8"`, chosen automatically when CUDA is not available at all (no GPU, driver too old, §8.1).
+- **CPU fallback:** `large-v3-turbo` with `compute_type="int8"`, chosen automatically when CUDA is not available at all (no GPU, driver too old, §8.1). The command `ard ingest` uses it only on request (ADR-0035).
 - **Not enough free VRAM or a GPU error (ADR-0004):**
   - Before stage A, if free VRAM is below the model's requirement, the user chooses: retry (after closing other programs), the lighter model `large-v3-turbo` on the GPU, the CPU, or cancel.
   - During a stage, CUDA out-of-memory automatically halves the batch size and retries the current recording, down to 1.
@@ -523,7 +523,7 @@ Both platforms are built from the same code and the same `ard.spec`. Only the la
 The drivers on the two laptops differ, the client's driver version is not known, and we have no control over the client's machine. Therefore (ADR-0016):
 - **The CUDA runtime ships with the app** (CUDA 12.x, cuDNN 9 from pip wheels) instead of being taken from the system. Only the driver is required from the system. Thanks to *CUDA minor version compatibility*, any driver of the 12 line supports a 12.x runtime.
 - **Minimum driver:** ≥ 525.60 (Linux) / ≥ 528.33 (Windows). The app ships CUDA 12, which supports every driver from that minimum upwards, without a pin to a particular machine. ONNX Runtime stays on its last CUDA 12 build (1.26); moving to CUDA 13 would raise the minimum driver to ≥ 580 and needs a new decision.
-- **Diagnostics at startup** (`pynvml`): driver version, GPU model, free VRAM. If the driver is too old, there is no GPU, or CUDA initialization fails, the app **switches to CPU automatically** with a visible message („Tryb CPU: zaktualizuj sterownik NVIDIA do ≥ …”, *CPU mode: update the NVIDIA driver to ≥ …*) instead of crashing.
+- **Diagnostics at startup** (`pynvml`): driver version, GPU model, free VRAM. If the driver is too old, there is no GPU, or CUDA initialization fails, the app **switches to CPU automatically** with a visible message („Tryb CPU: zaktualizuj sterownik NVIDIA do ≥ …”, *CPU mode: update the NVIDIA driver to ≥ …*) instead of crashing. The command `ard ingest` is an exception: it stops with the reason, and transcribes on the CPU only on request (`--device cpu`), because a long unattended run would otherwise store weaker transcripts unnoticed (ADR-0035).
 - Search on the client also works on CPU, with the same results but ~15–25 s per query because of the reranker (ADR-0014), so a driver problem on the client's side does not block use; the CPU-mode message recommends updating the driver.
 - In the „Pomoc → Diagnostyka” (*Help → Diagnostics*) menu, an environment report (OS, driver, CUDA, ONNX Runtime providers, model versions) can be copied and sent to the developer.
 

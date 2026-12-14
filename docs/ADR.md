@@ -46,6 +46,7 @@ Rules:
 | [ADR-0032](#adr-0032-recordings-too-long-for-the-memory-are-transcribed-in-parts) | Recordings too long for the memory are transcribed in parts | Accepted | 2026-12-14 |
 | [ADR-0033](#adr-0033-temporary-failures-keep-the-status-reprocessing-resumes-at-the-failed-stage-structured-error-reason) | Temporary failures keep the status; reprocessing resumes at the failed stage; structured error reason | Accepted | 2026-12-14 |
 | [ADR-0034](#adr-0034-no-background-decoding-of-the-next-recording) | No background decoding of the next recording | Accepted | 2026-12-14 |
+| [ADR-0035](#adr-0035-ard-ingest-stops-without-a-gpu-unless-the-cpu-is-requested) | `ard ingest` stops without a GPU unless the CPU is requested | Accepted | 2026-12-14 |
 
 ---
 
@@ -789,3 +790,22 @@ Recordings are processed strictly one after another: the audio of the next recor
 ### Consequences
 - Only one recording's audio is in memory at a time.
 - Indexing the full archive takes an estimated few hours longer, out of 35–65 hours.
+
+## ADR-0035: `ard ingest` stops without a GPU unless the CPU is requested
+
+Status: Accepted · Date: 2026-12-14 · Supersedes: —
+Affects: HLD §8.1; ADR-0004 (GPU errors); LLD §6.1, §6.6
+
+### Context
+HLD §8.1 says that the app switches to the CPU automatically, with a visible message, when no usable GPU is found. On the CPU, transcription uses the lighter model (`large-v3-turbo` int8) and takes much longer. The command `ard ingest` usually runs unattended for hours, so nobody sees the message, and the database would silently fill with transcripts of lower quality.
+
+### Decision
+`ard ingest` does not start when the GPU cannot be used, and ends the transcription with the reason when the GPU fails during the run. It transcribes on the CPU only when the user asks for it (`--device cpu`, or `device = "cpu"` in the configuration). Recordings transcribed before the failure are still indexed. The GUI keeps its behaviour (HLD §8.1, ADR-0004), and `ard rechunk` may switch to the CPU with a warning, because the embedding model is the same there.
+
+### Alternatives considered
+- Switching to the CPU at the start with a warning, as in the GUI: an unattended run stores weaker transcripts unnoticed.
+- Continuing the rest of the queue on the CPU after a failure: the run always ends, but the database mixes transcripts of different quality.
+
+### Consequences
+- Running without a GPU needs an explicit option; the message names it.
+- The worker needs a way to refuse the CPU fallback, so that a GPU lost between the check and the start of the worker is reported too.
