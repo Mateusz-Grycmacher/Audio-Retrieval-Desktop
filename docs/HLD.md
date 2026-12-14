@@ -3,7 +3,7 @@
 
 | | |
 |---|---|
-| Version | 0.34 (draft) |
+| Version | 0.35 (draft) |
 | Date | 2026-12-14 |
 | Platform | One application, **Audio Retrieval Desktop (ARD)**, **installed on Linux x64 and Windows 10/11 x64** (equal target platforms). Development happens on Linux first, then the Windows version is verified and polished (§13). Machines: Linux (dev: indexing + tests) and Windows (client: mainly search). Both machines: Lenovo Legion, RTX 3060 Laptop 6 GB, different NVIDIA driver versions; CPU fallback |
 
@@ -516,7 +516,7 @@ Both platforms are built from the same code and the same `ard.spec`. Only the la
   - Packs are built on the dev machine by `tools/build_model_pack.py`, which downloads the models (the only code that downloads models; besides it, only the packaging scripts fetch pinned, SHA-256-verified build tools, and `src/ard` never accesses the network), exports them to ONNX/CT2, quantizes and packs them. The pack is **identical for Linux and Windows** (ONNX/CT2 models are platform-independent).
   - At runtime the app sets `HF_HUB_OFFLINE=1` and loads models only from local paths, so **no network connection is ever made**.
   - Updating a model means a new pack with a new version. Changing the embedding model requires re-embedding the database (§12), which the app announces when the pack is imported.
-- **Requirements:** Linux x64 (glibc ≥ 2.34, ADR-0024) or Windows 10/11 x64; an NVIDIA driver meeting the minimum from §8.1. Without a GPU the app runs on CPU (slower). **RAM:** minimum 8 GB, recommended 16 GB; indexing holds each recording's audio in memory, ~230 MB per hour of recording (twice while the next one is decoded ahead), so 8 GB is enough for recordings of a few hours; a recording that does not fit the free memory is transcribed in parts of at most 2 hours, cut in silence (ADR-0032), and fails with a message naming the memory needed only when not even a short part fits (ADR-0030). Free space: ~12 GB (app ~3.6 GB + models ~6.5 GB + temporary space) plus the database. Nothing else should have to be installed; on Windows this is confirmed on a clean system in M8 (the M0 smoke package ran in a VM that already had Git, uv and Python).
+- **Requirements:** Linux x64 (glibc ≥ 2.34, ADR-0024) or Windows 10/11 x64; an NVIDIA driver meeting the minimum from §8.1. Without a GPU the app runs on CPU (slower). **RAM:** minimum 8 GB, recommended 16 GB; indexing holds each recording's audio in memory, ~230 MB per hour of recording (twice while the next one is decoded ahead), and transcription needs about 580 MB more per hour (measured in M2), so a 1.5 h recording needs ~2 GB of free memory; a recording that does not fit the free memory is transcribed in parts of at most 2 hours, cut in silence (ADR-0032), and fails with a message naming the memory needed only when not even a short part fits (ADR-0030). Free space: ~12 GB (app ~3.6 GB + models ~6.5 GB + temporary space) plus the database. Nothing else should have to be installed; on Windows this is confirmed on a clean system in M8 (the M0 smoke package ran in a VM that already had Git, uv and Python).
 
 ### 8.1 NVIDIA driver compatibility
 
