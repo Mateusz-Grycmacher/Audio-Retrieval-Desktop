@@ -3,8 +3,8 @@
 
 | | |
 |---|---|
-| Version | 0.32 (draft) |
-| Date | 2026-12-10 |
+| Version | 0.33 (draft) |
+| Date | 2026-12-14 |
 | Platform | One application, **Audio Retrieval Desktop (ARD)**, **installed on Linux x64 and Windows 10/11 x64** (equal target platforms). Development happens on Linux first, then the Windows version is verified and polished (§13). Machines: Linux (dev: indexing + tests) and Windows (client: mainly search). Both machines: Lenovo Legion, RTX 3060 Laptop 6 GB, different NVIDIA driver versions; CPU fallback |
 
 > Language: all documentation is in English. Only the GUI is in Polish (R10). Polish GUI labels are quoted as they appear in the app, with an English gloss where useful.
@@ -92,8 +92,8 @@ So that every stage has the full 6 GB of VRAM available (largest possible `batch
 
 | Mode | Loaded models | Available in the GUI |
 |---|---|---|
-| **Search** (default) | embedding (ONNX) + reranker (ONNX), ~2.5 GB VRAM (fp16, measured in M0) | Search, player, transcript, browsing and scanning the recording list, glossary editing, database export/import |
-| **Indexing** | stage A: Whisper (~4.6 GB at batch size 2, ADR-0013); stage B: embedding (~1.2 GB). Never both at once | Progress, logs, **„Przerwij”** (*Stop*); search disabled |
+| **Search** (default) | embedding (ONNX) + reranker (ONNX), ~2.7 GB VRAM (fp16, measured in M0 and M2) | Search, player, transcript, browsing and scanning the recording list, glossary editing, database export/import |
+| **Indexing** | stage A: Whisper (~4.6 GB at batch size 2, ADR-0013); stage B: embedding (~1.5 GB typically, ~2.1 GB with a full batch of the longest texts). Never both at once | Progress, logs, **„Przerwij”** (*Stop*); search disabled |
 
 ```
             application start
@@ -530,7 +530,8 @@ The drivers on the two laptops differ, the client's driver version is not known,
 
 Document embeddings are computed on Linux and query embeddings on Windows, so both sides must use **the same model file**:
 - An identical ONNX file (same revision and SHA-256, stored in `meta.embedding_model_revision`) and the same ONNX Runtime version on both platforms (`uv.lock` lockfile).
-- Small numerical differences between fp16 GPU and fp32 CPU do not change the ranking in practice (M0: embedding cosine ≥ 0.99999, reranker scores within 0.003 with the same order). A regression test in `tools/eval` compares the top-10 results between Linux and Windows on the same query set.
+- The same fp16 ONNX file is used on the GPU and on the CPU, so the pack holds one file per model. For the embedding model this is measured (M2: cosine ≥ 0.9999 between GPU and CPU, and the CPU is as fast with fp16 as with fp32); for the reranker, which M0 ran on the CPU only in fp32 and int8, it is checked in M3.
+- Small numerical differences between the GPU and the CPU do not change the ranking in practice (M0, fp16 GPU against fp32 CPU: embedding cosine ≥ 0.99999, reranker scores within 0.003 with the same order). A regression test in `tools/eval` compares the top-10 results between Linux and Windows on the same query set.
 
 ### 8.3 Build and tests
 
