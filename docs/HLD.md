@@ -3,7 +3,7 @@
 
 | | |
 |---|---|
-| Version | 0.36 (draft) |
+| Version | 0.37 (draft) |
 | Date | 2026-12-14 |
 | Platform | One application, **Audio Retrieval Desktop (ARD)**, **installed on Linux x64 and Windows 10/11 x64** (equal target platforms). Development happens on Linux first, then the Windows version is verified and polished (§13). Machines: Linux (dev: indexing + tests) and Windows (client: mainly search). Both machines: Lenovo Legion, RTX 3060 Laptop 6 GB, different NVIDIA driver versions; CPU fallback |
 
@@ -141,9 +141,9 @@ Indexing runs in a **separate worker process** (`multiprocessing`, `spawn` start
    - audio extraction: every PyAV packet (a fraction of a second);
    - ASR: between consecutive segments yielded by the faster-whisper generator, i.e. every batch of 30 s windows (~1–3 s on GPU);
    - embedding: every chunk batch (< 1 s);
-   - database write: the transaction is rolled back (`ROLLBACK`).
+   - database write: the flag is checked right before the transaction; the write itself is short (about a second at most) and is finished.
 
-   When it sees the flag, the worker cleans up (releases the audio buffer, rolls back the transaction) and exits on its own.
+   When it sees the flag, the worker cleans up (releases the audio buffer) and exits on its own; a recording whose write had already begun is kept as finished.
 2. **Hard interruption:** if the worker does not exit within **5 s** (e.g. Whisper is still loading or a long native call is running), the GUI terminates it (`Process.terminate()`, then `kill()` after another 2 s). The operating system then frees all of the process's memory, including VRAM.
 
 **Why interruption is always safe for the data:**
