@@ -1492,11 +1492,11 @@ class SessionScript:
 
 def read_script(path: Path, rel_path: RelPath, lemmatizer: Lemmatizer) -> SessionScript: ...
 def align(windows: Sequence[str], script: SessionScript, lemmatizer: Lemmatizer,
-          *, after: int | None = None) -> list[int | None]: ...
+          *, ocr: Sequence[str] | None = None, after: int | None = None) -> list[int | None]: ...
 ```
 
   - **`read_script`**: PDF text by page with `pypdfium2` (ADR-0006), TXT as UTF-8 (DOCX in M4); lines that repeat on most pages (headers, footers, page numbers) removed; hyphenation at line ends joined; split into passages of about `PASSAGE_WORDS` words. A script without text (a scan) gives no passages and a warning. The PDF is untrusted input (R16): page count and text size are capped.
-  - **`align`** gets the pass-1 text of consecutive windows and returns a passage per window, or `None`. Window and passage are compared as TF-IDF vectors of lemmas (§7, ADR-0028; IDF over the passages, so words of every passage weigh little). The path is chosen by dynamic programming over the states "passage i" and "no passage": staying or moving one or two passages forward is cheap, a longer jump forward costs more, a jump back more still, and "no passage" has a fixed cost per window. `after` (the last passage of the previous recording of the session in the same run) makes a start near it cheaper; recordings are taken in `rel_path` order. Pure function, no model.
+  - **`align`** gets the pass-1 text of consecutive windows and returns a passage per window, or `None`. `ocr`, when given, holds the slide text read in each window (ADR-0039, S20); it is compared with the passages the same way and weighted above the speech. Window and passage are compared as TF-IDF vectors of lemmas (§7, ADR-0028; IDF over the passages, so words of every passage weigh little). The path is chosen by dynamic programming over the states "passage i" and "no passage": staying or moving one or two passages forward is cheap, a longer jump forward costs more, a jump back more still, and "no passage" has a fixed cost per window. `after` (the last passage of the previous recording of the session in the same run) makes a start near it cheaper; recordings are taken in `rel_path` order. Pure function, no model.
   - **Stretches:** consecutive windows with the same passage form a stretch, cut at pass-1 segment ends (VAD pauses), so no word is cut.
   - **Pass 2** (`transcribe_parts`, per part while its audio is in memory): every stretch is transcribed again from its audio slice with `hotwords` = the `glossary.txt` terms, then the terms of its passage and of the neighbouring ones, and `initial_prompt` = a sentence of the passage, together within the prompt budget of about 200 tokens. Segments of pass 1 whose middle lies in the stretch are replaced by those of pass 2; the hallucination filter runs once over the result. Which of `hotwords` and `initial_prompt` are used, and `MIN_MATCH`, are fixed by the S18 measurement.
   - **Post-correction** (HLD §11, ADR-0007) compares low-probability words with the terms of the aligned passage only.
@@ -2452,3 +2452,4 @@ Dev machine only, for real recordings (HLD §8.6, ADR-0011, ADR-0017). The devel
 | 2026-12-14 | M2 S14: §14 new, `tools/media_check.py` (copies of recordings with subtitles, technical report) |
 | 2026-12-15 | §6.2 script guidance designed: passages, alignment in time, second pass, post-correction against the aligned passage (ADR-0038) |
 | 2026-12-15 | §13 `testdata-v2` in progress: session scripts, `chapter` and `terms` in the reference, `build --base` (M2 S15, ADR-0038) |
+| 2026-12-15 | §6.2 `align` takes the slide text per window as a second signal (ADR-0039) |
