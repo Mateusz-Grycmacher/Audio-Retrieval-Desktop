@@ -49,6 +49,7 @@ Rules:
 | [ADR-0035](#adr-0035-ard-ingest-stops-without-a-gpu-unless-the-cpu-is-requested) | `ard ingest` stops without a GPU unless the CPU is requested | Accepted | 2026-12-14 |
 | [ADR-0036](#adr-0036-exclusive-modes-are-enforced-in-the-gui-only) | Exclusive modes are enforced in the GUI only | Accepted | 2026-12-14 |
 | [ADR-0037](#adr-0037-only-models-licensed-for-commercial-use) | Only models licensed for commercial use | Accepted | 2026-12-14 |
+| [ADR-0038](#adr-0038-transcription-guided-by-the-session-script-aligned-in-time) | Transcription guided by the session script aligned in time | Accepted | 2026-12-15 |
 
 ---
 
@@ -847,3 +848,26 @@ A model is used, in the application and in the tools that make its test data, on
 ### Consequences
 - The licence and the base models are checked before a model is added or updated.
 - The speech of the lecture set comes only from voices with a permissive chain (LLD §13.1).
+
+## ADR-0038: Transcription guided by the session script aligned in time
+
+Status: Accepted · Date: 2026-12-15 · Supersedes: —
+Affects: HLD §6.1, §6.3, §11, §13 (M2, M4); requirement R8
+
+### Context
+A first look at the client's recordings showed that Whisper gets proper names and specialist terms wrong. Each session folder holds about ten recordings and one session script: a continuous text (not slides) that covers the material of all of them. HLD §11 planned one list of terms for the whole session as `hotwords`; Whisper takes only about 200 tokens of them, so for a script that spans ten recordings most terms would never reach it. What the video shows varies between recordings, so the slides cannot be found in the picture reliably.
+
+### Decision
+When a session has a script, every recording is transcribed twice. The first pass works as before. The script is then split into passages, and the first-pass transcript is aligned with them in time by comparing their words (mostly forward through the session, with jumps back and stretches that match no passage). The second pass transcribes every stretch again with the terms and text of its passage (and its neighbours) as `hotwords` and prompt, and its result replaces the first pass there; stretches without a passage keep the first pass. The post-correction of ADR-0007 compares only with the terms of the aligned passage. A session without a script gets one pass, as before. The work moves from M4 to M2, before the end-to-end test (S13).
+
+### Alternatives considered
+- One term list for the whole session (HLD §11 before): most terms of a long script never reach Whisper.
+- Finding the shown slides in the video: the picture varies between recordings, and the script is not a slide deck.
+- A second pass only where words are uncertain: shorter, but uncertain words do not cover every wrong name; the user prefers the better result to the shorter time.
+- Text correction alone, without listening again: cannot repair words that Whisper got badly wrong.
+
+### Consequences
+- Stage A takes about twice as long for sessions with a script.
+- A script that does not match the recordings must not do harm: stretches without a good match keep the first pass.
+- The effect is measured on a new synthetic set with several lectures per session and one shared script written differently from the lectures (`testdata-v2`, reviewed by the user), counting words repaired and words broken, and on the client's recordings by eye (subtitles before and after, `tools/media_check.py`).
+- M4 keeps the DOCX library and the comparison of `int8_float16`; the glossary editing in the GUI stays in M6.

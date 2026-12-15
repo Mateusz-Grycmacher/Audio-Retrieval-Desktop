@@ -1470,6 +1470,38 @@ def is_out_of_memory(exc: BaseException) -> bool: ...
     - then the PDF terms by score;
     - prompts take terms in this order until the token budget is used.
   - Invalid lines (longer than 100 characters, or containing a control character) are skipped with an `info` issue shown in the glossary preview.
+- **Script guidance** (`script.py`, `[design]`, M2 S16–S18; HLD §11, ADR-0038): a second ASR pass guided by the part of the session script that the lecturer is talking about.
+
+```python
+PASSAGE_WORDS = 150                # target length of a passage; cut at paragraph, then sentence ends
+WINDOW_S = 30.0                    # pass-1 transcript compared in windows of about this length
+MIN_MATCH = ...                    # weaker windows match no passage; set by the S18 measurement
+
+@dataclass(frozen=True)
+class Passage:
+    index: int                     # order in the script
+    page: int                      # first PDF page, from 1
+    text: str                      # as in the script, whitespace normalized
+    terms: tuple[str, ...]         # rare words and names of the passage, rarest first (wordfreq)
+
+@dataclass(frozen=True)
+class SessionScript:
+    rel_path: RelPath
+    sha256: str
+    passages: tuple[Passage, ...]
+
+def read_script(path: Path, rel_path: RelPath, lemmatizer: Lemmatizer) -> SessionScript: ...
+def align(windows: Sequence[str], script: SessionScript, lemmatizer: Lemmatizer,
+          *, after: int | None = None) -> list[int | None]: ...
+```
+
+  - **`read_script`**: PDF text by page with `pypdfium2` (ADR-0006), TXT as UTF-8 (DOCX in M4); lines that repeat on most pages (headers, footers, page numbers) removed; hyphenation at line ends joined; split into passages of about `PASSAGE_WORDS` words. A script without text (a scan) gives no passages and a warning. The PDF is untrusted input (R16): page count and text size are capped.
+  - **`align`** gets the pass-1 text of consecutive windows and returns a passage per window, or `None`. Window and passage are compared as TF-IDF vectors of lemmas (§7, ADR-0028; IDF over the passages, so words of every passage weigh little). The path is chosen by dynamic programming over the states "passage i" and "no passage": staying or moving one or two passages forward is cheap, a longer jump forward costs more, a jump back more still, and "no passage" has a fixed cost per window. `after` (the last passage of the previous recording of the session in the same run) makes a start near it cheaper; recordings are taken in `rel_path` order. Pure function, no model.
+  - **Stretches:** consecutive windows with the same passage form a stretch, cut at pass-1 segment ends (VAD pauses), so no word is cut.
+  - **Pass 2** (`transcribe_parts`, per part while its audio is in memory): every stretch is transcribed again from its audio slice with `hotwords` = the `glossary.txt` terms, then the terms of its passage and of the neighbouring ones, and `initial_prompt` = a sentence of the passage, together within the prompt budget of about 200 tokens. Segments of pass 1 whose middle lies in the stretch are replaced by those of pass 2; the hallucination filter runs once over the result. Which of `hotwords` and `initial_prompt` are used, and `MIN_MATCH`, are fixed by the S18 measurement.
+  - **Post-correction** (HLD §11, ADR-0007) compares low-probability words with the terms of the aligned passage only.
+  - **Stored:** the segments of the result. `glossary_hash` is the SHA-256 of the script, `glossary.txt` and the guidance version; nothing of pass 1 is kept. A recording without a session script gets one pass and `glossary_hash = None`.
+  - **Failures:** a script that cannot be read is logged and the session gets one pass; the recordings do not fail. Cancellation is checked as in pass 1 (every segment).
 - Data structures: the ingest code uses the repository types of §4.4 directly (`Word`, `SegmentIn`, `ChunkIn`, `FileInfo`, `MediaInfo`); there are no parallel `Segment`/`Chunk` classes.
 - **Scan** (`scan.py`, `[implemented]` M2 S4; HLD §6.2, ADR-0025, ADR-0029):
 
@@ -1619,7 +1651,7 @@ def run_embedding(conn: sqlite3.Connection, job: IngestJob, embedder: Embedder, 
 - **Checkpoints:** `cancel` is checked before every recording, inside every step (fingerprint block, packet, ASR segment, embedding batch), after chunking (about a second for a long recording) and last before the write transaction, which is not interrupted cooperatively (milliseconds to about a second; a kill rolls it back). `stop_after_current` is checked before every recording except the first.
 - **Stage A, one recording:**
   1. `RootFolder.locate(rel)`; `stat`; `fingerprint` must equal the job's, otherwise `FileChanged`, after `refresh_file_info` with the current file: nothing was made from the old content, so the next run takes the new one (the scan alone does not notice a change that keeps the size and mtime);
-  2. `AudioReader` → `transcribe_parts` (in parts when needed, §6.2), without hotwords until M4 (`glossary_hash=None`);
+  2. `AudioReader` → `transcribe_parts` (in parts when needed, §6.2), without hotwords until the script guidance exists (M2 S17, ADR-0038; `glossary_hash=None`);
   3. the reader is closed; `stat` again, also after `AudioDecodeFailed` and `AsrFailed`: size or mtime changed → `FileChanged`;
   4. `commit_transcription` once.
 
@@ -2414,3 +2446,4 @@ Dev machine only, for real recordings (HLD §8.6, ADR-0011, ADR-0017). The devel
 | 2026-12-14 | M2 S12: §13 generator, six lectures, `build`, `pack`, `publish`, `fetch`, `speaker` in the reference files, licence, voices without the `lessac` base; §11.0 `dataset` dependency group |
 | 2026-12-14 | M2 S12: set published as `testdata-v1`; §10.6 download with a cache in CI; §13.4 `tests/integration/test_dataset.py` |
 | 2026-12-14 | M2 S14: §14 new, `tools/media_check.py` (copies of recordings with subtitles, technical report) |
+| 2026-12-15 | §6.2 script guidance designed: passages, alignment in time, second pass, post-correction against the aligned passage (ADR-0038) |

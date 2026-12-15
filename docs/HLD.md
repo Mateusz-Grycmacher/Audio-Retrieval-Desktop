@@ -3,8 +3,8 @@
 
 | | |
 |---|---|
-| Version | 0.41 (draft) |
-| Date | 2026-12-14 |
+| Version | 0.42 (draft) |
+| Date | 2026-12-15 |
 | Platform | One application, **Audio Retrieval Desktop (ARD)**, **installed on Linux x64 and Windows 10/11 x64** (equal target platforms). Development happens on Linux first, then the Windows version is verified and polished (§13). Machines: Linux (dev: indexing + tests) and Windows (client: mainly search). Both machines: Lenovo Legion, RTX 3060 Laptop 6 GB, different NVIDIA driver versions; CPU fallback |
 
 > Language: all documentation is in English. Only the GUI is in Polish (R10). Polish GUI labels are quoted as they appear in the app, with an English gloss where useful.
@@ -29,7 +29,7 @@ A desktop application for searching information spoken in Polish-language video 
 | R6b | **Fast database migration** between computers in both directions: full copy (replace) or merge without losing work done on the other machine (§6.6) |
 | R7 | Ingestion is started **manually** |
 | R7a | During and after every ingestion stage (transcription, chunking, embedding) the app **lists the recordings that failed** in the run, with the reason in Polish; the list stays available after the run, with reprocessing of the failed recordings (ADR-0027); a temporary failure (missing file, not enough RAM) keeps the recording in the queue for the next run (ADR-0033) |
-| R8 | The session script (one PDF/DOCX/TXT file with `skrypt` in its name, inside the session folder) and the optional `glossary.txt` are used to improve transcription quality (ADR-0022) |
+| R8 | The session script (one PDF/DOCX/TXT file with `skrypt` in its name, inside the session folder) and the optional `glossary.txt` are used to improve transcription quality: the script is aligned in time with each recording and guides a second transcription pass (ADR-0022, ADR-0038) |
 | R9 | Search GUI: query field, result list, session filter, configurable N, built-in player, full transcript view |
 | R5a | `root-folder` is chosen in the GUI with a **„Wybierz folder źródłowy”** (*Choose source folder*) button (system folder dialog) and remembered in the configuration |
 | R11 | **Exclusive modes:** ingestion and retrieval never run at the same time, and memory (VRAM/RAM) only ever holds the models of one mode. Ingestion models are loaded only after clicking **„Uruchom indeksowanie”** (*Start indexing*), after the retrieval models have been released; when ingestion ends, the reverse happens (§2.1). Enforced in the GUI (ADR-0036) |
@@ -263,12 +263,14 @@ One SQLite file holds everything. The full DDL, the `meta` keys and the migratio
 mode switch: release the retrieval models (§2.1)
 
 STAGE A: transcription (only Whisper loaded), for every `pending` recording:
-  1. Prepare the session's term glossary (cached by script hash)            §11
+  1. Prepare the session's term glossary and script passages (by hash)    §11
   2. Audio extraction → 16 kHz mono float32 in memory (PyAV), AVI checks,  ~10-60 s  §6.7
      memory check (ADR-0030);
      in parts if too long (ADR-0032)
      one recording at a time (ADR-0034)
   3. ASR faster-whisper (BatchedInferencePipeline, VAD, word_timestamps)    ~5-10 min / 1.5 h
+     with a session script: align the transcript with the script passages,
+     then a second pass guided by them (ADR-0038)                           x2
   4. Post-processing: hallucination filter, (optional) term correction      §6.3
   5. Write segments, status `transcribed`, release the audio buffer
 → release Whisper
@@ -307,8 +309,8 @@ segments, info = pipeline.transcribe(
     word_timestamps=True,
     beam_size=5,
     condition_on_previous_text=False,   # reduces loops/hallucinations in long recordings
-    hotwords=session_hotwords,          # terms from the script/glossary (§11)
-    initial_prompt=session_prompt,
+    hotwords=stretch_hotwords,          # second pass: terms of the aligned script passage (§11)
+    initial_prompt=stretch_prompt,
 )
 ```
 
@@ -640,7 +642,7 @@ Decisions about models and parameters (embedding, reranker, chunk size, overlap,
 - **Data set:** 3–5 transcribed lectures and ~50–100 queries of different types (single terms, proper names, phrases, descriptive questions), each with the correct time ranges labelled. The set is built from client recordings, so it is client data: it is kept on the dev machine outside git and backed up separately (R15, ADR-0011).
 - **Synthetic set (ADR-0019):** short lectures in specialist fields written from scratch, read by a Polish text-to-speech model with room noise, with matching session scripts (PDF) and labelled queries. It is published as a release asset (not in git) and used by CI and for quick checks; its metrics are not representative of real lectures, so decisions rely on the client set above, which is evaluated only on the dev machine.
 - **Retrieval metrics:** Recall@10, MRR@10, nDCG@10. A result counts as a hit when its range overlaps the labelled fragment.
-- **ASR metrics:** WER on 2–3 manually corrected 10-minute fragments, plus a separate *Term Error Rate* for glossary terms (measures the effect of the session script, §11).
+- **ASR metrics:** WER on 2–3 manually corrected 10-minute fragments, plus a separate *Term Error Rate* for glossary terms (measures the effect of the session script, §11). The script guidance (ADR-0038) is also measured by the words it repairs and the words it breaks, on a synthetic set whose sessions share one script (`testdata-v2`).
 - **Baseline comparisons:** BM25 vs dense vs hybrid vs hybrid + reranker; mmlw vs bge-m3; with and without the session script.
 - **Localization error:** for hits, how far the playback start is from the start of the labelled statement, in seconds (median and 90th percentile); it guides the chunk size and the pre-roll (§7.3).
 - **Performance:** query latency (p50/p95) on GPU and CPU, indexing throughput (audio hours per hour), peak VRAM per stage.
@@ -665,13 +667,15 @@ Decisions about models and parameters (embedding, reranker, chunk size, overlap,
 4. Every term keeps all its **surface forms** (inflected variants) found in the materials, grouped by stem (ADR-0007).
 5. Result: a list of terms sorted by score, for preview and editing in the „Indeksowanie” tab. How to write `glossary.txt` is described in `docs/GLOSSARY.md`.
 
-**Use in ASR:**
-- `hotwords`: the top terms that fit Whisper's context limit (~224 prompt tokens). faster-whisper adds them to every decoding window, so they apply to the whole recording, not just its start.
-- `initial_prompt`: a short, natural sentence in the style of the lecture with the key terms, e.g. „Wykład o ochronie danych osobowych: RODO, administrator danych, art. 15…" (*A lecture on personal data protection: GDPR, data controller, art. 15…*). It also sets the punctuation style.
-- With many terms (>~40), the best ones per session are chosen. Optionally (v2): choosing terms per recording by matching the file name to script chapters.
+**Use in ASR (ADR-0038):** a session script usually covers about ten recordings, while Whisper takes only ~200 tokens of `hotwords` and prompt. The terms are therefore chosen per stretch of a recording, from the part of the script that the lecturer is talking about.
+- **Without a script:** one pass; `glossary.txt` terms as `hotwords` for the whole recording.
+- **With a script, pass 1:** as without a script.
+- **Alignment:** the script is split into passages of a few paragraphs. The pass-1 transcript, in windows of about half a minute, is compared with them by lemmas (§7, ADR-0028), weighting rare words. A path through the passages is chosen that mostly moves forward through the session (the recordings follow each other), allows jumps back and stretches that match no passage (a digression, questions from the room, a break).
+- **Pass 2:** every aligned stretch is transcribed again; `hotwords` take the `glossary.txt` terms and the rarest terms of its passage and the neighbouring ones, and `initial_prompt` a sentence of the passage in the lecture's style. Its result replaces pass 1 for that stretch; stretches without a passage, or with a weak match, keep pass 1.
+- Stage A takes about twice as long for a session with a script (user decision).
 
 **Post-correction (optional, enabled by default in conservative mode):**
-- Transcript words with a low `probability` (from word timestamps) are fuzzy-matched (`rapidfuzz`, normalized distance that accounts for Polish characters) against the glossary terms.
+- Transcript words with a low `probability` (from word timestamps) are fuzzy-matched (`rapidfuzz`, normalized distance that accounts for Polish characters) against the glossary terms; with a script, only against the terms of the aligned passage (ADR-0038).
 - A replacement happens only with high similarity (≥ 0.9) and low ASR confidence (< 0.5). The replacement must be a **surface form** of the term with the same stem as the transcript word, never just the base form, so inflection is preserved; without a suitable form the word stays unchanged (ADR-0007). The original word stays in `words_json`, so the correction can be reviewed and undone.
 
 **Side effect for retrieval:** correctly spelled technical terms strongly improve BM25 for single-word queries.
@@ -709,9 +713,9 @@ Decisions about models and parameters (embedding, reranker, chunk size, overlap,
 | M0 | Technical spike on Linux: PyAV + faster-whisper GPU + ONNX embedding + sqlite-vec + QMediaPlayer; tests on **generated AVI files** of the typical kinds (codecs, timestamp sync, seeking; the client's real files are deferred, ADR-0017); measuring VRAM and speed to fix the default parameters (ADR-0013); choosing the CUDA runtime (ADR-0016). Plus a short smoke test of the PyInstaller package in the Windows VM (start, CPU fallback, AVI playback, and **CUDA on the RTX 3060**, ADR-0018) to rule out blockers early | Confirmation that the stack works on the RTX 3060 and that there are no blockers for Windows |
 | M1 | `ard.core`: DB schema, configuration, paths, models, `platform` layer; CI `pytest` on Linux + Windows (CPU) | Library with tests on both systems |
 | M1a | Release pipeline (ADR-0020): `release` workflow (ADR-0009), `build/ard.spec`, AppImage on Ubuntu and Inno Setup installer on Windows built in GitHub Actions, test installers for pull requests into `main` | Every release carries both installers |
-| M2 | Ingestion CLI (`ard ingest`): scan → audio → ASR → chunking → embedding → DB; synthetic lecture set for CI (ADR-0019) | Indexed test set |
+| M2 | Ingestion CLI (`ard ingest`): scan → audio → ASR → chunking → embedding → DB; synthetic lecture set for CI (ADR-0019); transcription guided by the session script aligned in time (ADR-0038) | Indexed test set |
 | M3 | Retrieval CLI (`ard search`) + evaluation (§10), choice of models and parameters | Quality report, frozen parameters |
-| M4 | Session script glossary (PDF/DOCX/TXT, DOCX library chosen) and hotwords; measuring the effect (Term Error Rate); comparing Whisper `int8_float16` (batch 8) with float16 (ADR-0013) | Decision on the default settings |
+| M4 | DOCX scripts (library chosen); Term Error Rate on the client's material; comparing Whisper `int8_float16` (batch 8) with float16 (ADR-0013); the PDF script guidance itself moved to M2 (ADR-0038) | Decision on the default settings |
 | M5 | Main window (shared bar, tabs) + „Wyszukiwanie” tab (results, filter, player, transcript) | Working search in the GUI |
 | M6 | „Indeksowanie” tab (tree, queue, progress, glossary editing), mode manager (retrieval ↔ ingestion switching, VRAM release verification) + database export/import (replace/merge) | Complete application, A↔B migration test |
 | M7 | Offline model pack, first-run wizard, desktop integration of the AppImage (pipeline from M1a), test on a clean Linux | **Version 1.0-linux** (complete, used on the dev machine) |
