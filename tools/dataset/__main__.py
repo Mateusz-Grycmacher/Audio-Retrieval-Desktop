@@ -15,6 +15,7 @@ def main() -> None:
     command.add_argument("lectures", nargs="*", help="names from lectures/ (default: all)")
     command.add_argument("--sources", type=Path, required=True, help="voices and clips")
     command.add_argument("--out", type=Path, required=True)
+    command.add_argument("--base", type=Path, help="earlier built set, copied unchanged")
     command = commands.add_parser("pack", help="write the archive of a built set")
     command.add_argument("built", type=Path)
     command.add_argument("--set-version", type=int, required=True)
@@ -30,7 +31,7 @@ def main() -> None:
     if args.command == "build":
         from tools.dataset.build import build  # needs the `dataset` dependency group
 
-        build(args.lectures, args.sources, args.out)
+        build(args.lectures, args.sources, args.out, args.base)
     elif args.command == "pack":
         publish.pack(args.built, args.set_version, args.out)
     elif args.command == "publish":

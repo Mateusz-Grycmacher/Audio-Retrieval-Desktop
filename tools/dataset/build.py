@@ -20,7 +20,13 @@ import numpy as np
 from fpdf import FPDF
 from PIL import Image, ImageDraw, ImageFont
 from piper import PiperVoice, SynthesisConfig
-from tools.dataset.lecture import Lecture, read_lecture
+from tools.dataset.lecture import (
+    Lecture,
+    SessionScript,
+    check_chapters,
+    read_lecture,
+    read_script,
+)
 from tools.dataset.sound import RATE, Hall, Sound, clip, distant_clip, overlaid, place
 
 from ard.ingest.scan import fingerprint
@@ -47,6 +53,7 @@ class SpokenSentence:
     text: str
     spoken: str
     speaker: Literal["lecturer", "audience"] = "lecturer"
+    chapter: str | None = None  # of the session script (ADR-0038); None: not in it, or no script
 
 
 @dataclass(frozen=True)
@@ -117,7 +124,13 @@ def record(lecture: Lecture, sources: Sources) -> Recording:
             pieces.append((t, hall.at_distance(x, distance) * hall.wobble(len(x), 4.0)))
             end = t + len(x) / RATE
             sentences.append(
-                SpokenSentence(round(t, 3), round(end, 3), sentence.text, sentence.spoken)
+                SpokenSentence(
+                    round(t, 3),
+                    round(end, 3),
+                    sentence.text,
+                    sentence.spoken,
+                    chapter=passage.chapter,
+                )
             )
             t = end + float(rng.uniform(0.3, 1.4))
             if answer is not None and sentence.text.endswith("?"):
@@ -125,7 +138,9 @@ def record(lecture: Lecture, sources: Sources) -> Recording:
                 pieces.append((end + 0.6, x))
                 start, end = end + 0.6, end + 0.6 + len(x) / RATE
                 sentences.append(
-                    SpokenSentence(round(start, 3), round(end, 3), answer, answer, "audience")
+                    SpokenSentence(
+                        round(start, 3), round(end, 3), answer, answer, "audience", passage.chapter
+                    )
                 )
                 t = end + 0.6
                 answer = None
@@ -263,21 +278,94 @@ def write_pdf(path: Path, lecture: Lecture) -> None:
     pdf.output(str(path))
 
 
-def build(names: Sequence[str], sources_dir: Path, out: Path) -> None:
-    """Builds the lectures `names` (all when empty) into the new folder `out`."""
-    paths = sorted((HERE / "lectures").glob("*.toml"))
-    lectures = [read_lecture(p) for p in paths if not names or p.stem in names]
-    if missing := set(names) - {lecture.id for lecture in lectures}:
-        raise SystemExit(f"no such lecture: {', '.join(sorted(missing))}")
+class _Script(FPDF):
+    def __init__(self, script: SessionScript) -> None:
+        super().__init__()
+        self.script = script
+
+    def header(self) -> None:
+        self.set_font("dejavu", size=8)
+        self.cell(0, 5, f"{self.script.title} · materiał dla słuchaczy", align="R")
+        self.ln(10)
+
+    def footer(self) -> None:
+        self.set_y(-14)
+        self.set_font("dejavu", size=8)
+        self.cell(0, 5, f"Strona {self.page_no()} z {{nb}}", align="C")
+
+
+def write_script_pdf(path: Path, script: SessionScript) -> None:
+    """A continuous session script with a running header and page numbers (ADR-0038)."""
+    pdf = _Script(script)
+    pdf.set_creation_date(datetime(2026, 1, 1, tzinfo=UTC))
+    pdf.add_font("dejavu", fname=FONT)
+    pdf.add_page()
+    pdf.set_font("dejavu", size=18)
+    pdf.multi_cell(0, 9, script.title, new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("dejavu", size=9)
+    pdf.multi_cell(
+        0, 5, "Treść wymyślona na potrzeby testów programu.", new_x="LMARGIN", new_y="NEXT"
+    )
+    pdf.ln(6)
+    for number, chapter in enumerate(script.chapters, 1):
+        pdf.set_font("dejavu", size=13)
+        pdf.multi_cell(0, 7, f"{number}. {chapter.heading}", new_x="LMARGIN", new_y="NEXT")
+        pdf.ln(1)
+        pdf.set_font("dejavu", size=10.5)
+        for paragraph in chapter.paragraphs:
+            pdf.multi_cell(0, 5.5, paragraph, align="J", new_x="LMARGIN", new_y="NEXT")
+            pdf.ln(2.5)
+        pdf.ln(3)
+    pdf.output(str(path))
+
+
+def _copy_base(base: Path, out: Path) -> tuple[list[object], list[object]]:
+    """Copies a built set unchanged (checked against its manifest); returns its recordings and
+    queries."""
+    manifest = json.loads((base / "manifest.json").read_text(encoding="utf-8"))
+    for name, sha in sorted(manifest.items()):
+        if name in ("reference/queries.yaml", "LICENSE.txt"):
+            continue
+        data = (base / name).read_bytes()
+        if hashlib.sha256(data).hexdigest() != sha:
+            raise SystemExit(f"{base}: {name} does not match its manifest")
+        target = out / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+    labelled = json.loads((base / "reference" / "queries.yaml").read_text(encoding="utf-8"))
+    return list(labelled["recordings"]), list(labelled["queries"])
+
+
+def build(names: Sequence[str], sources_dir: Path, out: Path, base: Path | None = None) -> None:
+    """Builds the lectures `names` into the new folder `out`. Without names: all lectures, or with
+    `base` (an earlier built set, copied unchanged) all that it does not hold."""
     if out.exists() and any(out.iterdir()):
         raise SystemExit(f"{out} is not empty")
+    recordings: list[object] = []
+    queries: list[object] = []
+    if base is not None:
+        recordings, queries = _copy_base(base, out)
+    held = {r["rel_path"] for r in recordings}  # type: ignore[index]
+    paths = sorted((HERE / "lectures").glob("*.toml"))
+    every = [read_lecture(p) for p in paths]
+    lectures = [x for x in every if x.id in names or (not names and x.rel_path not in held)]
+    if missing := set(names) - {lecture.id for lecture in lectures}:
+        raise SystemExit(f"no such lecture: {', '.join(sorted(missing))}")
+    if twice := [x.id for x in lectures if x.rel_path in held]:
+        raise SystemExit(f"already in the base set: {', '.join(twice)}")
+    scripts = {s.session: s for s in map(read_script, sorted((HERE / "scripts").glob("*.toml")))}
+    for lecture in lectures:
+        check_chapters(lecture, scripts.get(lecture.session))
     sources = Sources(sources_dir)
-    recordings, queries = [], []
+    for script in scripts.values():
+        if any(x.session == script.session for x in lectures):
+            write_script_pdf(_mkdir(out / "root" / script.session) / script.file, script)
     for lecture in lectures:
         recording = record(lecture, sources)
         video = out / "root" / lecture.session / lecture.file
         write_avi(video, lecture, recording)
-        write_pdf(video.with_name(f"skrypt_{video.stem}.pdf"), lecture)
+        if lecture.session not in scripts:
+            write_pdf(video.with_name(f"skrypt_{video.stem}.pdf"), lecture)
         duration = len(recording.sound) / RATE
         _write_json(
             out / "reference" / lecture.session / f"{video.stem}.json",
@@ -286,6 +374,7 @@ def build(names: Sequence[str], sources_dir: Path, out: Path) -> None:
                 "duration_s": round(duration, 3),
                 "sentences": [asdict(s) for s in recording.sentences],
                 "events": [asdict(e) for e in recording.events],
+                "terms": sorted(lecture.terms),
             },
         )
         recordings.append(
@@ -322,6 +411,11 @@ def build(names: Sequence[str], sources_dir: Path, out: Path) -> None:
         out / "manifest.json",
         {p.relative_to(out).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in files},
     )
+
+
+def _mkdir(path: Path) -> Path:
+    path.mkdir(parents=True, exist_ok=True)
+    return path
 
 
 def _write_json(path: Path, data: object) -> None:

@@ -24,6 +24,7 @@ class Passage:
     heading: str
     sentences: tuple[Sentence, ...]
     answer: str | None  # from the audience, after the first question
+    chapter: str | None  # heading of the session script chapter it talks about; None: not in it
 
 
 @dataclass(frozen=True)
@@ -84,7 +85,13 @@ def _passage(data: dict[str, object]) -> Passage:
     )
     if answer is not None and not any(s.text.endswith("?") for s in found):
         raise ValueError(f"an answer without a question: {answer!r}")
-    return Passage(str(data["heading"]), found, None if answer is None else str(answer))
+    chapter = data.get("chapter")
+    return Passage(
+        str(data["heading"]),
+        found,
+        None if answer is None else str(answer),
+        None if chapter is None else str(chapter),
+    )
 
 
 def _query(data: dict[str, str], sentences: list[str], name: str) -> Query:
@@ -102,3 +109,40 @@ def _only(fragment: str, sentences: list[str], name: str) -> int:
     if len(found) != 1:
         raise ValueError(f"{name}: {fragment!r} is in {len(found)} sentences, expected one")
     return found[0]
+
+
+@dataclass(frozen=True)
+class Chapter:
+    heading: str
+    paragraphs: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class SessionScript:
+    """One script shared by the lectures of a session (`scripts/*.toml`, ADR-0038)."""
+
+    id: str
+    session: str
+    file: str
+    title: str
+    chapters: tuple[Chapter, ...]
+
+
+def read_script(path: Path) -> SessionScript:
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    chapters = tuple(
+        Chapter(str(c["heading"]), tuple(str(p) for p in c["paragraphs"])) for c in data["chapters"]
+    )
+    if len({c.heading for c in chapters}) != len(chapters):
+        raise ValueError(f"{path.name}: chapter headings repeat")
+    if "skrypt" not in data["file"].lower():
+        raise ValueError(f"{path.name}: the file name must contain 'skrypt' (ADR-0022)")
+    return SessionScript(path.stem, data["session"], data["file"], data["title"], chapters)
+
+
+def check_chapters(lecture: Lecture, script: SessionScript | None) -> None:
+    """Every `chapter` of the lecture names a chapter of its session script."""
+    headings = set() if script is None else {c.heading for c in script.chapters}
+    for passage in lecture.passages:
+        if passage.chapter is not None and passage.chapter not in headings:
+            raise ValueError(f"{lecture.id}: no script chapter {passage.chapter!r}")

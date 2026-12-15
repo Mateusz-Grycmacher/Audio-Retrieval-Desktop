@@ -1,0 +1,92 @@
+# Invented session script shared by the lectures of one session (LLD §13, ADR-0038).
+# Written as a continuous text, not slides; the lectures say more than it does.
+session = "Historia techniki"
+file = "skrypt_historia_techniki.pdf"
+title = "Historia techniki: światło, prąd i łączność"
+
+[[chapters]]
+heading = "Lampa naftowa"
+paragraphs = [
+  "W latach pięćdziesiątych XIX wieku lwowscy farmaceuci Ignacy Łukasiewicz i Jan Zeh opracowali metodę oczyszczania ropy naftowej przez destylację. Otrzymana w ten sposób nafta paliła się jasnym, równym płomieniem i nie kopciła tak jak wcześniejsze oleje. Do jej spalania potrzebna była nowa lampa, którą według wskazówek Łukasiewicza wykonał blacharz Adam Bratkowski.",
+  "Latem 1853 roku lampy naftowe oświetliły salę operacyjną szpitala we Lwowie, gdzie przeprowadzono nocną operację. W następnym roku Łukasiewicz wraz ze wspólnikami uruchomił w Bóbrce koło Krosna jedną z pierwszych na świecie kopalń ropy naftowej. Kilka lat później powstała destylarnia w Ulaszowicach pod Jasłem.",
+]
+
+[[chapters]]
+heading = "Gaz i łuk elektryczny"
+paragraphs = [
+  "Na początku XIX wieku ulice wielkich miast zaczęto oświetlać gazem świetlnym, otrzymywanym przez podgrzewanie węgla kamiennego bez dostępu powietrza. Szkocki inżynier William Murdoch oświetlił w ten sposób własny dom już pod koniec XVIII wieku, a w Londynie pierwsze latarnie gazowe stanęły przy ulicy Pall Mall.",
+  "Równolegle badano światło elektryczne. Humphry Davy pokazał w Royal Institution łuk elektryczny między dwiema elektrodami węglowymi. Lampy łukowe dawały bardzo jasne światło, ale wymagały częstej regulacji odstępu między elektrodami. Rozwiązanie zaproponował Paweł Jabłoczkow, którego świece z równoległymi elektrodami oświetliły w 1878 roku jedną z głównych ulic Paryża.",
+]
+
+[[chapters]]
+heading = "Żarówka z włóknem węglowym"
+paragraphs = [
+  "Żarówka świeci dzięki włóknu rozgrzanemu przepływającym prądem do białości. Aby włókno nie spłonęło, umieszcza się je w szklanej bańce, z której usunięto powietrze. Pierwsze praktyczne żarówki z włóknem węglowym pokazali niemal równocześnie Joseph Swan w Anglii i Thomas Edison w Stanach Zjednoczonych.",
+  "Edison pracował w laboratorium w Menlo Park, gdzie jego zespół przetestował tysiące materiałów na włókno. Najlepsze okazało się zwęglone włókno bambusa. Spór patentowy w Wielkiej Brytanii zakończyło założenie wspólnej spółki Edisona i Swana, nazwanej Ediswan. Wcześniej lampę z prętem węglowym opatentował w Rosji Aleksandr Łodygin, a metodę wytwarzania trwalszych włókien węglowych opracował Lewis Latimer.",
+]
+
+[[chapters]]
+heading = "Włókno wolframowe"
+paragraphs = [
+  "Włókna węglowe były kruche i z czasem przyciemniały bańkę. W 1904 roku Aleksander Just i Franjo Hanaman opatentowali żarówkę z włóknem wolframowym. Wolfram ma najwyższą temperaturę topnienia spośród metali, ale jest bardzo kruchy, dlatego dopiero metoda ciągnienia drutu wolframowego, opracowana przez Williama Coolidge'a w laboratorium General Electric, pozwoliła produkować trwałe włókna.",
+  "Kolejnym krokiem było wypełnienie bańki gazem obojętnym zamiast próżni. Irving Langmuir wykazał, że gaz spowalnia parowanie włókna, a zwinięcie włókna w spiralę ogranicza straty ciepła. Tak zbudowane żarówki stosowano powszechnie przez cały XX wiek.",
+]
+
+[[chapters]]
+heading = "Pierwsze elektrownie prądu stałego"
+paragraphs = [
+  "We wrześniu 1882 roku Edison uruchomił w Nowym Jorku elektrownię przy Pearl Street. Prądnice napędzane maszynami parowymi zasilały prądem stałym kilkudziesięciu odbiorców na Manhattanie. Prąd stały o niskim napięciu tracił jednak dużo energii w przewodach, dlatego odbiorcy musieli znajdować się blisko elektrowni.",
+  "Aby zasilić całe miasto, trzeba byłoby budować elektrownie w każdej dzielnicy. Przesyłanie energii na większe odległości wymagało wyższego napięcia, a tego nie dało się wtedy łatwo zmieniać przy prądzie stałym.",
+]
+
+[[chapters]]
+heading = "Transformator"
+paragraphs = [
+  "Transformator zmienia napięcie prądu przemiennego dzięki indukcji elektromagnetycznej między dwoma uzwojeniami nawiniętymi na wspólnym rdzeniu. Lucien Gaulard i John Dixon Gibbs pokazali w pierwszej połowie lat osiemdziesiątych XIX wieku system z tak zwanymi generatorami wtórnymi. W 1885 roku węgierscy inżynierowie z zakładów Ganza, Károly Zipernowsky, Ottó Bláthy i Miksa Déri, zbudowali transformator z zamkniętym rdzeniem i równoległym łączeniem odbiorników.",
+  "Prawa do patentów Gaularda i Gibbsa kupił amerykański przemysłowiec George Westinghouse. Jego inżynier William Stanley uruchomił w 1886 roku w miasteczku Great Barrington pierwszą w Stanach Zjednoczonych sieć prądu przemiennego z transformatorami.",
+]
+
+[[chapters]]
+heading = "Tesla i pole wirujące"
+paragraphs = [
+  "Nikola Tesla, urodzony w 1856 roku w Smiljanie, przyjechał do Nowego Jorku w 1884 roku i przez krótki czas pracował u Edisona. W 1888 roku opatentował silnik indukcyjny prądu przemiennego, w którym wirujące pole magnetyczne wytwarzają prądy przesunięte w fazie. Niezależnie od niego zjawisko wirującego pola opisał włoski fizyk Galileo Ferraris. Patenty Tesli kupił Westinghouse.",
+]
+
+[[chapters]]
+heading = "System trójfazowy"
+paragraphs = [
+  "Michał Doliwo-Dobrowolski, inżynier pracujący dla niemieckiej firmy AEG, zbudował w 1889 roku trójfazowy silnik indukcyjny z wirnikiem klatkowym, a wkrótce potem transformator trójfazowy. W 1891 roku, podczas międzynarodowej wystawy elektrotechnicznej we Frankfurcie nad Menem, przesłano energię prądem trójfazowym z elektrowni wodnej w Lauffen nad Neckarem na odległość około 175 kilometrów. Pokaz przygotowały firmy AEG i Oerlikon, a jego organizatorem był Oskar von Miller.",
+]
+
+[[chapters]]
+heading = "Spór o prąd przemienny"
+paragraphs = [
+  "Pod koniec lat osiemdziesiątych XIX wieku zwolennicy prądu stałego i przemiennego toczyli spór nazywany wojną prądów. Edison przekonywał, że wysokie napięcie prądu przemiennego jest śmiertelnie niebezpieczne. Przełomem okazała się wystawa światowa w Chicago w 1893 roku, oświetlona przez firmę Westinghouse prądem przemiennym, oraz elektrownia nad wodospadem Niagara, która w 1896 roku zaczęła zasilać pobliskie miasto Buffalo.",
+  "W 1892 roku spółka Edisona połączyła się z firmą Thomson-Houston, tworząc koncern General Electric, który wkrótce również zaczął budować urządzenia prądu przemiennego.",
+]
+
+[[chapters]]
+heading = "Telefon"
+paragraphs = [
+  "Czternastego lutego 1876 roku do urzędu patentowego w Waszyngtonie trafiły dwa dokumenty dotyczące przesyłania mowy: wniosek patentowy Alexandra Grahama Bella i zastrzeżenie Elishy Graya. Patent otrzymał Bell, a kilka dni później przeprowadził udaną rozmowę ze swoim asystentem Thomasem Watsonem. O pierwszeństwo spierał się także Antonio Meucci, który już na początku lat siedemdziesiątych złożył zastrzeżenie dotyczące swojego telefonu, ale nie miał pieniędzy na jego odnowienie.",
+  "Wczesne telefony przenosiły głos słabo i z dużymi zniekształceniami. Nad ulepszeniem mikrofonów i słuchawek pracował między innymi polski uczony Julian Ochorowicz.",
+]
+
+[[chapters]]
+heading = "Fale Maxwella i Hertza"
+paragraphs = [
+  "W latach sześćdziesiątych XIX wieku James Clerk Maxwell opisał pole elektryczne i magnetyczne układem równań, z którego wynikało istnienie fal elektromagnetycznych rozchodzących się z prędkością światła. Doświadczalnie potwierdził to Heinrich Hertz w latach 1886–1888 w Karlsruhe. Jego nadajnik iskrowy wytwarzał fale, a odbiornikiem była przerwa w pętli drutu, w której pojawiała się drobna iskra.",
+]
+
+[[chapters]]
+heading = "Telegrafia bez drutu"
+paragraphs = [
+  "Fale Hertza wykorzystano do przesyłania sygnałów telegraficznych. Do wykrywania fal służył koherer, rurka z opiłkami metalu, której opór malał pod wpływem fali; opisał go Édouard Branly, a ulepszył Oliver Lodge. W 1895 roku Aleksandr Popow pokazał w Petersburgu odbiornik rejestrujący wyładowania atmosferyczne, a Guglielmo Marconi prowadził pierwsze próby nadawania w posiadłości rodziny pod Bolonią.",
+  "W 1901 roku Marconi odebrał na Nowej Fundlandii sygnał nadany z Kornwalii, czyli przez Ocean Atlantycki. W 1909 roku otrzymał wraz z Ferdinandem Braunem Nagrodę Nobla z fizyki za rozwój telegrafii bez drutu.",
+]
+
+[[chapters]]
+heading = "Głos w eterze"
+paragraphs = [
+  "Telegraf bez drutu przesyłał tylko kropki i kreski alfabetu Morse'a. Reginald Fessenden zaproponował nadawanie fali ciągłej, której amplitudę zmienia dźwięk, czyli modulację amplitudy. Według jego relacji w Wigilię 1906 roku nadał ze stacji w Brant Rock muzykę i czytany tekst, które usłyszeli radiooperatorzy na statkach. W tym samym roku Lee de Forest zbudował audion, lampę elektronową z trzema elektrodami, która później umożliwiła wzmacnianie słabych sygnałów.",
+]

@@ -1,0 +1,284 @@
+# Invented lecture (LLD §13.1). `{written|spoken}`: spelling of the transcript | words for the voice.
+# `chapter`: the chapter of the session script the passage talks about (ADR-0038); none: not in it.
+session = "Historia techniki"
+file = "cz_01_oswietlenie.avi"
+title = "Od lampy naftowej do żarówki"
+voice = "darkman"
+seed = 101
+audio = "mp3_vbr"
+index = true
+
+[[passages]]
+heading = "Powitanie"
+sentences = [
+  "Dzień dobry, witam państwa na pierwszym spotkaniu z historii techniki.",
+  "Proszę zająć miejsca, zaczniemy za chwilę, bo rzutnik jeszcze się nagrzewa.",
+  "Przez trzy wykłady przejdziemy drogę od lampy naftowej do radia.",
+  "Dzisiaj zajmiemy się światłem, następnym razem prądem, a na końcu łącznością.",
+]
+
+[[passages]]
+heading = "Skrypt i zaliczenie"
+sentences = [
+  "Skrypt dostali państwo mailem i jest w nim wszystko, co trzeba umieć na zaliczenie.",
+  "Na wykładzie powiem jednak sporo więcej, niż jest w skrypcie, i część tych historii pojawi się w pytaniach.",
+  "Zaliczenie będzie pisemne, dziesięć pytań otwartych.",
+  "Czy są pytania organizacyjne?",
+  "Niestety nie, notatki zostają w torbie, ale skrypt jest krótki i spokojnie dacie państwo radę.",
+]
+answer = "Czy można mieć notatki?"
+
+[[passages]]
+heading = "Światło przed elektrycznością"
+sentences = [
+  "Zanim przejdziemy do skryptu, cofnijmy się jeszcze dalej.",
+  "Przez tysiące lat ludzie oświetlali domy łojowymi świecami i lampkami oliwnymi.",
+  "Świece łojowe kopciły i śmierdziały, a woskowe były tak drogie, że palono je głównie w kościołach i bogatych domach.",
+  "W dziewiętnastym wieku popularne były lampy na tran wielorybi, co zresztą bardzo zaszkodziło wielorybom.",
+  "Wszystkie te źródła dawały słabe, migoczące światło, przy którym trudno było czytać po zmroku.",
+]
+
+[[passages]]
+heading = "Apteka we Lwowie"
+chapter = "Lampa naftowa"
+sentences = [
+  "Pierwszy temat ze skryptu to lampa naftowa.",
+  "Jest rok {1852|tysiąc osiemset pięćdziesiąty drugi}, Lwów, apteka Piotra {Mikolascha|Mikolasza} pod Złotą Gwiazdą.",
+  "Pracuje w niej dwóch farmaceutów, Ignacy Łukasiewicz i Jan {Zeh|Ceh}.",
+  "Szukają w ropie naftowej substancji przydatnych w aptece, a przy okazji uzyskują coś znacznie cenniejszego.",
+  "Otrzymana w ten sposób nafta paliła się jasnym, równym płomieniem i nie kopciła tak jak wcześniejsze oleje.",
+  "Brakowało tylko lampy, bo w zwykłej lampie olejowej nafta paliła się niebezpiecznie.",
+  "Lampę według wskazówek Łukasiewicza wykonał lwowski blacharz Adam Bratkowski.",
+]
+
+[[passages]]
+heading = "Nocna operacja"
+chapter = "Lampa naftowa"
+sentences = [
+  "Najsłynniejsza data w tej historii to {31 lipca 1853|trzydziesty pierwszy lipca tysiąc osiemset pięćdziesiątego trzeciego} roku.",
+  "Do apteki przychodzi posłaniec ze szpitala, bo chirurg Zaorski musi nocą operować pacjenta.",
+  "Lampy Łukasiewicza oświetlają salę i operacja kończy się powodzeniem.",
+  "Kto wie, dlaczego nie można było po prostu zapalić świec?",
+  "Tak, przy świecach chirurg widziałby niewiele, a lampa naftowa dawała dużo jaśniejsze i równe światło.",
+  "Szpital szybko zamówił kolejne lampy i zapas nafty.",
+]
+answer = "Bo było za ciemno."
+
+[[passages]]
+heading = "Kopalnia w Bóbrce"
+chapter = "Lampa naftowa"
+sentences = [
+  "Łukasiewicz zrozumiał, że nafty będzie potrzeba coraz więcej.",
+  "W {1854|tysiąc osiemset pięćdziesiątym czwartym} roku uruchomił ze wspólnikami kopalnię ropy naftowej w Bóbrce koło Krosna.",
+  "Jednym ze wspólników był Tytus Trzecieski, ziemianin, który dał pieniądze na pierwsze szyby.",
+  "Ropę wydobywano z ręcznie kopanych studni, głębokich na kilkadziesiąt metrów.",
+  "Kilka lat później powstała destylarnia w Ulaszowicach pod Jasłem.",
+  "Dzisiaj w Bóbrce działa muzeum przemysłu naftowego i warto tam pojechać, choćby na jeden dzień.",
+]
+
+[[passages]]
+heading = "Gaz świetlny"
+chapter = "Gaz i łuk elektryczny"
+sentences = [
+  "Nafta nie była jedyną nowością tamtego czasu.",
+  "W dużych miastach od początku dziewiętnastego wieku palono już gaz świetlny.",
+  "Otrzymywano go w gazowniach z węgla kamiennego podgrzewanego bez dostępu powietrza.",
+  "Szkocki inżynier William {Murdoch|Merdok} oświetlił w ten sposób własny dom już pod koniec osiemnastego wieku.",
+  "Gaz rozprowadzano rurami, więc lampa gazowa nadawała się do miast, ale nie na wieś.",
+]
+
+[[passages]]
+heading = "Łuk elektryczny"
+chapter = "Gaz i łuk elektryczny"
+sentences = [
+  "Równolegle badano światło elektryczne.",
+  "Humphry {Davy|Dejwi} pokazał w {Royal Institution|Rojal Institiuszyn} łuk elektryczny między dwiema elektrodami węglowymi.",
+  "Łuk świecił oślepiająco, ale elektrody szybko się wypalały i trzeba było ciągle zmniejszać odstęp między nimi.",
+  "Paweł Jabłoczkow wpadł na pomysł, żeby ustawić elektrody równolegle, jedną obok drugiej, i rozdzielić je warstwą kaolinu.",
+  "Jego świece oświetliły w {1878|tysiąc osiemset siedemdziesiątym ósmym} roku jedną z głównych ulic Paryża.",
+]
+
+[[passages]]
+heading = "Latarnicy"
+sentences = [
+  "Pozwolę sobie na małą dygresję.",
+  "Każdą latarnię gazową trzeba było co wieczór zapalić i co rano zgasić.",
+  "Robili to latarnicy, którzy chodzili po mieście z długą tyczką i drabiną.",
+  "Mój dziadek opowiadał, że w jego mieście ostatni latarnik pracował jeszcze po wojnie.",
+  "W niektórych miastach latarnicy wrócili dziś na ulice, ale już tylko jako atrakcja dla turystów.",
+]
+
+[[passages]]
+heading = "Swan w Anglii"
+chapter = "Żarówka z włóknem węglowym"
+sentences = [
+  "Wracamy do skryptu, do żarówki.",
+  "Żarówka świeci dzięki włóknu rozgrzanemu przepływającym prądem do białości.",
+  "Cała trudność polega na tym, żeby włókno nie spaliło się w ciągu kilku sekund.",
+  "W Anglii od lat pracował nad tym Joseph {Swan|Słon}, chemik z {Newcastle|Niukasl}.",
+  "Na przełomie lat {1878 i 1879|tysiąc osiemset siedemdziesiątego ósmego i siedemdziesiątego dziewiątego} pokazywał publicznie żarówkę z włóknem węglowym.",
+  "Jego dom w {Gateshead|Gejtshed} był podobno pierwszym domem oświetlonym żarówkami.",
+]
+
+[[passages]]
+heading = "Edison w Menlo Park"
+chapter = "Żarówka z włóknem węglowym"
+sentences = [
+  "W tym samym czasie w Ameryce działał Thomas {Edison|Edison}.",
+  "W laboratorium w {Menlo Park|Menlo Park} zatrudniał kilkudziesięciu ludzi i nazywał je fabryką wynalazków.",
+  "Zespół przetestował tysiące materiałów na włókno, od nici bawełnianej po podobno włosy z brody.",
+  "Zwęglona nić bawełniana świeciła w październiku {1879|tysiąc osiemset siedemdziesiątego dziewiątego} roku przez kilkanaście godzin.",
+  "Później najlepsze okazało się zwęglone włókno bambusa, które wytrzymywało ponad tysiąc godzin.",
+  "Edison nie wymyślił więc żarówki, ale zrobił z niej produkt, który dało się sprzedać razem z całą instalacją.",
+]
+
+[[passages]]
+heading = "Kto był pierwszy"
+chapter = "Żarówka z włóknem węglowym"
+sentences = [
+  "Kto zatem wynalazł żarówkę?",
+  "Tak odpowiada większość, ale sprawa jest bardziej skomplikowana.",
+  "W Wielkiej Brytanii obaj wynalazcy zaczęli spór patentowy, który zakończyli w zaskakujący sposób.",
+  "W {1883|tysiąc osiemset osiemdziesiątym trzecim} roku założyli wspólną spółkę o nazwie Ediswan.",
+  "Jeszcze wcześniej lampę z prętem węglowym opatentował w Rosji Aleksandr Łodygin.",
+  "Takich poprzedników było zresztą kilkunastu, tylko ich lampy świeciły zbyt krótko.",
+]
+answer = "Edison?"
+
+[[passages]]
+heading = "Lewis Latimer"
+chapter = "Żarówka z włóknem węglowym"
+sentences = [
+  "Chcę wspomnieć jeszcze o jednej postaci, o której skrypt mówi tylko jednym zdaniem.",
+  "Lewis {Latimer|Latimer} był synem zbiegłych niewolników i sam nauczył się rysunku technicznego.",
+  "Opracował metodę wytwarzania trwalszych włókien węglowych, a później pracował dla firmy Edisona.",
+  "Rysował też dokumentację do patentu telefonu Bella, ale o telefonie opowiem na trzecim wykładzie.",
+]
+
+[[passages]]
+heading = "Wolfram"
+chapter = "Włókno wolframowe"
+sentences = [
+  "Włókna węglowe były kruche i z czasem przyciemniały bańkę.",
+  "Rozwiązaniem okazał się wolfram, metal o najwyższej temperaturze topnienia, ponad {3400|trzy tysiące czterysta} stopni.",
+  "W {1904|tysiąc dziewięćset czwartym} roku Aleksander Just i Franjo Hanaman opatentowali żarówkę z włóknem wolframowym.",
+  "Pierwsze takie włókna łamały się przy byle wstrząsie, bo wolfram jest bardzo kruchy.",
+  "Dopiero William {Coolidge|Kulidż} w laboratorium {General Electric|Dżeneral Elektrik} opracował metodę ciągnienia cienkiego drutu wolframowego.",
+]
+
+[[passages]]
+heading = "Gaz w bańce"
+chapter = "Włókno wolframowe"
+sentences = [
+  "Ostatni krok zrobił Irving {Langmuir|Lengmiur}, który później dostał Nagrodę Nobla z chemii.",
+  "Zauważył, że w próżni rozgrzany wolfram paruje i osadza się na szkle.",
+  "Wypełnił więc bańkę gazem obojętnym, a włókno zwinął w spiralę, żeby oddawało mniej ciepła.",
+  "Tak zbudowane żarówki stosowano powszechnie przez cały dwudziesty wiek.",
+  "Dopiero niedawno wyparły je świetlówki i diody, bo zwykła żarówka zamienia na światło tylko kilka procent energii.",
+]
+
+[[passages]]
+heading = "Powrót do nafty"
+chapter = "Lampa naftowa"
+sentences = [
+  "Wróćmy jeszcze na chwilę do Łukasiewicza, bo zapomniałem o jednej rzeczy.",
+  "Nie dbał o to, żeby zarobić na samej lampie, i szybko pojawiły się jej kopie.",
+  "Zyski z kopalni przeznaczał między innymi na budowę dróg i szkół w okolicy.",
+  "Nie bez powodu nazywa się go ojcem polskiego przemysłu naftowego.",
+]
+
+[[passages]]
+heading = "Podsumowanie"
+sentences = [
+  "Podsumujmy.",
+  "Dzisiaj przeszliśmy od nafty przez gaz i łuk elektryczny do żarówki z włóknem wolframowym.",
+  "Żarówka sama w sobie nic jednak nie daje, jeśli w domu nie ma prądu.",
+  "Dlatego na następnym wykładzie zajmiemy się elektrowniami i sporem o to, czy prąd ma być stały, czy przemienny.",
+  "Dziękuję państwu, do zobaczenia za tydzień.",
+]
+
+[terms]
+"Łukasiewicz" = "farmaceuta, twórca lampy naftowej"
+"Bratkowski" = "blacharz, wykonawca pierwszej lampy naftowej"
+"Zaorski" = "chirurg, operował przy lampie naftowej"
+"Bóbrka" = "miejsce jednej z pierwszych kopalń ropy naftowej"
+"Trzecieski" = "wspólnik Łukasiewicza"
+"Murdoch" = "inżynier, pionier oświetlenia gazowego"
+"Davy" = "chemik, pokazał łuk elektryczny"
+"Jabłoczkow" = "twórca świecy łukowej"
+"Swan" = "chemik, twórca żarówki z włóknem węglowym"
+"Menlo Park" = "laboratorium Edisona"
+"Ediswan" = "wspólna spółka Edisona i Swana"
+"Łodygin" = "rosyjski twórca lampy z prętem węglowym"
+"Latimer" = "twórca metody wytwarzania trwalszych włókien węglowych"
+"Hanaman" = "współtwórca żarówki z włóknem wolframowym"
+"Coolidge" = "twórca metody ciągnienia drutu wolframowego"
+"Langmuir" = "wypełnił bańkę żarówki gazem obojętnym"
+"kaolin" = "glinka rozdzielająca elektrody świecy Jabłoczkowa"
+"gaz świetlny" = "gaz z węgla kamiennego do oświetlenia ulic"
+
+[[queries]]
+type = "term"
+text = "lampa naftowa"
+from = "Pierwszy temat ze skryptu"
+to = "blacharz Adam Bratkowski"
+
+[[queries]]
+type = "term"
+text = "świeca Jabłoczkowa"
+from = "Paweł Jabłoczkow wpadł"
+to = "głównych ulic Paryża"
+
+[[queries]]
+type = "term"
+text = "włókno wolframowe"
+from = "Rozwiązaniem okazał się wolfram"
+to = "ciągnienia cienkiego drutu"
+
+[[queries]]
+type = "name"
+text = "Łukasiewicz i Zeh"
+from = "Pracuje w niej dwóch"
+to = "Pracuje w niej dwóch"
+
+[[queries]]
+type = "name"
+text = "Lewis Latimer"
+from = "synem zbiegłych niewolników"
+to = "Rysował też dokumentację"
+
+[[queries]]
+type = "name"
+text = "Langmuir"
+from = "Ostatni krok zrobił"
+to = "zwinął w spiralę"
+
+[[queries]]
+type = "phrase"
+text = "fabryka wynalazków"
+from = "nazywał je fabryką wynalazków"
+to = "nazywał je fabryką wynalazków"
+
+[[queries]]
+type = "phrase"
+text = "operacja przy lampie naftowej"
+from = "Najsłynniejsza data"
+to = "Szpital szybko zamówił"
+
+[[queries]]
+type = "descriptive"
+text = "dlaczego gaz świetlny nie nadawał się na wieś"
+from = "Gaz rozprowadzano rurami"
+to = "Gaz rozprowadzano rurami"
+
+[[queries]]
+type = "descriptive"
+text = "kto zapalał latarnie gazowe"
+from = "Każdą latarnię gazową"
+to = "ostatni latarnik"
+
+[[queries]]
+type = "descriptive"
+text = "dlaczego zwykłe żarówki zastąpiono innymi źródłami światła"
+from = "Dopiero niedawno wyparły"
+to = "Dopiero niedawno wyparły"

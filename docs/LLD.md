@@ -2306,11 +2306,12 @@ queries:
 
 ## 13. Synthetic lecture set (`tools/dataset`) `[implemented]`
 
-Dev machine only (ADR-0019). Builds short Polish lectures with exact reference transcripts, PDF scripts and labelled queries. The code and the lecture texts are in git; the built set is not: it is the asset of the GitHub release `testdata-v<N>`. `ard.*` never imports `tools` (§12). The tool has no tests of its own (ADR-0012). Published: `testdata-v1` (2026-12-14, 15.7 MB).
+Dev machine only (ADR-0019). Builds short Polish lectures with exact reference transcripts, PDF scripts and labelled queries. The code and the lecture texts are in git; the built set is not: it is the asset of the GitHub release `testdata-v<N>`. `ard.*` never imports `tools` (§12). The tool has no tests of its own (ADR-0012). Published: `testdata-v1` (2026-12-14, 15.7 MB). `testdata-v2` (M2 S15, ADR-0038) is in progress: it holds v1 unchanged plus sessions with a shared session script.
 
 ### 13.1 Content
 
-- **Six lectures of about 5 minutes in four sessions:** databases (2), electrical engineering (2), biology (1), medicine (1). The texts are invented, so are the people in them, except for names that belong to general knowledge (units, laws). Nothing comes from client sources (ADR-0011).
+- **v1: six lectures of about 5 minutes in four sessions:** databases (2), electrical engineering (2), biology (1), medicine (1); a PDF per lecture that repeats it word for word.
+- **v2 adds three sessions of three lectures of about 8–10 minutes** (history of technology, medicine, law; rich in names and terms) with **one session script** each (`scripts/*.toml`): a continuous text with chapters, shorter than the lectures. The lectures say more than the script (greetings, digressions, stories it does not hold), read a few of its sentences word for word and return to an earlier chapter once. Every passage of such a lecture names the script chapter it talks about (`chapter`), or none. The texts are invented, so are the people in them, except for names that belong to general knowledge (units, laws). Nothing comes from client sources (ADR-0011).
 - **Voices:** Piper `pl_PL-darkman-medium` and `pl_PL-mc_speech-medium`, for the lecturer and for the audience. Only the files retrained in December 2026 from the CC0 base voice `rdh`: the older files of the same names come from the voice `lessac`, whose data is licensed for research only. **Sounds:** synthesized, or CC0 clips listed with their source in `sources.toml`.
 - **Disturbances last through the whole recording:** an event every 4–9 s (coughs, knocks, whispers, chairs, laughter), a tempo factor of 0.78–1.28 and a microphone distance of 5 cm–1 m drawn for every sentence, a slow change of loudness inside it, room noise.
 - **Formats:** AVI with MP3 of a constant and a variable bit rate and with PCM; one file without an index. A damaged file is not part of the set: a test damages a copy.
@@ -2326,11 +2327,13 @@ tools/dataset/
 ├── build.py         # speech, timeline, AVI, PDF, reference files
 ├── publish.py       # archive, GitHub release, tests/dataset.toml, download
 ├── sources.toml     # voices and clips: URL, licence, SHA-256
+├── scripts/*.toml   # session scripts shared by the lectures of a session (v2)
 ├── README.md
 └── lectures/*.toml
 ```
 
 - The tool downloads nothing. The voices and clips are fetched by hand from the addresses in `sources.toml` into one folder, and a file with another SHA-256 is refused.
+- `build --base DIR` copies an earlier built set unchanged (each file checked against its manifest) and builds only the lectures it does not hold; the queries are merged.
 - **`{written|spoken}`** in a sentence separates the spelling of the transcript and the PDF from what is read to the voice (`{230 V|dwieście trzydzieści woltów}`).
 - A query names the passage it looks for by the first and the last sentence of the range (a fragment that occurs in exactly one sentence); the times come from the timeline.
 - One question of a passage can get an `answer` from the audience, heard from afar; it is part of the reference.
@@ -2340,14 +2343,15 @@ tools/dataset/
 
 ```
 root/<session>/*.avi, skrypt_*.pdf      # a source folder as the application expects it
-reference/<session>/<lecture>.json      # {"rel_path", "duration_s", "sentences": [{"start_s", "end_s", "text", "spoken", "speaker": "lecturer" | "audience"}], "events": […]}
+reference/<session>/<lecture>.json      # {"rel_path", "duration_s", "sentences": [{"start_s", "end_s", "text", "spoken", "speaker": "lecturer" | "audience", "chapter"}], "events": […], "terms": […]}
 reference/queries.yaml                  # the format of §12.2 (written as JSON, which is valid YAML)
 LICENSE.txt, manifest.json              # licence and sources; SHA-256 of every other file
 ```
 
 - `source` of the queries is `synthetic`. About ten per lecture, of every type.
 - The fake ASR of the end-to-end test (S13) replays `sentences`.
-- The PDF holds the text of the lecture in headings and paragraphs, and a glossary of its terms.
+- The PDF holds the text of the lecture in headings and paragraphs, and a glossary of its terms. A session with a session script has only that script (`skrypt_<session>.pdf`): numbered chapters in justified paragraphs, a running header and "Strona N z M" on every page.
+- v2 only: `chapter` of a sentence is the heading of the script chapter (`null` outside the script); `terms` are the names and terms of the lecture, for the Term Error Rate.
 
 ### 13.4 Publishing
 
@@ -2447,3 +2451,4 @@ Dev machine only, for real recordings (HLD §8.6, ADR-0011, ADR-0017). The devel
 | 2026-12-14 | M2 S12: set published as `testdata-v1`; §10.6 download with a cache in CI; §13.4 `tests/integration/test_dataset.py` |
 | 2026-12-14 | M2 S14: §14 new, `tools/media_check.py` (copies of recordings with subtitles, technical report) |
 | 2026-12-15 | §6.2 script guidance designed: passages, alignment in time, second pass, post-correction against the aligned passage (ADR-0038) |
+| 2026-12-15 | §13 `testdata-v2` in progress: session scripts, `chapter` and `terms` in the reference, `build --base` (M2 S15, ADR-0038) |
