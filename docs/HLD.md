@@ -3,7 +3,7 @@
 
 | | |
 |---|---|
-| Version | 0.42 (draft) |
+| Version | 0.43 (draft) |
 | Date | 2026-12-15 |
 | Platform | One application, **Audio Retrieval Desktop (ARD)**, **installed on Linux x64 and Windows 10/11 x64** (equal target platforms). Development happens on Linux first, then the Windows version is verified and polished (§13). Machines: Linux (dev: indexing + tests) and Windows (client: mainly search). Both machines: Lenovo Legion, RTX 3060 Laptop 6 GB, different NVIDIA driver versions; CPU fallback |
 
@@ -29,7 +29,7 @@ A desktop application for searching information spoken in Polish-language video 
 | R6b | **Fast database migration** between computers in both directions: full copy (replace) or merge without losing work done on the other machine (§6.6) |
 | R7 | Ingestion is started **manually** |
 | R7a | During and after every ingestion stage (transcription, chunking, embedding) the app **lists the recordings that failed** in the run, with the reason in Polish; the list stays available after the run, with reprocessing of the failed recordings (ADR-0027); a temporary failure (missing file, not enough RAM) keeps the recording in the queue for the next run (ADR-0033) |
-| R8 | The session script (one PDF/DOCX/TXT file with `skrypt` in its name, inside the session folder) and the optional `glossary.txt` are used to improve transcription quality: the script is aligned in time with each recording and guides a second transcription pass (ADR-0022, ADR-0038) |
+| R8 | The session script (one PDF/DOCX/TXT file with `skrypt` in its name, inside the session folder), the text of the slides visible in the recording and the optional `glossary.txt` are used to improve transcription quality: the script is aligned in time with each recording (by speech and by slide text) and guides a second transcription pass; both sources can be switched off in the settings (ADR-0022, ADR-0038, ADR-0039) |
 | R9 | Search GUI: query field, result list, session filter, configurable N, built-in player, full transcript view |
 | R5a | `root-folder` is chosen in the GUI with a **„Wybierz folder źródłowy”** (*Choose source folder*) button (system folder dialog) and remembered in the configuration |
 | R11 | **Exclusive modes:** ingestion and retrieval never run at the same time, and memory (VRAM/RAM) only ever holds the models of one mode. Ingestion models are loaded only after clicking **„Uruchom indeksowanie”** (*Start indexing*), after the retrieval models have been released; when ingestion ends, the reverse happens (§2.1). Enforced in the GUI (ADR-0036) |
@@ -46,7 +46,7 @@ A desktop application for searching information spoken in Polish-language video 
 - Automatic folder watching (watcher).
 - Real-time database synchronization (network, cloud); migration happens through a file (USB drive / network share).
 - Exporting search results.
-- Searching inside PDF content (PDFs only support transcription, see §11).
+- Searching inside PDF content or slide text (PDFs and slides only support transcription, see §11).
 - Answer generation by an LLM (RAG with synthesis); the system returns source fragments.
 
 ## 2. Overall architecture
@@ -94,7 +94,7 @@ So that every stage has the full 6 GB of VRAM available (largest possible `batch
 | Mode | Loaded models | Available in the GUI |
 |---|---|---|
 | **Search** (default) | embedding (ONNX) + reranker (ONNX), ~2.7 GB VRAM (fp16, measured in M0 and M2) | Search, player, transcript, browsing and scanning the recording list, glossary editing, database export/import |
-| **Indexing** | stage A: Whisper (~4.6 GB at batch size 2, ADR-0013); stage B: embedding (~1.5 GB typically, ~2.1 GB with a full batch of the longest texts). Never both at once | Progress, logs, **„Przerwij”** (*Stop*); search disabled |
+| **Indexing** | stage A: Whisper (~4.6 GB at batch size 2, ADR-0013), plus the slide OCR model on the CPU (ADR-0039); stage B: embedding (~1.5 GB typically, ~2.1 GB with a full batch of the longest texts). Never both at once | Progress, logs, **„Przerwij”** (*Stop*); search disabled |
 
 ```
             application start
@@ -171,6 +171,7 @@ Indexing runs in a **separate worker process** (`multiprocessing`, `spawn` start
 | Database | SQLite (WAL) + FTS5 + the `sqlite-vec` extension | One file, no server, easy copying; ~50k chunks for 500 h → brute-force KNN in ~0.1 s (measured in M0) |
 | Polish lemmatization | Morfeusz 2 (`morfeusz2`, SGJP dictionary, BSD) | Dictionary lemmas for Polish inflection in BM25; binary wheels for Linux and Windows; fast (ADR-0028) |
 | PDF | `pypdfium2` (PDFium, Apache-2.0 / BSD) | Fast and accurate text extraction; license compatible with distribution (ADR-0006) |
+| Slide OCR | Chosen in M2 by a spike (EasyOCR, RapidOCR, OnnxTR), on the CPU (ADR-0039) | Reads the slides filmed in the recordings; commercial-use licence (ADR-0037), packaged without PyTorch |
 | Polish word frequency | `wordfreq` | Telling technical terms apart from common words |
 | Fuzzy matching | `rapidfuzz` | Post-correction of terms (optional) |
 | Packaging (shared) | PyInstaller (onedir), one `ard.spec` file with per-OS sections | Same build process on both platforms |
@@ -269,8 +270,10 @@ STAGE A: transcription (only Whisper loaded), for every `pending` recording:
      in parts if too long (ADR-0032)
      one recording at a time (ADR-0034)
   3. ASR faster-whisper (BatchedInferencePipeline, VAD, word_timestamps)    ~5-10 min / 1.5 h
-     with a session script: align the transcript with the script passages,
-     then a second pass guided by them (ADR-0038)                           x2
+     with slide OCR: read sampled video frames on the CPU (ADR-0039)
+     with a script and/or slides: build prompts per stretch (script passage
+     aligned by speech and slide text; slide terms without a script),
+     then a second pass with them (ADR-0038, ADR-0039)                       x2
   4. Post-processing: hallucination filter, (optional) term correction      §6.3
   5. Write segments, status `transcribed`, release the audio buffer
 → release Whisper
@@ -674,6 +677,11 @@ Decisions about models and parameters (embedding, reranker, chunk size, overlap,
 - **Pass 2:** every aligned stretch is transcribed again; `hotwords` take the `glossary.txt` terms and the rarest terms of its passage and the neighbouring ones, and `initial_prompt` a sentence of the passage in the lecture's style. Its result replaces pass 1 for that stretch; stretches without a passage, or with a weak match, keep pass 1.
 - Stage A takes about twice as long for a session with a script (user decision).
 
+**Slide text (ADR-0039):** during pass 1, frames sampled every few seconds are read by an OCR model on the CPU (frames that barely change are skipped), giving the slide text per stretch.
+- **With a script:** the slide text is a second alignment signal, weighted above the speech; Whisper still gets the text of the aligned script passage, never the slide text.
+- **Without a script:** the names and terms read from the slides of a stretch (rare words, capitalized words, acronyms; OCR noise dropped) become its `hotwords` in pass 2, which then covers only the stretches with a readable slide.
+- **Settings:** `ingest.script_guidance` and `ingest.slide_ocr` in `config.toml`, both on by default; with both off, stage A makes one pass as before. They are part of `glossary_hash`.
+
 **Post-correction (optional, enabled by default in conservative mode):**
 - Transcript words with a low `probability` (from word timestamps) are fuzzy-matched (`rapidfuzz`, normalized distance that accounts for Polish characters) against the glossary terms; with a script, only against the terms of the aligned passage (ADR-0038).
 - A replacement happens only with high similarity (≥ 0.9) and low ASR confidence (< 0.5). The replacement must be a **surface form** of the term with the same stem as the transcript word, never just the base form, so inflection is preserved; without a suitable form the word stays unchanged (ADR-0007). The original word stays in `words_json`, so the correction can be reviewed and undone.
@@ -684,6 +692,7 @@ Decisions about models and parameters (embedding, reranker, chunk size, overlap,
 
 | Risk | Impact | Mitigation |
 |---|---|---|
+| Slides unreadable (far, skewed, blurred) or misread by OCR | No help, or wrong passage / wrong prompt terms | OCR is only a second signal next to the speech; weak matches keep pass 1; without a script only words that look like terms are used; measured on near and far slides of `testdata-v2` and checked by eye on client recordings |
 | Whisper hallucinations in silence / loops in long recordings | Junk chunks, false hits | VAD, `condition_on_previous_text=False`, no_speech/logprob/repetition filter, list of known hallucinations |
 | Polish inflection in BM25 | Lower recall for lexical queries | Morfeusz 2 lemmas plus surface forms (ADR-0028); hybrid with dense; evaluation |
 | Packaging CUDA/cuDNN with PyInstaller | GPU startup failure | Bundled libraries from the pip `nvidia-*` wheels (`.so` in the AppImage, `.dll` on Windows), test on a clean system (VM + physical laptop), automatic CPU fallback with a message |
@@ -713,7 +722,7 @@ Decisions about models and parameters (embedding, reranker, chunk size, overlap,
 | M0 | Technical spike on Linux: PyAV + faster-whisper GPU + ONNX embedding + sqlite-vec + QMediaPlayer; tests on **generated AVI files** of the typical kinds (codecs, timestamp sync, seeking; the client's real files are deferred, ADR-0017); measuring VRAM and speed to fix the default parameters (ADR-0013); choosing the CUDA runtime (ADR-0016). Plus a short smoke test of the PyInstaller package in the Windows VM (start, CPU fallback, AVI playback, and **CUDA on the RTX 3060**, ADR-0018) to rule out blockers early | Confirmation that the stack works on the RTX 3060 and that there are no blockers for Windows |
 | M1 | `ard.core`: DB schema, configuration, paths, models, `platform` layer; CI `pytest` on Linux + Windows (CPU) | Library with tests on both systems |
 | M1a | Release pipeline (ADR-0020): `release` workflow (ADR-0009), `build/ard.spec`, AppImage on Ubuntu and Inno Setup installer on Windows built in GitHub Actions, test installers for pull requests into `main` | Every release carries both installers |
-| M2 | Ingestion CLI (`ard ingest`): scan → audio → ASR → chunking → embedding → DB; synthetic lecture set for CI (ADR-0019); transcription guided by the session script aligned in time (ADR-0038) | Indexed test set |
+| M2 | Ingestion CLI (`ard ingest`): scan → audio → ASR → chunking → embedding → DB; synthetic lecture set for CI (ADR-0019); transcription guided by the session script aligned in time (ADR-0038) and by the slide text (OCR, ADR-0039) | Indexed test set |
 | M3 | Retrieval CLI (`ard search`) + evaluation (§10), choice of models and parameters | Quality report, frozen parameters |
 | M4 | DOCX scripts (library chosen); Term Error Rate on the client's material; comparing Whisper `int8_float16` (batch 8) with float16 (ADR-0013); the PDF script guidance itself moved to M2 (ADR-0038) | Decision on the default settings |
 | M5 | Main window (shared bar, tabs) + „Wyszukiwanie” tab (results, filter, player, transcript) | Working search in the GUI |

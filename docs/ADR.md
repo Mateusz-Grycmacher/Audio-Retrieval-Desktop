@@ -50,6 +50,7 @@ Rules:
 | [ADR-0036](#adr-0036-exclusive-modes-are-enforced-in-the-gui-only) | Exclusive modes are enforced in the GUI only | Accepted | 2026-12-14 |
 | [ADR-0037](#adr-0037-only-models-licensed-for-commercial-use) | Only models licensed for commercial use | Accepted | 2026-12-14 |
 | [ADR-0038](#adr-0038-transcription-guided-by-the-session-script-aligned-in-time) | Transcription guided by the session script aligned in time | Accepted | 2026-12-15 |
+| [ADR-0039](#adr-0039-slide-ocr-as-an-extra-alignment-signal) | Slide OCR as an extra alignment signal | Accepted | 2026-12-15 |
 
 ---
 
@@ -871,3 +872,27 @@ When a session has a script, every recording is transcribed twice. The first pas
 - A script that does not match the recordings must not do harm: stretches without a good match keep the first pass.
 - The effect is measured on a new synthetic set with several lectures per session and one shared script written differently from the lectures (`testdata-v2`, reviewed by the user), counting words repaired and words broken, and on the client's recordings by eye (subtitles before and after, `tools/media_check.py`).
 - M4 keeps the DOCX library and the comparison of `int8_float16`; the glossary editing in the GUI stays in M6.
+
+## ADR-0039: Slide OCR as an extra alignment signal
+
+Status: Accepted · Date: 2026-12-15 · Supersedes: —
+Affects: HLD §1.2, §2.1, §3, §6.1, §11, §12, §13 (M2); requirement R8
+
+### Context
+ADR-0038 aligns the session script with a recording by comparing it with the first-pass transcript, whose errors are exactly the names and terms the script should repair. In the client's recordings a projector is usually visible: filmed by a camera, sometimes close, sometimes from afar or from the side, mostly readable enough for text recognition. The text of a slide is much closer to the script than the speech is, and it names the terms the lecturer is talking about.
+
+### Decision
+Stage A reads the text of slides from sampled video frames (OCR) during the first pass, on the CPU, in the same worker process, so the GPU still holds only Whisper. From the first-pass transcript, the slide text and the script it builds a set of prompts per stretch, and the second pass transcribes the recording again with them. With a session script, the slide text is a second signal for the alignment (weighted above the speech), and Whisper is prompted with the text of the aligned script passage, never with the slide text. Without a script, Whisper is prompted with the names and terms read from the slides of the stretch. Two settings in `config.toml`, `ingest.script_guidance` and `ingest.slide_ocr` (both on by default), switch the two sources; with both off, stage A makes one pass. The OCR engine is chosen in a spike (EasyOCR, RapidOCR, OnnxTR; Tesseract only if all of them fail), by quality on Polish slides filmed from afar, CPU time, size, packaging without PyTorch, and a licence that allows commercial use (ADR-0037). The guidance by speech (ADR-0038) is built and measured first; OCR follows as a separate step with its own measurement.
+
+### Alternatives considered
+- Alignment by speech alone (ADR-0038): kept, as the fallback where no slide is visible, but weaker where the transcript is wrong.
+- OCR instead of the alignment by speech: recordings without a visible slide would get no help from the script.
+- Slide text as Whisper's prompt also when a script exists: OCR errors would reach Whisper; the script text is clean.
+- OCR on the GPU: it would compete with Whisper for 6 GB of VRAM (§2.1).
+- Indexing the slide text for search: out of scope; slides only help the transcription, like the script.
+
+### Consequences
+- Stage A also decodes video frames and runs an OCR model on the CPU; its time is measured, and frames that barely change are skipped.
+- A new model in the offline pack (M7) and a new dependency, chosen after the spike and the licence check, with the user.
+- The synthetic set `testdata-v2` gets slides with text, filmed from near and far and sometimes not visible, with their times in the reference, so that the OCR can be measured.
+- The two settings are part of `glossary_hash`: recordings indexed with other settings can be found and reprocessed by the user.
