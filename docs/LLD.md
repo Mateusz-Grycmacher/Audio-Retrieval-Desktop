@@ -2306,7 +2306,7 @@ queries:
 
 ## 13. Synthetic lecture set (`tools/dataset`) `[implemented]`
 
-Dev machine only (ADR-0019). Builds short Polish lectures with exact reference transcripts, PDF scripts and labelled queries. The code and the lecture texts are in git; the built set is not: it is the asset of the GitHub release `testdata-v<N>`. `ard.*` never imports `tools` (§12). The tool has no tests of its own (ADR-0012). Published: `testdata-v1` (2026-12-14, 15.7 MB). `testdata-v2` (M2 S15, ADR-0038) is in progress: it holds v1 unchanged plus sessions with a shared session script.
+Dev machine only (ADR-0019). Builds short Polish lectures with exact reference transcripts, PDF scripts and labelled queries. The code and the lecture texts are in git; the built set is not: it is the asset of the GitHub release `testdata-v<N>`. `ard.*` never imports `tools` (§12). The tool has no tests of its own (ADR-0012). Published: `testdata-v1` (2026-12-14, 15.7 MB) and `testdata-v2` (2026-12-15, 39.4 MB; M2 S15, ADR-0038, ADR-0039): v1 unchanged plus three sessions with a shared session script and filmed slides. Tests and CI use v2.
 
 ### 13.1 Content
 
@@ -2457,3 +2457,4 @@ Dev machine only, for real recordings (HLD §8.6, ADR-0011, ADR-0017). The devel
 | 2026-12-15 | §13 `testdata-v2` in progress: session scripts, `chapter` and `terms` in the reference, `build --base` (M2 S15, ADR-0038) |
 | 2026-12-15 | §6.2 `align` takes the slide text per window as a second signal (ADR-0039) |
 | 2026-12-15 | §13 v2 slides with text in three camera views and `slides` in the reference (ADR-0039) |
+| 2026-12-15 | §13 `testdata-v2` published and used in CI |
