@@ -1,0 +1,219 @@
+# Invented lecture (LLD §13.1). `{written|spoken}`: spelling of the transcript | words for the voice.
+# `chapter`: the chapter of the session script the passage talks about (ADR-0038); none: not in it.
+session = "Historia prawa"
+file = "Wykład 01 - prawo rzymskie.avi"
+title = "Prawo rzymskie"
+voice = "darkman"
+seed = 121
+audio = "mp3_cbr"
+index = true
+
+[[passages]]
+heading = "Powitanie"
+sentences = [
+  "Dzień dobry, proszę wyciszyć telefony.",
+  "Przez trzy wykłady przejdziemy od starożytnego Rzymu do kodeksów, które obowiązują dzisiaj.",
+  "Wielu z państwa pyta, po co prawnikowi łacina i Rzym sprzed dwóch tysięcy lat.",
+  "Odpowiedź jest prosta: duża część pojęć z kodeksu cywilnego pochodzi właśnie stamtąd.",
+]
+
+[[passages]]
+heading = "Decemwirowie"
+chapter = "Ustawa XII tablic"
+sentences = [
+  "Zaczynamy w połowie piątego wieku przed naszą erą.",
+  "Plebejusze skarżyli się, że prawo znają tylko patrycjuszowscy kapłani i urzędnicy, którzy mogą je dowolnie tłumaczyć.",
+  "Po długich sporach powołano komisję dziesięciu mężów, czyli decemwirów, która spisała prawo na tablicach.",
+  "Tak powstała Ustawa {XII|dwunastu} tablic, wystawiona na Forum, żeby każdy mógł ją przeczytać.",
+  "Tekst ustawy nie zachował się; znamy go z cytatów u późniejszych autorów.",
+]
+
+[[passages]]
+heading = "Przepisy dwunastu tablic"
+chapter = "Ustawa XII tablic"
+sentences = [
+  "Niektóre przepisy brzmią dla nas surowo.",
+  "Wierzyciel mógł zakuć niewypłacalnego dłużnika w kajdany, a po pewnym czasie nawet sprzedać go w niewolę za Tybrem.",
+  "Były też przepisy bardzo praktyczne, na przykład o owocach, które spadają z drzewa na działkę sąsiada.",
+  "Cyceron wspominał, że jako chłopiec uczył się tej ustawy na pamięć, jak wierszyka.",
+]
+
+[[passages]]
+heading = "Gajusz"
+chapter = "Gajusz i jego Instytucje"
+sentences = [
+  "Przeskakujemy o sześćset lat.",
+  "Około {160|sto sześćdziesiątego} roku naszej ery prawnik znany tylko jako Gajusz napisał podręcznik zwany Instytucjami.",
+  "O samym Gajuszu nie wiemy prawie nic, nie znamy nawet jego pełnego imienia.",
+  "Materiał podzielił na prawo dotyczące osób, rzeczy i powództw, czyli {personae, res i actiones|persone, res i akcjones}.",
+  "Ten podział widać do dziś w budowie wielu kodeksów cywilnych.",
+]
+
+[[passages]]
+heading = "Palimpsest z Werony"
+chapter = "Gajusz i jego Instytucje"
+sentences = [
+  "Instytucje Gajusza mają też niezwykłą historię odkrycia.",
+  "W {1816|tysiąc osiemset szesnastym} roku niemiecki historyk Barthold Georg {Niebuhr|Nibur} przeglądał rękopisy w bibliotece kapitulnej w Weronie.",
+  "Zauważył, że pod pismami świętego Hieronima prześwituje starszy tekst prawniczy.",
+  "Rękopis, z którego zeskrobano pierwotny tekst, żeby zapisać nowy, nazywamy palimpsestem.",
+  "Kto wie, dlaczego w średniowieczu zeskrobywano stare teksty?",
+  "Tak, pergamin był drogi, a stare księgi prawnicze wydawały się nikomu niepotrzebne.",
+]
+answer = "Bo pergamin był drogi."
+
+[[passages]]
+heading = "Klasycy"
+chapter = "Juryści okresu klasycznego"
+sentences = [
+  "Najwspanialszy okres rzymskiej nauki prawa to pierwsze wieki cesarstwa.",
+  "Najbardziej cenionymi jurystami byli Papinian, Paulus, Ulpian i Modestyn.",
+  "Ich życie nie zawsze było spokojne.",
+  "Papiniana stracono na rozkaz cesarza {Karakalli|Karakali}, podobno dlatego, że odmówił usprawiedliwienia zabójstwa jego brata.",
+  "Ulpian zginął z rąk zbuntowanych pretorianów.",
+]
+
+[[passages]]
+heading = "Ustawa o cytowaniu"
+chapter = "Juryści okresu klasycznego"
+sentences = [
+  "Pisma jurystów były tak liczne i tak często się różniły, że sędziowie nie wiedzieli, kogo słuchać.",
+  "Dlatego w {426|czterysta dwudziestym szóstym} roku wydano ustawę o cytowaniu.",
+  "Sędzia miał się opierać na pismach pięciu prawników, czterech klasyków i Gajusza.",
+  "Przy rozbieżności rozstrzygała większość, a przy równości głosów zdanie Papiniana.",
+  "Niektórzy żartują, że to pierwszy w historii algorytm do rozstrzygania sporów.",
+]
+
+[[passages]]
+heading = "Paremie"
+chapter = "Juryści okresu klasycznego"
+sentences = [
+  "Wiele zasad jurystów stosujemy do dziś.",
+  "Jedna z nich mówi, że nikt nie może przenieść na drugiego więcej praw, niż sam posiada.",
+  "Po łacinie brzmi to: {nemo plus iuris ad alium transferre potest, quam ipse habet|nemo plus juris ad alium transfere potest, kwam ipse habet}.",
+  "Jeśli ktoś sprzeda państwu cudzy rower, to co do zasady nie staniecie się jego właścicielem, choć współczesne prawo zna od tej reguły wyjątki.",
+  "Inna znana paremia to {pacta sunt servanda|pakta sunt serwanda}, czyli umów należy dotrzymywać.",
+]
+
+[[passages]]
+heading = "Łacina na egzaminie"
+sentences = [
+  "Dygresja dla tych, którzy boją się łaciny.",
+  "Na egzaminie nie będę wymagał tłumaczenia tekstów, tylko znajomości kilkunastu paremii z listy na mojej stronie.",
+  "W zeszłym roku ktoś napisał, że ta zasada o umowach oznacza, że pakty trzeba serwować, i dostał punkt za odwagę.",
+]
+
+[[passages]]
+heading = "Justynian"
+chapter = "Kodyfikacja Justyniana"
+sentences = [
+  "Ostatni temat dzisiaj to cesarz Justynian, który panował w Konstantynopolu w latach {527–565|pięćset dwadzieścia siedem do pięćset sześćdziesiąt pięć}.",
+  "Postanowił zebrać całe prawo rzymskie, które od wieków narastało bez ładu.",
+  "Pracami kierował Trybonian, minister i prawnik.",
+  "Według samego Justyniana komisja przejrzała blisko dwa tysiące ksiąg i zostawiła z nich jedną dwudziestą.",
+]
+
+[[passages]]
+heading = "Części zbioru"
+chapter = "Kodyfikacja Justyniana"
+sentences = [
+  "W latach {529–534|pięćset dwadzieścia dziewięć do pięćset trzydzieści cztery} powstały trzy części.",
+  "Kodeks zawierał konstytucje cesarskie, Digesta, zwane też Pandektami, wyciągi z pism jurystów w pięćdziesięciu księgach, a Instytucje były podręcznikiem dla studentów.",
+  "Później dodano Nowele, czyli nowe ustawy Justyniana.",
+  "Nazwę {Corpus Iuris Civilis|Korpus Juris Cywilis} nadano całości dopiero w szesnastym wieku.",
+  "Właśnie ten zbiór odkryją na nowo średniowieczni prawnicy w Bolonii, o czym opowiem za tydzień.",
+]
+
+[[passages]]
+heading = "Zakończenie"
+sentences = [
+  "Na dzisiaj tyle.",
+  "Proszę przeczytać w skrypcie rozdziały o glosatorach i komentatorach.",
+  "Dziękuję i do zobaczenia.",
+]
+
+[terms]
+"decemwirowie" = "komisja dziesięciu mężów, autorzy Ustawy XII tablic"
+"plebejusze" = "lud rzymski spoza patrycjatu"
+"Gajusz" = "autor Instytucji"
+"personae, res i actiones" = "osoby, rzeczy i powództwa"
+"Niebuhr" = "odkrywca rękopisu Instytucji Gajusza"
+"palimpsest" = "rękopis z zeskrobanym pierwotnym tekstem"
+"Papinian" = "jurysta klasyczny"
+"Ulpian" = "jurysta klasyczny"
+"Modestyn" = "jurysta klasyczny"
+"Karakalla" = "cesarz, na którego rozkaz stracono Papiniana"
+"ustawa o cytowaniu" = "ustawa z 426 roku o pismach jurystów"
+"nemo plus iuris" = "nikt nie przeniesie więcej praw, niż sam ma"
+"pacta sunt servanda" = "umów należy dotrzymywać"
+"Justynian" = "cesarz, autor kodyfikacji"
+"Trybonian" = "kierował pracami nad kodyfikacją Justyniana"
+"Digesta" = "wyciągi z pism jurystów"
+"Pandekty" = "inna nazwa Digestów"
+"Corpus Iuris Civilis" = "zbiór prawa Justyniana"
+
+[[queries]]
+type = "term"
+text = "palimpsest"
+from = "z którego zeskrobano pierwotny tekst"
+to = "wydawały się nikomu niepotrzebne"
+
+[[queries]]
+type = "term"
+text = "Corpus Iuris Civilis"
+from = "Później dodano Nowele"
+to = "nadano całości"
+
+[[queries]]
+type = "term"
+text = "ustawa o cytowaniu"
+from = "wydano ustawę o cytowaniu"
+to = "zdanie Papiniana"
+
+[[queries]]
+type = "name"
+text = "Barthold Georg Niebuhr"
+from = "niemiecki historyk Barthold"
+to = "prześwituje starszy tekst"
+
+[[queries]]
+type = "name"
+text = "Trybonian"
+from = "Pracami kierował"
+to = "Pracami kierował"
+
+[[queries]]
+type = "name"
+text = "Papinian i Karakalla"
+from = "Papiniana stracono"
+to = "Papiniana stracono"
+
+[[queries]]
+type = "phrase"
+text = "pacta sunt servanda"
+from = "Inna znana paremia"
+to = "Inna znana paremia"
+
+[[queries]]
+type = "phrase"
+text = "nemo plus iuris"
+from = "nikt nie może przenieść"
+to = "zna od tej reguły wyjątki"
+
+[[queries]]
+type = "descriptive"
+text = "dlaczego spisano prawo rzymskie na tablicach"
+from = "Plebejusze skarżyli się"
+to = "żeby każdy mógł ją przeczytać"
+
+[[queries]]
+type = "descriptive"
+text = "co groziło dłużnikowi w starożytnym Rzymie"
+from = "Wierzyciel mógł zakuć"
+to = "Wierzyciel mógł zakuć"
+
+[[queries]]
+type = "descriptive"
+text = "jak Gajusz podzielił materiał prawa"
+from = "Materiał podzielił"
+to = "Ten podział widać"

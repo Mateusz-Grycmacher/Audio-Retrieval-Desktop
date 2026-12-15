@@ -2314,7 +2314,9 @@ Dev machine only (ADR-0019). Builds short Polish lectures with exact reference t
 - **v2 adds three sessions of three lectures of about 8–10 minutes** (history of technology, medicine, law; rich in names and terms) with **one session script** each (`scripts/*.toml`): a continuous text with chapters, shorter than the lectures. The lectures say more than the script (greetings, digressions, stories it does not hold), read a few of its sentences word for word and return to an earlier chapter once. Every passage of such a lecture names the script chapter it talks about (`chapter`), or none. The texts are invented, so are the people in them, except for names that belong to general knowledge (units, laws). Nothing comes from client sources (ADR-0011).
 - **Voices:** Piper `pl_PL-darkman-medium` and `pl_PL-mc_speech-medium`, for the lecturer and for the audience. Only the files retrained in December 2026 from the CC0 base voice `rdh`: the older files of the same names come from the voice `lessac`, whose data is licensed for research only. **Sounds:** synthesized, or CC0 clips listed with their source in `sources.toml`.
 - **Disturbances last through the whole recording:** an event every 4–9 s (coughs, knocks, whispers, chairs, laughter), a tempo factor of 0.78–1.28 and a microphone distance of 5 cm–1 m drawn for every sentence, a slow change of loudness inside it, room noise.
-- **Formats:** AVI with MP3 of a constant and a variable bit rate and with PCM; one file without an index. A damaged file is not part of the set: a test damages a copy.
+- **Formats:** AVI with MP3 of a constant and a variable bit rate and with PCM; one file without an index (v2: two). A damaged file is not part of the set: a test damages a copy.
+- **Picture (v1):** a 640×360 slide with the title and the heading of the passage.
+- **Picture (v2, ADR-0039; `slides.py`):** a 720×576 camera view of a dim room. The slide of every passage (title, heading and up to four points `term: meaning` for the lecture's terms the passage mentions, or its own `slide` list) is projected and filmed in one of three views, drawn from the lecture's seed apart from the speech: `close` (the screen fills the frame, slight keystone, p = 0.5), `far` (330–470 px wide, filmed from the side, blurred, a lecturer beside it, p = 0.35) or `none` (only the lecturer, p = 0.15; half of the passages outside the script). Projection lowers the contrast; static noise per slide.
 
 ### 13.2 Sources and layout
 
@@ -2325,6 +2327,7 @@ tools/dataset/
 ├── LICENSE.txt      # copied into the set
 ├── sound.py         # generated sounds, room, microphone distance, CC0 clips
 ├── build.py         # speech, timeline, AVI, PDF, reference files
+├── slides.py        # v2 slides and the camera views (ADR-0039)
 ├── publish.py       # archive, GitHub release, tests/dataset.toml, download
 ├── sources.toml     # voices and clips: URL, licence, SHA-256
 ├── scripts/*.toml   # session scripts shared by the lectures of a session (v2)
@@ -2343,7 +2346,7 @@ tools/dataset/
 
 ```
 root/<session>/*.avi, skrypt_*.pdf      # a source folder as the application expects it
-reference/<session>/<lecture>.json      # {"rel_path", "duration_s", "sentences": [{"start_s", "end_s", "text", "spoken", "speaker": "lecturer" | "audience", "chapter"}], "events": […], "terms": […]}
+reference/<session>/<lecture>.json      # {"rel_path", "duration_s", "sentences": [{"start_s", "end_s", "text", "spoken", "speaker": "lecturer" | "audience", "chapter"}], "events": […], "terms": […], "slides": [{"start_s", "end_s", "lines", "view"}]}
 reference/queries.yaml                  # the format of §12.2 (written as JSON, which is valid YAML)
 LICENSE.txt, manifest.json              # licence and sources; SHA-256 of every other file
 ```
@@ -2351,7 +2354,7 @@ LICENSE.txt, manifest.json              # licence and sources; SHA-256 of every 
 - `source` of the queries is `synthetic`. About ten per lecture, of every type.
 - The fake ASR of the end-to-end test (S13) replays `sentences`.
 - The PDF holds the text of the lecture in headings and paragraphs, and a glossary of its terms. A session with a session script has only that script (`skrypt_<session>.pdf`): numbered chapters in justified paragraphs, a running header and "Strona N z M" on every page.
-- v2 only: `chapter` of a sentence is the heading of the script chapter (`null` outside the script); `terms` are the names and terms of the lecture, for the Term Error Rate.
+- v2 only: `chapter` of a sentence is the heading of the script chapter (`null` outside the script); `terms` are the names and terms of the lecture, for the Term Error Rate; `slides` say what the camera showed and when (`lines` empty for `none`), for the OCR measurement.
 
 ### 13.4 Publishing
 
@@ -2453,3 +2456,4 @@ Dev machine only, for real recordings (HLD §8.6, ADR-0011, ADR-0017). The devel
 | 2026-12-15 | §6.2 script guidance designed: passages, alignment in time, second pass, post-correction against the aligned passage (ADR-0038) |
 | 2026-12-15 | §13 `testdata-v2` in progress: session scripts, `chapter` and `terms` in the reference, `build --base` (M2 S15, ADR-0038) |
 | 2026-12-15 | §6.2 `align` takes the slide text per window as a second signal (ADR-0039) |
+| 2026-12-15 | §13 v2 slides with text in three camera views and `slides` in the reference (ADR-0039) |

@@ -25,6 +25,7 @@ class Passage:
     sentences: tuple[Sentence, ...]
     answer: str | None  # from the audience, after the first question
     chapter: str | None  # heading of the session script chapter it talks about; None: not in it
+    slide: tuple[str, ...] | None  # points of its slide; None: made from the lecture's terms
 
 
 @dataclass(frozen=True)
@@ -86,11 +87,15 @@ def _passage(data: dict[str, object]) -> Passage:
     if answer is not None and not any(s.text.endswith("?") for s in found):
         raise ValueError(f"an answer without a question: {answer!r}")
     chapter = data.get("chapter")
+    slide = data.get("slide")
+    if slide is not None and not isinstance(slide, list):
+        raise ValueError(f"slide must be a list of points: {slide!r}")
     return Passage(
         str(data["heading"]),
         found,
         None if answer is None else str(answer),
         None if chapter is None else str(chapter),
+        None if slide is None else tuple(str(p) for p in slide),
     )
 
 

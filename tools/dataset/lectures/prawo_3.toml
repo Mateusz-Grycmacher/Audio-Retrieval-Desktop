@@ -1,0 +1,231 @@
+# Invented lecture (LLD §13.1). `{written|spoken}`: spelling of the transcript | words for the voice.
+# `chapter`: the chapter of the session script the passage talks about (ADR-0038); none: not in it.
+session = "Historia prawa"
+file = "Wykład 03 - kodeksy.avi"
+title = "Wielkie kodyfikacje"
+voice = "darkman"
+seed = 123
+audio = "mp3_cbr"
+index = false
+
+[[passages]]
+heading = "Powitanie"
+sentences = [
+  "Dzień dobry, to ostatni wykład w tym semestrze.",
+  "Dzisiaj zobaczymy, jak z rzymskich tekstów powstały nowoczesne kodeksy.",
+]
+
+[[passages]]
+heading = "Francja przed kodeksem"
+sentences = [
+  "Pod koniec osiemnastego wieku we Francji obowiązywało kilkaset lokalnych zwyczajów prawnych.",
+  "Wolter żartował, że podróżnik zmienia we Francji prawo równie często jak konie.",
+  "Rewolucja chciała jednego prawa dla wszystkich obywateli, ale kolejne projekty kodeksu upadały.",
+]
+
+[[passages]]
+heading = "Komisja czterech"
+chapter = "Kodeks Napoleona"
+sentences = [
+  "Udało się dopiero Napoleonowi.",
+  "Projekt przygotowała czteroosobowa komisja: {Portalis|Portalis}, {Tronchet|Tronsze}, {Bigot de Préameneu|Bigo de Preamenu} i {Maleville|Malwil}.",
+  "Napoleon osobiście uczestniczył w wielu posiedzeniach Rady Stanu i podobno zaskakiwał prawników trafnymi uwagami.",
+  "Kodeks ogłoszono w {1804|tysiąc osiemset czwartym} roku.",
+]
+
+[[passages]]
+heading = "Zasady kodeksu"
+chapter = "Kodeks Napoleona"
+sentences = [
+  "Kodeks opierał się na równości obywateli wobec prawa, wolności umów i nienaruszalności własności.",
+  "Napisano go prostym językiem, a {Stendhal|Stendal} podobno czytał go regularnie, żeby wyrobić sobie styl.",
+  "Sam Napoleon mówił na Wyspie Świętej Heleny, że jego prawdziwą chwałą nie są wygrane bitwy, tylko kodeks cywilny.",
+]
+
+[[passages]]
+heading = "Księstwo Warszawskie"
+chapter = "Kodeks Napoleona"
+sentences = [
+  "W Księstwie Warszawskim kodeks wprowadzono w {1808|tysiąc osiemset ósmym} roku.",
+  "Dla wielu ziemian szokiem były śluby cywilne, rozwody i równość chłopów wobec prawa.",
+  "Na ziemiach dawnego Królestwa Polskiego jego przepisy obowiązywały częściowo aż do {1946|tysiąc dziewięćset czterdziestego szóstego} roku.",
+]
+
+[[passages]]
+heading = "ABGB"
+chapter = "Kodeks austriacki"
+sentences = [
+  "W Austrii w {1811|tysiąc osiemset jedenastym} roku ogłoszono Powszechną księgę ustaw cywilnych, w skrócie {ABGB|a be ge be}.",
+  "Głównym autorem był profesor Franz von {Zeiller|Cajler}.",
+  "Kodeks jest krótszy od francuskiego i zawiera wiele ogólnych zasad, które sędzia stosuje w nowych sytuacjach.",
+  "Z licznymi zmianami obowiązuje w Austrii do dziś, czyli ponad dwieście lat.",
+  "W Galicji, a więc w Krakowie i we Lwowie, obowiązywał do {1946|tysiąc dziewięćset czterdziestego szóstego} roku.",
+]
+
+[[passages]]
+heading = "Thibaut i Savigny"
+chapter = "Spór o kodyfikację w Niemczech"
+sentences = [
+  "W Niemczech sprawa była bardziej skomplikowana, bo nie było jednego państwa.",
+  "W {1814|tysiąc osiemset czternastym} roku profesor z Heidelbergu, Anton Friedrich Justus {Thibaut|Tibo}, wezwał do uchwalenia wspólnego kodeksu cywilnego dla wszystkich państw niemieckich.",
+  "Odpowiedział mu Friedrich Carl von {Savigny|Sawinji}, twórca szkoły historycznej.",
+  "Według {Savigny'ego|Sawinjego} prawo wyrasta z ducha narodu, jak język, i nie można go po prostu wymyślić przy biurku.",
+  "Kto wygrał ten spór?",
+  "Na krótką metę tak, bo wspólnego kodeksu nie uchwalono jeszcze przez ponad osiemdziesiąt lat.",
+]
+answer = "Ten drugi."
+
+[[passages]]
+heading = "Pandektyści"
+chapter = "Spór o kodyfikację w Niemczech"
+sentences = [
+  "Uczniowie {Savigny'ego|Sawinjego}, pandektyści, zbudowali precyzyjny system pojęć prawa cywilnego.",
+  "Najbardziej znany z nich, Bernhard {Windscheid|Windszajd}, napisał podręcznik prawa pandektowego, z którego uczyli się prawnicy w całej Europie.",
+  "Pojęcia takie jak czynność prawna czy oświadczenie woli zawdzięczamy w dużej mierze właśnie im.",
+]
+
+[[passages]]
+heading = "BGB"
+chapter = "Spór o kodyfikację w Niemczech"
+sentences = [
+  "Na tym systemie oparto niemiecki kodeks cywilny {BGB|be ge be}, uchwalony w {1896|tysiąc osiemset dziewięćdziesiątym szóstym} roku.",
+  "Obowiązuje od {1 stycznia 1900|pierwszego stycznia tysiąc dziewięćsetnego} roku, więc zaczął działać razem z nowym stuleciem.",
+  "Krytycy, na przykład Otto von {Gierke|Girke}, zarzucali projektowi, że brakuje w nim choćby kropli socjalnego oleju.",
+  "{BGB|be ge be} jest napisany językiem bardzo precyzyjnym, ale dla zwykłego czytelnika prawie niezrozumiałym.",
+]
+
+[[passages]]
+heading = "Pięć systemów"
+chapter = "Kodyfikacje w Polsce międzywojennej"
+sentences = [
+  "Wróćmy do Polski.",
+  "Po odzyskaniu niepodległości na ziemiach polskich obowiązywało pięć różnych systemów prawa.",
+  "Prawo rosyjskie, Kodeks Napoleona, prawo austriackie, niemieckie, a na Spiszu i Orawie nawet węgierskie.",
+  "Kto wie, co to znaczyło w praktyce?",
+  "Tak, umowa zawarta w Krakowie mogła być oceniana inaczej niż ta sama umowa w Poznaniu.",
+]
+answer = "Że każdy region miał inne prawo."
+
+[[passages]]
+heading = "Komisja Kodyfikacyjna"
+chapter = "Kodyfikacje w Polsce międzywojennej"
+sentences = [
+  "W {1919|tysiąc dziewięćset dziewiętnastym} roku powołano Komisję Kodyfikacyjną.",
+  "Zasiadali w niej najwybitniejsi profesorowie, między innymi Fryderyk {Zoll|Zol}, Ernest {Till|Til} i Juliusz Makarewicz.",
+  "Kodeks karny z {1932|tysiąc dziewięćset trzydziestego drugiego} roku nazywano od nazwiska głównego autora kodeksem Makarewicza.",
+  "Kodeks zobowiązań z {1933|tysiąc dziewięćset trzydziestego trzeciego} roku przygotowali Ernest {Till|Til} i Roman {Longchamps de Bérier|Lonszan de Berje}.",
+]
+
+[[passages]]
+heading = "Longchamps de Bérier"
+chapter = "Kodyfikacje w Polsce międzywojennej"
+sentences = [
+  "Roman {Longchamps de Bérier|Lonszan de Berje} był profesorem we Lwowie i rektorem tamtejszego uniwersytetu.",
+  "Zginął w lipcu {1941|tysiąc dziewięćset czterdziestego pierwszego} roku razem z synami, zamordowany przez Niemców wraz z innymi lwowskimi profesorami.",
+  "Kodeks zobowiązań uważano za jeden z najnowocześniejszych w Europie, a wiele jego rozwiązań przejął dzisiejszy kodeks cywilny.",
+]
+
+[[passages]]
+heading = "Kodeks cywilny"
+chapter = "Kodyfikacje w Polsce międzywojennej"
+sentences = [
+  "Jednolity kodeks cywilny uchwalono dopiero w {1964|tysiąc dziewięćset sześćdziesiątym czwartym} roku.",
+  "Obowiązuje od {1 stycznia 1965|pierwszego stycznia tysiąc dziewięćset sześćdziesiątego piątego} roku i mimo wielu zmian wciąż jest podstawą naszego prawa cywilnego.",
+]
+
+[[passages]]
+heading = "Powrót do tablic"
+chapter = "Ustawa XII tablic"
+sentences = [
+  "Na koniec wróćmy tam, gdzie zaczęliśmy, do Ustawy {XII|dwunastu} tablic.",
+  "Rzymianie spisali prawo, żeby każdy mógł je znać i żeby urzędnik nie mógł go dowolnie tłumaczyć.",
+  "Kodeksy, o których mówiliśmy dzisiaj, wyrosły z tej samej potrzeby.",
+  "Dziękuję państwu za cały semestr i zapraszam na egzamin.",
+]
+
+[terms]
+"Portalis" = "członek komisji kodeksu francuskiego"
+"Tronchet" = "członek komisji kodeksu francuskiego"
+"Bigot de Préameneu" = "członek komisji kodeksu francuskiego"
+"Maleville" = "członek komisji kodeksu francuskiego"
+"Rada Stanu" = "organ, który obradował nad projektem kodeksu"
+"Stendhal" = "pisarz, czytelnik kodeksu"
+"ABGB" = "austriacki kodeks cywilny"
+"Zeiller" = "główny autor ABGB"
+"Thibaut" = "zwolennik wspólnego kodeksu dla Niemiec"
+"Savigny" = "twórca szkoły historycznej"
+"pandektyści" = "uczniowie Savigny'ego"
+"Windscheid" = "pandektysta, autor podręcznika"
+"BGB" = "niemiecki kodeks cywilny"
+"Gierke" = "krytyk projektu BGB"
+"Komisja Kodyfikacyjna" = "komisja z 1919 roku"
+"Zoll" = "członek Komisji Kodyfikacyjnej"
+"Till" = "współautor kodeksu zobowiązań"
+"Makarewicz" = "główny autor kodeksu karnego z 1932 roku"
+"Longchamps de Bérier" = "współautor kodeksu zobowiązań"
+
+[[queries]]
+type = "term"
+text = "ABGB"
+from = "Powszechną księgę ustaw cywilnych"
+to = "obowiązywał do"
+
+[[queries]]
+type = "term"
+text = "kodeks zobowiązań"
+from = "Kodeks zobowiązań z"
+to = "przejął dzisiejszy kodeks cywilny"
+
+[[queries]]
+type = "term"
+text = "szkoła historyczna"
+from = "twórca szkoły historycznej"
+to = "wymyślić przy biurku"
+
+[[queries]]
+type = "name"
+text = "Portalis"
+from = "czteroosobowa komisja"
+to = "czteroosobowa komisja"
+
+[[queries]]
+type = "name"
+text = "Bernhard Windscheid"
+from = "Najbardziej znany z nich"
+to = "Najbardziej znany z nich"
+
+[[queries]]
+type = "name"
+text = "Juliusz Makarewicz"
+from = "Zasiadali w niej"
+to = "kodeksem Makarewicza"
+
+[[queries]]
+type = "phrase"
+text = "kropla socjalnego oleju"
+from = "Krytycy, na przykład"
+to = "Krytycy, na przykład"
+
+[[queries]]
+type = "phrase"
+text = "pięć systemów prawa"
+from = "pięć różnych systemów prawa"
+to = "ta sama umowa w Poznaniu"
+
+[[queries]]
+type = "descriptive"
+text = "co zmienił kodeks Napoleona na ziemiach polskich"
+from = "W Księstwie Warszawskim kodeks"
+to = "aż do"
+
+[[queries]]
+type = "descriptive"
+text = "o co spierali się Thibaut i Savigny"
+from = "wezwał do uchwalenia wspólnego"
+to = "przez ponad osiemdziesiąt lat"
+
+[[queries]]
+type = "descriptive"
+text = "jak zginął współautor kodeksu zobowiązań"
+from = "Zginął w lipcu"
+to = "Zginął w lipcu"

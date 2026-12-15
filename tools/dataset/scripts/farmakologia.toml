@@ -1,0 +1,80 @@
+# Invented session script shared by the lectures of one session (LLD §13, ADR-0038).
+# Written as a continuous text, not slides; the lectures say more than it does.
+session = "Farmakologia"
+file = "skrypt_farmakologia.pdf"
+title = "Farmakologia: leki, które zmieniły medycynę"
+
+[[chapters]]
+heading = "Sulfonamidy"
+paragraphs = [
+  "Pierwszymi lekami skutecznymi w zakażeniach bakteryjnych całego organizmu były sulfonamidy. W 1932 roku Gerhard Domagk, pracujący w laboratoriach firmy Bayer, wykazał, że czerwony barwnik Prontosil chroni myszy zakażone paciorkowcami. W 1935 roku badacze z Instytutu Pasteura, małżeństwo Tréfouël oraz Daniel Bovet, ustalili, że czynną substancją jest powstający z Prontosilu w organizmie sulfanilamid.",
+  "Sulfonamidy hamują syntezę kwasu foliowego w komórkach bakterii, dlatego działają bakteriostatycznie. Domagk otrzymał w 1939 roku Nagrodę Nobla, ale władze Niemiec zmusiły go do jej odrzucenia; medal odebrał dopiero po wojnie.",
+]
+
+[[chapters]]
+heading = "Penicylina"
+paragraphs = [
+  "W 1928 roku Alexander Fleming zauważył w szpitalu St Mary's w Londynie, że pleśń Penicillium notatum hamuje wzrost gronkowców na płytce hodowlanej. Substancję nazwał penicyliną, ale nie potrafił jej oczyścić w ilości wystarczającej do leczenia.",
+  "Zrobili to w Oksfordzie Howard Florey i Ernst Chain, a metodę wytwarzania opracował Norman Heatley. Penicylina, podobnie jak inne antybiotyki beta-laktamowe, hamuje budowę ściany komórkowej bakterii i działa bakteriobójczo. Fleming, Florey i Chain otrzymali w 1945 roku Nagrodę Nobla w dziedzinie fizjologii lub medycyny. Produkcję na wielką skalę uruchomiono w czasie wojny w Stanach Zjednoczonych.",
+]
+
+[[chapters]]
+heading = "Streptomycyna"
+paragraphs = [
+  "W 1943 roku Albert Schatz, doktorant w pracowni Selmana Waksmana na Uniwersytecie Rutgersa, wyizolował z promieniowców Streptomyces griseus streptomycynę. Był to pierwszy antybiotyk skuteczny przeciwko prątkom gruźlicy. Waksman, który upowszechnił samo słowo antybiotyk, otrzymał w 1952 roku Nagrodę Nobla; udział Schatza uznano dopiero po sporze sądowym.",
+]
+
+[[chapters]]
+heading = "Oporność na antybiotyki"
+paragraphs = [
+  "Bakterie nabywają oporności przez wytwarzanie enzymów rozkładających lek, takich jak beta-laktamazy, przez zmianę miejsca, na które lek działa, lub przez usuwanie leku z komórki za pomocą pomp błonowych. Oporność szerzy się szybciej przy niepotrzebnym stosowaniu antybiotyków i przy zbyt krótkiej kuracji. Szczególnie groźny jest gronkowiec złocisty oporny na metycylinę, określany skrótem MRSA; w jego zakażeniach stosuje się między innymi wankomycynę.",
+]
+
+[[chapters]]
+heading = "Kora wierzby i aspiryna"
+paragraphs = [
+  "Wyciągi z kory wierzby stosowano przeciw gorączce i bólowi od starożytności. W 1763 roku pastor Edward Stone opisał w liście do Towarzystwa Królewskiego leczenie gorączki sproszkowaną korą wierzby. Z kory wyodrębniono salicynę, a z niej otrzymano kwas salicylowy, który jednak silnie podrażniał żołądek.",
+  "W 1897 roku Felix Hoffmann z firmy Bayer otrzymał czysty kwas acetylosalicylowy, sprzedawany od 1899 roku pod nazwą Aspirin. Rolę w tym odkryciu przypisywał sobie także Arthur Eichengrün.",
+]
+
+[[chapters]]
+heading = "Mechanizm działania NLPZ"
+paragraphs = [
+  "Niesteroidowe leki przeciwzapalne, w skrócie NLPZ, hamują cyklooksygenazę, enzym wytwarzający prostaglandyny. Mechanizm ten opisał w 1971 roku John Vane, za co otrzymał w 1982 roku Nagrodę Nobla wraz z Sune Bergströmem i Bengtem Samuelssonem. Izoforma COX-1 chroni między innymi błonę śluzową żołądka, a COX-2 powstaje głównie w stanie zapalnym. Kwas acetylosalicylowy hamuje cyklooksygenazę nieodwracalnie, dlatego w małych dawkach zapobiega zlepianiu się płytek krwi.",
+]
+
+[[chapters]]
+heading = "Ibuprofen i paracetamol"
+paragraphs = [
+  "Ibuprofen opracowali w latach sześćdziesiątych Stewart Adams i John Nicholson w brytyjskiej firmie Boots. Paracetamol otrzymał w XIX wieku Harmon Northrop Morse, a w leczeniu sprawdził go Joseph von Mering, który jednak niesłusznie uznał go za szkodliwy. Paracetamol działa przeciwbólowo i przeciwgorączkowo, ale prawie nie działa przeciwzapalnie. W przedawkowaniu uszkadza wątrobę, a odtrutką jest N-acetylocysteina.",
+]
+
+[[chapters]]
+heading = "Morfina i opioidy"
+paragraphs = [
+  "Na początku XIX wieku aptekarz Friedrich Sertürner wyodrębnił z opium morfinę i nazwał ją od imienia Morfeusza, boga snów. Morfina działa przez receptory opioidowe w ośrodkowym układzie nerwowym. Najgroźniejszym skutkiem przedawkowania opioidów jest zahamowanie oddychania, które odwraca nalokson, antagonista receptorów opioidowych.",
+]
+
+[[chapters]]
+heading = "Trzustka i cukrzyca"
+paragraphs = [
+  "W 1869 roku Paul Langerhans opisał w trzustce skupiska komórek, nazwane później wyspami Langerhansa. W 1889 roku Oskar Minkowski i Joseph von Mering wykazali, że usunięcie trzustki u psa wywołuje cukrzycę. Przez kolejne trzydzieści lat próbowano otrzymać z trzustki wyciąg obniżający stężenie glukozy we krwi; bliski sukcesu był rumuński fizjolog Nicolae Paulescu.",
+]
+
+[[chapters]]
+heading = "Odkrycie insuliny"
+paragraphs = [
+  "Latem 1921 roku Frederick Banting i student Charles Best prowadzili w Toronto, w pracowni Johna Macleoda, doświadczenia na psach z usuniętą trzustką. Biochemik James Collip oczyścił wyciąg na tyle, że w styczniu 1922 roku można było podać go czternastoletniemu Leonardowi Thompsonowi. W 1923 roku Nagrodę Nobla otrzymali Banting i Macleod, którzy podzielili się nią z Bestem i Collipem. Patent na insulinę odkrywcy sprzedali Uniwersytetowi w Toronto za symbolicznego dolara.",
+]
+
+[[chapters]]
+heading = "Insulina ludzka"
+paragraphs = [
+  "Przez dziesięciolecia leczono insuliną wołową i wieprzową. Frederick Sanger ustalił sekwencję aminokwasów insuliny, za co otrzymał w 1958 roku Nagrodę Nobla z chemii. W 1978 roku firma Genentech otrzymała insulinę ludzką metodami inżynierii genetycznej w bakteriach, a w 1982 roku dopuszczono do obrotu pierwszy taki lek. Później wprowadzono analogi insuliny o szybszym lub dłuższym działaniu, na przykład insulinę lispro.",
+]
+
+[[chapters]]
+heading = "Metformina"
+paragraphs = [
+  "Metformina wywodzi się z rutwicy lekarskiej, rośliny zawierającej galeginę, stosowanej w medycynie ludowej. Do leczenia cukrzycy typu 2 wprowadził ją w 1957 roku francuski lekarz Jean Sterne, który nazwał lek Glucophage. Metformina zmniejsza wytwarzanie glukozy w wątrobie i nie powoduje hipoglikemii, gdy jest stosowana sama.",
+]

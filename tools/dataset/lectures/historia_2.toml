@@ -1,0 +1,251 @@
+# Invented lecture (LLD §13.1). `{written|spoken}`: spelling of the transcript | words for the voice.
+# `chapter`: the chapter of the session script the passage talks about (ADR-0038); none: not in it.
+session = "Historia techniki"
+file = "cz_02_wojna_pradow.avi"
+title = "Prąd stały i przemienny"
+voice = "darkman"
+seed = 102
+audio = "mp3_cbr"
+index = true
+
+[[passages]]
+heading = "Przypomnienie"
+chapter = "Żarówka z włóknem węglowym"
+sentences = [
+  "Dzień dobry, zaczynamy od krótkiego przypomnienia.",
+  "Ostatnio skończyliśmy na żarówce, którą Edison i {Swan|Słon} pokazali niemal równocześnie.",
+  "Edison od początku myślał jednak nie o samej żarówce, ale o całym systemie: prądnicy, przewodach, licznikach i bezpiecznikach.",
+  "Dzisiaj zobaczymy, co z tego systemu wyszło.",
+]
+
+[[passages]]
+heading = "Pearl Street"
+chapter = "Pierwsze elektrownie prądu stałego"
+sentences = [
+  "We wrześniu {1882|tysiąc osiemset osiemdziesiątego drugiego} roku Edison uruchomił w Nowym Jorku elektrownię przy {Pearl Street|Perl Strit}.",
+  "Prądnice napędzały maszyny parowe, a największe z nich ważyły blisko trzydzieści ton i nazywano je {Jumbo|Dżambo}, od imienia słynnego słonia z cyrku.",
+  "Pierwszego dnia prąd dostało kilkudziesięciu odbiorców na Manhattanie, między innymi redakcja dziennika {New York Times|Nju Jork Tajms}.",
+  "Opłaty Edison liczył licznikiem elektrolitycznym, w którym prąd osadzał cynk na płytkach.",
+  "Raz w miesiącu pracownik ważył płytki i na tej podstawie wystawiał rachunek.",
+]
+
+[[passages]]
+heading = "Problem odległości"
+chapter = "Pierwsze elektrownie prądu stałego"
+sentences = [
+  "Prąd stały miał jednak poważną wadę.",
+  "Przy niskim napięciu w przewodach traci się dużo energii, bo straty rosną z kwadratem natężenia prądu.",
+  "Dlatego odbiorcy musieli mieszkać blisko elektrowni, w promieniu mniej więcej półtora kilometra.",
+  "Aby zasilić całe miasto, trzeba byłoby budować elektrownie w każdej dzielnicy.",
+  "Każdy, kto ma w domu przedłużacz na bębnie, wie, że długi i cienki przewód potrafi się nagrzać.",
+]
+
+[[passages]]
+heading = "Zasada transformatora"
+chapter = "Transformator"
+sentences = [
+  "Rozwiązaniem okazał się transformator.",
+  "Transformator zmienia napięcie prądu przemiennego dzięki indukcji elektromagnetycznej między dwoma uzwojeniami nawiniętymi na wspólnym rdzeniu.",
+  "Podnosimy napięcie przy elektrowni, przesyłamy energię daleko przy małym prądzie, a u odbiorcy znów je obniżamy.",
+  "Działa to tylko przy prądzie przemiennym, bo transformator potrzebuje zmieniającego się pola magnetycznego.",
+]
+
+[[passages]]
+heading = "Gaulard, Gibbs i trzej Węgrzy"
+chapter = "Transformator"
+sentences = [
+  "Pierwszy system z takimi urządzeniami pokazali Francuz Lucien {Gaulard|Golar} i Anglik John Dixon {Gibbs|Gibs}.",
+  "Nazywali je generatorami wtórnymi, a uzwojenia pierwotne łączyli szeregowo, co sprawiało sporo kłopotów.",
+  "W {1885|tysiąc osiemset osiemdziesiątym piątym} roku trzej inżynierowie z zakładów Ganza w Budapeszcie, {Zipernowsky|Cypernowski}, {Bláthy|Blati} i {Déri|Deri}, zbudowali transformator z zamkniętym rdzeniem.",
+  "Odbiorniki łączyli równolegle, tak jak robimy to do dziś.",
+  "Podobno to właśnie {Bláthy|Blati} wymyślił samo słowo transformator.",
+]
+
+[[passages]]
+heading = "Westinghouse"
+chapter = "Transformator"
+sentences = [
+  "Po drugiej stronie oceanu sprawą zainteresował się George {Westinghouse|Łestinghałs}.",
+  "Dorobił się na hamulcu pneumatycznym dla kolei i miał pieniądze na ryzykowne pomysły.",
+  "Kupił prawa do patentów {Gaularda|Golara} i {Gibbsa|Gibsa}, a jego inżynier William Stanley uruchomił w {1886|tysiąc osiemset osiemdziesiątym szóstym} roku sieć w miasteczku {Great Barrington|Grejt Barington}.",
+  "Prąd z jednej prądnicy zasilał tam sklepy i biura przy głównej ulicy.",
+]
+
+[[passages]]
+heading = "Tesla"
+chapter = "Tesla i pole wirujące"
+sentences = [
+  "Brakowało jeszcze dobrego silnika na prąd przemienny.",
+  "Tu wchodzi na scenę Nikola Tesla, urodzony w {Smiljanie|Smilianie}, w rodzinie prawosławnego duchownego.",
+  "Do Nowego Jorku przyjechał w {1884|tysiąc osiemset osiemdziesiątym czwartym} roku i przez kilka miesięcy pracował u Edisona.",
+  "Rozstali się w złej atmosferze, podobno poszło o obiecaną premię, której Tesla nigdy nie dostał.",
+  "W {1888|tysiąc osiemset osiemdziesiątym ósmym} roku opatentował silnik indukcyjny prądu przemiennego, w którym wirujące pole magnetyczne wytwarzają prądy przesunięte w fazie.",
+  "Kto wie, co w takim silniku się kręci, skoro do wirnika nie doprowadzamy prądu?",
+  "Właśnie, pole się obraca i ciągnie za sobą wirnik, w którym indukują się prądy.",
+]
+answer = "Pole magnetyczne."
+
+[[passages]]
+heading = "Ferraris"
+chapter = "Tesla i pole wirujące"
+sentences = [
+  "Uczciwie trzeba dodać, że to samo zjawisko opisał niezależnie włoski fizyk Galileo {Ferraris|Ferraris}.",
+  "Ferraris nie opatentował swojego odkrycia, bo uważał, że wiedza powinna być dostępna dla wszystkich.",
+  "Patenty Tesli kupił {Westinghouse|Łestinghałs} i zatrudnił go na pewien czas w swoich zakładach w {Pittsburghu|Pitsburgu}.",
+]
+
+[[passages]]
+heading = "Gołębie"
+sentences = [
+  "Krótka dygresja, bo co roku ktoś o to pyta.",
+  "Tesla pod koniec życia mieszkał w nowojorskim hotelu i całymi dniami karmił gołębie.",
+  "W filmach i grach robi się z niego szalonego geniusza, który przewidział wszystko, od radia po internet.",
+  "Prawda jest ciekawsza, bo był świetnym inżynierem, który zmarł samotnie i prawie bez pieniędzy.",
+  "Wracamy do prądu.",
+]
+
+[[passages]]
+heading = "Doliwo-Dobrowolski"
+chapter = "System trójfazowy"
+sentences = [
+  "Teraz postać, o której w Polsce mówi się za mało.",
+  "Michał Doliwo-Dobrowolski urodził się w {Gatczynie|Gaczynie} pod Petersburgiem, w rodzinie polskiego pochodzenia.",
+  "Pracował w Berlinie dla firmy {AEG|a e ge}, gdzie w {1889|tysiąc osiemset osiemdziesiątym dziewiątym} roku zbudował trójfazowy silnik z wirnikiem klatkowym.",
+  "Taki silnik jest prosty, tani i prawie się nie psuje, dlatego do dziś napędza większość maszyn w fabrykach.",
+  "To on wymyślił niemieckie słowo {Drehstrom|drejsztrom}, czyli prąd obrotowy.",
+]
+
+[[passages]]
+heading = "Lauffen i Frankfurt"
+chapter = "System trójfazowy"
+sentences = [
+  "Największy pokaz odbył się w {1891|tysiąc osiemset dziewięćdziesiątym pierwszym} roku na wystawie elektrotechnicznej we Frankfurcie nad Menem.",
+  "Energię przesłano prądem trójfazowym z elektrowni wodnej w {Lauffen|Laufen} nad {Neckarem|Nekarem}, oddalonej o około {175|sto siedemdziesiąt pięć} kilometrów.",
+  "Na terenie wystawy zapaliło się tysiąc żarówek i ruszył sztuczny wodospad napędzany pompą.",
+  "Organizatorem był Oskar von {Miller|Miler}, a sprzęt dostarczyły firmy {AEG|a e ge} i {Oerlikon|Erlikon}.",
+]
+
+[[passages]]
+heading = "Wojna prądów"
+chapter = "Spór o prąd przemienny"
+sentences = [
+  "W tym czasie w Ameryce trwała już wojna prądów.",
+  "Edison przekonywał, że prąd przemienny jest śmiertelnie niebezpieczny, a jego zwolennicy pokazywali to w okrutny sposób na zwierzętach.",
+  "Doprowadzili nawet do tego, że pierwsze krzesło elektryczne zasilano prądem przemiennym.",
+  "Chodziło o to, żeby ludzie kojarzyli prąd przemienny ze śmiercią.",
+]
+
+[[passages]]
+heading = "Chicago i Niagara"
+chapter = "Spór o prąd przemienny"
+sentences = [
+  "Przełomem okazała się wystawa światowa w Chicago w {1893|tysiąc osiemset dziewięćdziesiątym trzecim} roku, oświetlona przez firmę {Westinghouse|Łestinghałs} prądem przemiennym.",
+  "Zwiedzający oglądali wieczorem dziesiątki tysięcy żarówek.",
+  "Potem przyszła elektrownia nad wodospadem Niagara, która w {1896|tysiąc osiemset dziewięćdziesiątym szóstym} roku zaczęła zasilać miasto {Buffalo|Bafalo}.",
+  "Już wcześniej, w {1892|tysiąc osiemset dziewięćdziesiątym drugim} roku, firma Edisona połączyła się z {Thomson-Houston|Tomson Hjuston} i powstał koncern {General Electric|Dżeneral Elektrik}.",
+  "Nowy koncern szybko zaczął budować urządzenia na prąd przemienny, a nazwisko Edisona zniknęło z jego nazwy.",
+]
+
+[[passages]]
+heading = "Prąd stały dzisiaj"
+sentences = [
+  "Czy prąd stały przegrał na zawsze?",
+  "Nie do końca, bo wraca w liniach wysokiego napięcia, którymi przesyła się energię na bardzo duże odległości i pod morzem.",
+  "Prąd stały zasila też każdy telefon, komputer i samochód elektryczny.",
+  "Tyle że dziś jego napięcie zmieniamy elektroniką, czego w czasach Edisona nie umiano.",
+]
+
+[[passages]]
+heading = "Zakończenie"
+sentences = [
+  "Na dzisiaj to wszystko.",
+  "Zapamiętajcie państwo trzy nazwiska: Tesla, {Westinghouse|Łestinghałs} i Doliwo-Dobrowolski.",
+  "Za tydzień ostatni wykład, o telefonie i radiu.",
+  "Proszę przeczytać w skrypcie rozdziały o telefonie i falach, bo zapytam o nie na początku zajęć.",
+]
+
+[terms]
+"Pearl Street" = "ulica pierwszej elektrowni Edisona w Nowym Jorku"
+"Jumbo" = "przydomek największych prądnic Edisona"
+"Gaulard" = "współtwórca generatora wtórnego"
+"Gibbs" = "współtwórca generatora wtórnego"
+"Zipernowsky" = "współtwórca transformatora z zamkniętym rdzeniem"
+"Bláthy" = "współtwórca transformatora z zamkniętym rdzeniem"
+"Déri" = "współtwórca transformatora z zamkniętym rdzeniem"
+"Westinghouse" = "przemysłowiec, zwolennik prądu przemiennego"
+"Great Barrington" = "miasteczko pierwszej sieci prądu przemiennego w USA"
+"Smiljan" = "miejsce urodzenia Tesli"
+"Ferraris" = "fizyk, opisał wirujące pole magnetyczne"
+"Doliwo-Dobrowolski" = "twórca systemu trójfazowego"
+"Gatczyna" = "miejsce urodzenia Doliwo-Dobrowolskiego"
+"Drehstrom" = "niemiecka nazwa prądu trójfazowego"
+"Lauffen" = "elektrownia wodna pokazu przesyłu z 1891 roku"
+"Oerlikon" = "szwajcarska firma, współorganizator pokazu przesyłu"
+"Thomson-Houston" = "firma, z którą połączyła się spółka Edisona"
+"wirnik klatkowy" = "wirnik silnika indukcyjnego z prętów zwartych pierścieniami"
+
+[[queries]]
+type = "term"
+text = "transformator"
+from = "Rozwiązaniem okazał się transformator"
+to = "znów je obniżamy"
+
+[[queries]]
+type = "term"
+text = "wirnik klatkowy"
+from = "zbudował trójfazowy silnik"
+to = "napędza większość maszyn"
+
+[[queries]]
+type = "term"
+text = "licznik elektrolityczny"
+from = "Opłaty Edison liczył"
+to = "wystawiał rachunek"
+
+[[queries]]
+type = "name"
+text = "Zipernowsky, Bláthy i Déri"
+from = "trzej inżynierowie z zakładów Ganza"
+to = "samo słowo transformator"
+
+[[queries]]
+type = "name"
+text = "Galileo Ferraris"
+from = "opisał niezależnie włoski fizyk"
+to = "dostępna dla wszystkich"
+
+[[queries]]
+type = "name"
+text = "Oskar von Miller"
+from = "Organizatorem był Oskar"
+to = "Organizatorem był Oskar"
+
+[[queries]]
+type = "phrase"
+text = "wojna prądów"
+from = "trwała już wojna prądów"
+to = "kojarzyli prąd przemienny ze śmiercią"
+
+[[queries]]
+type = "phrase"
+text = "przesył z Lauffen do Frankfurtu"
+from = "Największy pokaz odbył się"
+to = "sztuczny wodospad"
+
+[[queries]]
+type = "descriptive"
+text = "dlaczego elektrownie prądu stałego musiały być blisko odbiorców"
+from = "Prąd stały miał jednak"
+to = "w każdej dzielnicy"
+
+[[queries]]
+type = "descriptive"
+text = "jak działa silnik indukcyjny"
+from = "Kto wie, co w takim silniku"
+to = "indukują się prądy"
+
+[[queries]]
+type = "descriptive"
+text = "gdzie dziś używa się prądu stałego"
+from = "Czy prąd stały przegrał"
+to = "nie umiano"

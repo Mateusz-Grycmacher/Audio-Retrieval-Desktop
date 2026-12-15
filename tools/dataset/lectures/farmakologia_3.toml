@@ -1,0 +1,242 @@
+# Invented lecture (LLD §13.1). `{written|spoken}`: spelling of the transcript | words for the voice.
+# `chapter`: the chapter of the session script the passage talks about (ADR-0038); none: not in it.
+session = "Farmakologia"
+file = "zajecia_3_insulina.avi"
+title = "Insulina i leki w cukrzycy"
+voice = "mc_speech"
+seed = 113
+audio = "mp3_vbr"
+index = true
+
+[[passages]]
+heading = "Powitanie"
+sentences = [
+  "Dzień dobry, dzisiaj ostatni wykład i chyba najpiękniejsza historia w farmakologii.",
+  "Zanim jednak dojdziemy do insuliny, kilka słów o samej chorobie.",
+]
+
+[[passages]]
+heading = "Cukrzyca dawniej"
+sentences = [
+  "Cukrzycę opisywali już starożytni lekarze.",
+  "Nazwa {diabetes|diabetes} pochodzi z greki i oznacza przepływanie, bo chorzy oddawali bardzo dużo moczu.",
+  "Dawniej lekarze rozpoznawali ją podobno po słodkim smaku moczu, stąd dodatek {mellitus|melitus}, czyli miodowy.",
+  "Dzieci z cukrzycą typu pierwszego żyły zwykle najwyżej rok lub dwa od rozpoznania.",
+  "Jedynym leczeniem była ścisła głodówka, która tylko odsuwała śmierć o kilka miesięcy.",
+]
+
+[[passages]]
+heading = "Langerhans, Minkowski i von Mering"
+chapter = "Trzustka i cukrzyca"
+sentences = [
+  "W {1869|tysiąc osiemset sześćdziesiątym dziewiątym} roku student medycyny Paul Langerhans opisał w trzustce skupiska komórek, nazwane później wyspami Langerhansa.",
+  "Nie wiedział, do czego służą, i uczciwie to przyznał w swojej pracy.",
+  "Dwadzieścia lat później Oskar Minkowski i Joseph von Mering usunęli trzustkę u psa.",
+  "Pies zaczął oddawać mnóstwo moczu, a podobno laborant zauważył, że zlatują się do niego muchy.",
+  "Tak wykazano, że trzustka chroni przed cukrzycą.",
+]
+
+[[passages]]
+heading = "Paulescu"
+chapter = "Trzustka i cukrzyca"
+sentences = [
+  "Przez kolejne trzydzieści lat wielu badaczy próbowało otrzymać z trzustki wyciąg obniżający cukier.",
+  "Bardzo blisko był rumuński fizjolog Nicolae {Paulescu|Paulesku}, który nazwał swoją substancję pankreiną.",
+  "Wyciągi były jednak zanieczyszczone i u ludzi wywoływały ropnie i gorączkę.",
+]
+
+[[passages]]
+heading = "Banting i Best"
+chapter = "Odkrycie insuliny"
+sentences = [
+  "Teraz Toronto, lato {1921|tysiąc dziewięćset dwudziestego pierwszego} roku.",
+  "Frederick Banting, chirurg bez doświadczenia naukowego, przekonał profesora Johna {Macleoda|Makleoda}, żeby udostępnił mu pracownię.",
+  "Do pomocy dostał studenta Charlesa Besta, który podobno wygrał to miejsce w rzucie monetą.",
+  "{Macleod|Makleod} wyjechał na wakacje do Szkocji, a obaj młodzi badacze operowali psy w upale.",
+  "Wyciąg z trzustki obniżał cukier u psów z usuniętą trzustką.",
+]
+
+[[passages]]
+heading = "Collip i Thompson"
+chapter = "Odkrycie insuliny"
+sentences = [
+  "Wyciąg był wciąż za mało czysty, żeby podać go człowiekowi.",
+  "Oczyścił go biochemik James {Collip|Kolip}.",
+  "W styczniu {1922|tysiąc dziewięćset dwudziestego drugiego} roku insulinę dostał czternastoletni Leonard {Thompson|Tompson}, który umierał na cukrzycę.",
+  "Pierwsze wstrzyknięcie wywołało ropień, ale po oczyszczonym wyciągu {Collipa|Kolipa} cukier szybko spadł.",
+  "Chłopiec żył potem jeszcze trzynaście lat.",
+]
+
+[[passages]]
+heading = "Nagroda"
+chapter = "Odkrycie insuliny"
+sentences = [
+  "Kto dostał Nagrodę Nobla?",
+  "Niestety nie, nagrodę przyznano Bantingowi i {Macleodowi|Makleodowi}.",
+  "Banting był wściekły i podzielił się pieniędzmi z Bestem, a {Macleod|Makleod} z {Collipem|Kolipem}.",
+  "Patent na insulinę odkrywcy sprzedali Uniwersytetowi w Toronto za symbolicznego dolara.",
+  "Chcieli, żeby lek był dostępny dla wszystkich chorych.",
+]
+answer = "Banting i Best."
+
+[[passages]]
+heading = "Insulina zwierzęca"
+chapter = "Insulina ludzka"
+sentences = [
+  "Przez kolejne sześćdziesiąt lat insulinę otrzymywano z trzustek bydła i świń z rzeźni.",
+  "Na niewielką ilość leku potrzeba było wielu trzustek, a niektórzy pacjenci reagowali na obce białko uczuleniem.",
+  "Frederick {Sanger|Senger} ustalił sekwencję aminokwasów insuliny i dostał za to Nagrodę Nobla z chemii.",
+  "Później dostał drugą, za metodę sekwencjonowania {DNA|de en a}, i jest jednym z nielicznych podwójnych noblistów.",
+]
+
+[[passages]]
+heading = "Genentech"
+chapter = "Insulina ludzka"
+sentences = [
+  "W {1978|tysiąc dziewięćset siedemdziesiątym ósmym} roku firma {Genentech|Dżenentek} otrzymała insulinę ludzką w bakteriach pałeczki okrężnicy.",
+  "Do bakterii wprowadzono ludzki gen i bakteria zaczęła produkować ludzkie białko.",
+  "Pierwszy taki lek dopuszczono do obrotu w {1982|tysiąc dziewięćset osiemdziesiątym drugim} roku.",
+  "Później wprowadzono analogi, na przykład insulinę {lispro|lispro}, która działa szybciej i lepiej pasuje do posiłków.",
+]
+
+[[passages]]
+heading = "Hipoglikemia"
+sentences = [
+  "Insulina ma jedną groźną wadę: zbyt duża dawka obniża cukier za bardzo.",
+  "Hipoglikemia objawia się drżeniem rąk i potami, a w ciężkiej postaci utratą przytomności.",
+  "Dlatego chorzy noszą przy sobie cukier albo glukagon we wstrzykiwaczu.",
+  "Glukagon to drugi hormon trzustki, który działa odwrotnie niż insulina.",
+]
+
+[[passages]]
+heading = "Pompy i czujniki"
+sentences = [
+  "Dygresja techniczna.",
+  "Dzisiaj wiele osób z cukrzycą typu pierwszego nosi pompę insulinową i czujnik, który co kilka minut mierzy glukozę.",
+  "Połączone ze sobą tworzą coś w rodzaju sztucznej trzustki, która sama dobiera dawki.",
+  "Dla dziecka oznacza to koniec kłucia palców kilka razy dziennie.",
+]
+
+[[passages]]
+heading = "Metformina"
+chapter = "Metformina"
+sentences = [
+  "Ostatni temat to cukrzyca typu drugiego, na którą choruje znacznie więcej ludzi.",
+  "Tu najważniejszym lekiem jest metformina, która wywodzi się z rutwicy lekarskiej.",
+  "Ta roślina, po łacinie {Galega officinalis|galega oficinalis}, zawiera galeginę, która obniża cukier, ale jest dość toksyczna.",
+  "W {1957|tysiąc dziewięćset pięćdziesiątym siódmym} roku francuski lekarz Jean {Sterne|Stern} wprowadził metforminę do leczenia i nazwał ją {Glucophage|glukofaż}, czyli zjadacz glukozy.",
+  "Metformina zmniejsza wytwarzanie glukozy w wątrobie i nie powoduje hipoglikemii, gdy jest stosowana sama.",
+]
+
+[[passages]]
+heading = "Nowe leki"
+sentences = [
+  "W ostatnich latach pojawiły się nowe leki na cukrzycę typu drugiego.",
+  "Część z nich naśladuje hormony jelitowe i przy okazji zmniejsza apetyt, dlatego stosuje się je także w leczeniu otyłości.",
+  "Inne sprawiają, że nadmiar glukozy jest usuwany z moczem.",
+  "To dobry przykład, że historia leków wcale się nie skończyła.",
+]
+
+[[passages]]
+heading = "Wyspy raz jeszcze"
+chapter = "Trzustka i cukrzyca"
+sentences = [
+  "Wróćmy jeszcze na chwilę do wysp Langerhansa.",
+  "Dziś wiemy, że insulinę wytwarzają w nich komórki beta, a w cukrzycy typu pierwszego niszczy je układ odpornościowy.",
+  "Próbuje się przeszczepiać same wyspy od zmarłych dawców, ale chory musi potem brać leki hamujące odporność.",
+]
+
+[[passages]]
+heading = "Zakończenie"
+sentences = [
+  "To już wszystko w naszym cyklu.",
+  "Mam nadzieję, że następnym razem, kiedy weźmiecie państwo tabletkę, pomyślicie przez chwilę o ludziach, którzy ją wymyślili.",
+  "Dziękuję za uwagę.",
+]
+
+[terms]
+"diabetes mellitus" = "łacińska nazwa cukrzycy"
+"Langerhans" = "opisał wyspy w trzustce"
+"Minkowski" = "usunął trzustkę u psa"
+"von Mering" = "usunął trzustkę u psa"
+"Paulescu" = "rumuński fizjolog, badał wyciąg z trzustki"
+"pankreina" = "nazwa wyciągu Paulescu"
+"Banting" = "współodkrywca insuliny"
+"Best" = "współodkrywca insuliny"
+"Macleod" = "kierownik pracowni w Toronto"
+"Collip" = "biochemik, oczyścił wyciąg z trzustki"
+"Leonard Thompson" = "pierwszy pacjent leczony insuliną"
+"Sanger" = "ustalił sekwencję aminokwasów insuliny"
+"Genentech" = "firma, która otrzymała insulinę ludzką w bakteriach"
+"lispro" = "szybko działający analog insuliny"
+"Galega officinalis" = "rutwica lekarska"
+"galegina" = "substancja rutwicy obniżająca cukier"
+"Sterne" = "lekarz, wprowadził metforminę"
+"Glucophage" = "pierwsza nazwa handlowa metforminy"
+"glukagon" = "hormon trzustki podnoszący cukier"
+
+[[queries]]
+type = "term"
+text = "wyspy Langerhansa"
+from = "student medycyny Paul Langerhans"
+to = "uczciwie to przyznał"
+
+[[queries]]
+type = "term"
+text = "insulina lispro"
+from = "Później wprowadzono analogi"
+to = "Później wprowadzono analogi"
+
+[[queries]]
+type = "term"
+text = "rutwica lekarska"
+from = "wywodzi się z rutwicy"
+to = "dość toksyczna"
+
+[[queries]]
+type = "name"
+text = "Banting i Best"
+from = "Frederick Banting, chirurg"
+to = "w rzucie monetą"
+
+[[queries]]
+type = "name"
+text = "James Collip"
+from = "Oczyścił go biochemik"
+to = "cukier szybko spadł"
+
+[[queries]]
+type = "name"
+text = "Frederick Sanger"
+from = "ustalił sekwencję aminokwasów"
+to = "podwójnych noblistów"
+
+[[queries]]
+type = "phrase"
+text = "patent za dolara"
+from = "Patent na insulinę"
+to = "dostępny dla wszystkich chorych"
+
+[[queries]]
+type = "phrase"
+text = "pierwszy pacjent leczony insuliną"
+from = "W styczniu"
+to = "Chłopiec żył potem"
+
+[[queries]]
+type = "descriptive"
+text = "skąd wiadomo, że trzustka chroni przed cukrzycą"
+from = "Dwadzieścia lat później Oskar"
+to = "Tak wykazano"
+
+[[queries]]
+type = "descriptive"
+text = "jak otrzymuje się insulinę ludzką"
+from = "otrzymała insulinę ludzką"
+to = "zaczęła produkować ludzkie białko"
+
+[[queries]]
+type = "descriptive"
+text = "jak leczono cukrzycę przed insuliną"
+from = "Dzieci z cukrzycą typu pierwszego"
+to = "odsuwała śmierć"

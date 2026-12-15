@@ -1,0 +1,223 @@
+# Invented lecture (LLD §13.1). `{written|spoken}`: spelling of the transcript | words for the voice.
+# `chapter`: the chapter of the session script the passage talks about (ADR-0038); none: not in it.
+session = "Historia prawa"
+file = "Wykład 02 - średniowiecze.avi"
+title = "Prawo w średniowieczu"
+voice = "darkman"
+seed = 122
+audio = "mp3_vbr"
+index = true
+
+[[passages]]
+heading = "Przypomnienie"
+chapter = "Kodyfikacja Justyniana"
+sentences = [
+  "Dzień dobry, przypomnę, na czym skończyliśmy.",
+  "Justynian zebrał prawo rzymskie w zbiorze nazwanym później {Corpus Iuris Civilis|Korpus Juris Cywilis}.",
+  "Na zachodzie Europy Digesta na kilkaset lat prawie zniknęły z użycia.",
+  "Najważniejszy rękopis przechowywano w Pizie, a potem zabrali go Florentczycy, dlatego nazywa się go dziś florenckim.",
+]
+
+[[passages]]
+heading = "Irneriusz"
+chapter = "Glosatorzy"
+sentences = [
+  "Pod koniec jedenastego wieku w Bolonii zaczął wykładać prawo rzymskie Irneriusz.",
+  "Nazywano go latarnią prawa, po łacinie {lucerna iuris|lucerna juris}.",
+  "Za datę powstania uniwersytetu w Bolonii przyjmuje się umownie rok {1088|tysiąc osiemdziesiąty ósmy}.",
+  "Studenci przyjeżdżali z całej Europy, także z Polski, i sami wybierali swoich profesorów.",
+]
+
+[[passages]]
+heading = "Glosy"
+chapter = "Glosatorzy"
+sentences = [
+  "Irneriusz i jego uczniowie objaśniali tekst krótkimi uwagami zapisywanymi między wierszami i na marginesach.",
+  "Takie uwagi nazywamy glosami, a ich autorów glosatorami.",
+  "Glosa w dzisiejszym znaczeniu to komentarz do wyroku sądu, który piszą profesorowie w czasopismach prawniczych.",
+  "Jeśli ktoś z państwa zostanie na uczelni, napisze pewnie niejedną glosę.",
+]
+
+[[passages]]
+heading = "Czterej doktorzy"
+chapter = "Glosatorzy"
+sentences = [
+  "Czterej uczniowie Irneriusza, {Bulgarus|Bulgarus}, {Martinus|Martinus}, {Jacobus|Jakobus} i Hugo, nazywani byli czterema doktorami.",
+  "W {1158|tysiąc sto pięćdziesiątym ósmym} roku doradzali cesarzowi Fryderykowi Barbarossie na sejmie w {Roncaglii|Ronkalii}.",
+  "Cesarz chciał usłyszeć, że jako następca rzymskich cesarzy ma władzę nad włoskimi miastami.",
+  "Podobno tylko {Martinus|Martinus} powiedział mu dokładnie to, co cesarz chciał usłyszeć, i dostał w nagrodę konia.",
+]
+
+[[passages]]
+heading = "Akursjusz"
+chapter = "Glosatorzy"
+sentences = [
+  "Około {1230|tysiąc dwieście trzydziestego} roku Akursjusz zebrał najważniejsze glosy w jednym dziele, nazwanym {Glossa ordinaria|glosa ordinaria}.",
+  "Zawierało ono blisko sto tysięcy glos.",
+  "Sądy traktowały je niemal jak źródło prawa.",
+  "Mówiono nawet, że czego nie uznaje glosa, tego nie uznaje sąd.",
+]
+
+[[passages]]
+heading = "Bartolus"
+chapter = "Komentatorzy"
+sentences = [
+  "W czternastym wieku pojawili się komentatorzy, zwani też postglosatorami.",
+  "Nie objaśniali już pojedynczych słów, tylko dostosowywali prawo rzymskie do potrzeb włoskich miast i praktyki sądowej.",
+  "Najwybitniejszy z nich, {Bartolus de Saxoferrato|Bartolus de Saksoferato}, żył tylko czterdzieści kilka lat, a zostawił ogromny dorobek.",
+  "Jego uczniem był {Baldus de Ubaldis|Baldus de Ubaldis}.",
+  "Mówiono: {nemo bonus iurista nisi Bartolista|nemo bonus jurista nisi bartolista}, czyli nie ma dobrego prawnika, który nie byłby bartolistą.",
+]
+
+[[passages]]
+heading = "Pecja"
+sentences = [
+  "Krótka dygresja o studiowaniu w średniowieczu.",
+  "Studia prawnicze trwały wtedy znacznie dłużej niż dziś, a książki przepisywano ręcznie i wypożyczano w kawałkach.",
+  "Taki fragment nazywano pecją, a student przepisywał go sam albo płacił kopiście.",
+  "Pomyślcie o tym, kiedy następnym razem będziecie narzekać na drukarkę w bibliotece.",
+]
+
+[[passages]]
+heading = "Gracjan"
+chapter = "Prawo kanoniczne"
+sentences = [
+  "Równolegle w Bolonii rozwijało się prawo kościelne, czyli kanoniczne.",
+  "Około {1140|tysiąc sto czterdziestego} roku mnich Gracjan uporządkował sprzeczne ze sobą przepisy kościelne w dziele nazwanym Dekretem.",
+  "Jego pełny tytuł to {Concordia discordantium canonum|konkordia diskordancjum kanonum}, czyli uzgodnienie niezgodnych kanonów.",
+  "Gracjan pokazywał, jak pogodzić dwa przepisy, które na pierwszy rzut oka sobie przeczą.",
+]
+
+[[passages]]
+heading = "Dekretały"
+chapter = "Prawo kanoniczne"
+sentences = [
+  "W {1234|tysiąc dwieście trzydziestym czwartym} roku papież Grzegorz {IX|Dziewiąty} ogłosił zbiór dekretałów przygotowany przez Rajmunda z {Penyafort|Penjafort}.",
+  "Zbiory te, nazwane później {Corpus Iuris Canonici|Korpus Juris Kanonici}, obowiązywały w Kościele katolickim aż do {1917|tysiąc dziewięćset siedemnastego} roku.",
+  "Prawo kanoniczne wpłynęło na prawo małżeńskie i procesowe w całej Europie.",
+  "Doktor obojga praw, {utriusque iuris|utriuskwe juris}, to ktoś, kto studiował zarówno prawo rzymskie, jak i kanoniczne.",
+]
+
+[[passages]]
+heading = "Kazimierz Wielki"
+chapter = "Statuty polskie i litewskie"
+sentences = [
+  "Przenosimy się do Polski.",
+  "W połowie czternastego wieku Kazimierz Wielki wydał statuty dla Małopolski i Wielkopolski, nazywane wiślickim i piotrkowskim.",
+  "Miały uporządkować prawo zwyczajowe, różne w różnych dzielnicach kraju.",
+  "Kronikarze nazywali go królem chłopów, bo chronił ich przed samowolą panów.",
+]
+
+[[passages]]
+heading = "Statut Łaskiego"
+chapter = "Statuty polskie i litewskie"
+sentences = [
+  "W {1506|tysiąc pięćset szóstym} roku kanclerz Jan Łaski ogłosił drukiem zbiór praw i przywilejów Królestwa.",
+  "Znamy go jako Statut Łaskiego, a wydrukował go w Krakowie Jan Haller.",
+  "Był to jeden z pierwszych drukowanych zbiorów prawa w tej części Europy.",
+]
+
+[[passages]]
+heading = "Statuty litewskie"
+chapter = "Statuty polskie i litewskie"
+sentences = [
+  "W Wielkim Księstwie Litewskim wydano trzy Statuty litewskie, w latach {1529, 1566 i 1588|tysiąc pięćset dwadzieścia dziewięć, tysiąc pięćset sześćdziesiąt sześć i tysiąc pięćset osiemdziesiąt osiem}.",
+  "Trzeci, przygotowany pod kierunkiem Lwa Sapiehy, napisano w języku ruskim.",
+  "Obowiązywał na ziemiach dawnego Księstwa aż do {1840|tysiąc osiemset czterdziestego} roku, czyli długo po rozbiorach.",
+]
+
+[[passages]]
+heading = "Zakończenie"
+sentences = [
+  "To wszystko na dzisiaj.",
+  "Za tydzień wielkie kodeksy: francuski, austriacki, niemiecki i polski.",
+  "Do zobaczenia.",
+]
+
+[terms]
+"Irneriusz" = "twórca szkoły glosatorów w Bolonii"
+"lucerna iuris" = "latarnia prawa, przydomek Irneriusza"
+"glosatorzy" = "autorzy glos do tekstów prawa rzymskiego"
+"Bulgarus" = "jeden z czterech doktorów"
+"Martinus" = "jeden z czterech doktorów"
+"Jacobus" = "jeden z czterech doktorów"
+"Roncaglia" = "miejsce sejmu Fryderyka Barbarossy"
+"Akursjusz" = "autor Glossa ordinaria"
+"Glossa ordinaria" = "zbiór glos z około 1230 roku"
+"postglosatorzy" = "inna nazwa komentatorów"
+"Bartolus de Saxoferrato" = "najwybitniejszy komentator"
+"Baldus de Ubaldis" = "uczeń Bartolusa"
+"pecja" = "wypożyczany fragment książki"
+"Gracjan" = "autor Dekretu"
+"Concordia discordantium canonum" = "tytuł Dekretu Gracjana"
+"Penyafort" = "Rajmund z Penyafort, autor zbioru dekretałów"
+"Corpus Iuris Canonici" = "zbiór prawa kanonicznego"
+"utriusque iuris" = "obojga praw"
+"Haller" = "drukarz Statutu Łaskiego"
+"Sapieha" = "Lew Sapieha, kierował pracami nad trzecim Statutem litewskim"
+
+[[queries]]
+type = "term"
+text = "glosa"
+from = "Takie uwagi nazywamy glosami"
+to = "niejedną glosę"
+
+[[queries]]
+type = "term"
+text = "Corpus Iuris Canonici"
+from = "obowiązywały w Kościele katolickim"
+to = "obowiązywały w Kościele katolickim"
+
+[[queries]]
+type = "term"
+text = "pecja"
+from = "wypożyczano w kawałkach"
+to = "płacił kopiście"
+
+[[queries]]
+type = "name"
+text = "Bartolus de Saxoferrato"
+from = "Najwybitniejszy z nich"
+to = "nie byłby bartolistą"
+
+[[queries]]
+type = "name"
+text = "Akursjusz"
+from = "Akursjusz zebrał"
+to = "nie uznaje sąd"
+
+[[queries]]
+type = "name"
+text = "Lew Sapieha"
+from = "Trzeci, przygotowany"
+to = "długo po rozbiorach"
+
+[[queries]]
+type = "phrase"
+text = "czterej doktorzy"
+from = "Czterej uczniowie Irneriusza"
+to = "dostał w nagrodę konia"
+
+[[queries]]
+type = "phrase"
+text = "Statut Łaskiego"
+from = "kanclerz Jan Łaski"
+to = "jeden z pierwszych drukowanych"
+
+[[queries]]
+type = "descriptive"
+text = "kim był doktor obojga praw"
+from = "Doktor obojga praw"
+to = "Doktor obojga praw"
+
+[[queries]]
+type = "descriptive"
+text = "jak godzono sprzeczne przepisy kościelne"
+from = "mnich Gracjan"
+to = "na pierwszy rzut oka sobie przeczą"
+
+[[queries]]
+type = "descriptive"
+text = "dlaczego Kazimierza Wielkiego nazywano królem chłopów"
+from = "Kronikarze nazywali go"
+to = "Kronikarze nazywali go"

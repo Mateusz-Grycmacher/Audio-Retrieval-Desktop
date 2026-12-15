@@ -1,0 +1,259 @@
+# Invented lecture (LLD §13.1). `{written|spoken}`: spelling of the transcript | words for the voice.
+# `chapter`: the chapter of the session script the passage talks about (ADR-0038); none: not in it.
+session = "Farmakologia"
+file = "zajecia_1_antybiotyki.avi"
+title = "Antybiotyki"
+voice = "mc_speech"
+seed = 111
+audio = "mp3_vbr"
+index = true
+
+[[passages]]
+heading = "Powitanie"
+sentences = [
+  "Dzień dobry państwu, nazywam się Zofia Wierzbicka i poprowadzę z państwem trzy wykłady z farmakologii.",
+  "Nie będziemy uczyć się dawek na pamięć, tylko zobaczymy, skąd wzięły się leki, których używamy codziennie.",
+  "Dzisiaj antybiotyki, potem leki przeciwbólowe, a na końcu insulina.",
+]
+
+[[passages]]
+heading = "Świat bez antybiotyków"
+sentences = [
+  "Wyobraźcie sobie państwo szpital sto lat temu.",
+  "Zadrapanie od róży albo zapalenie płuc mogło skończyć się śmiercią w ciągu kilku dni.",
+  "Chirurdzy potrafili już operować w znieczuleniu, ale bali się zakażeń bardziej niż samej operacji.",
+  "Na oddziałach położniczych gorączka połogowa zabijała młode matki.",
+  "Ignaz {Semmelweis|Zemelwajs} pokazał, że wystarczy myć ręce w roztworze wapna chlorowanego, ale koledzy go wyśmiali.",
+]
+
+[[passages]]
+heading = "Prontosil"
+chapter = "Sulfonamidy"
+sentences = [
+  "Pierwszy przełom przyszedł z laboratorium firmy chemicznej, a nie ze szpitala.",
+  "W {1932|tysiąc dziewięćset trzydziestym drugim} roku Gerhard {Domagk|Domak} badał w firmie {Bayer|Bajer} barwniki, które miały zabijać bakterie.",
+  "Czerwony barwnik {Prontosil|Prontozil} uratował myszy zakażone paciorkowcami.",
+  "Podobno {Domagk|Domak} podał go potem własnej córce, której po zakażeniu groziła amputacja ręki.",
+  "Czy ktoś wie, co ciekawego było w tym barwniku?",
+  "Dokładnie, w probówce nie działał wcale.",
+]
+answer = "Działał tylko w organizmie."
+
+[[passages]]
+heading = "Instytut Pasteura"
+chapter = "Sulfonamidy"
+sentences = [
+  "Wyjaśnienie znaleźli Francuzi z Instytutu Pasteura, małżeństwo {Tréfouël|Trefuel} i Daniel {Bovet|Bowe}.",
+  "W organizmie z {Prontosilu|Prontozilu} powstaje sulfanilamid i to on hamuje bakterie.",
+  "Sulfonamidy hamują syntezę kwasu foliowego w komórkach bakterii, dlatego działają bakteriostatycznie.",
+  "Bakteriostatycznie znaczy, że zatrzymują namnażanie, a resztę pracy wykonuje układ odpornościowy.",
+  "Sulfanilamid nie był chroniony patentem, więc po kilku latach produkowały go dziesiątki firm.",
+]
+
+[[passages]]
+heading = "Nobel Domagka"
+chapter = "Sulfonamidy"
+sentences = [
+  "{Domagk|Domak} otrzymał Nagrodę Nobla w {1939|tysiąc dziewięćset trzydziestym dziewiątym} roku.",
+  "Władze Niemiec zmusiły go do odrzucenia nagrody, a gestapo na krótko go aresztowało.",
+  "Medal odebrał dopiero po wojnie, ale pieniędzy już mu nie wypłacono.",
+]
+
+[[passages]]
+heading = "Fleming"
+chapter = "Penicylina"
+sentences = [
+  "Teraz najbardziej znana historia w farmakologii.",
+  "We wrześniu {1928|tysiąc dziewięćset dwudziestego ósmego} roku Alexander Fleming wrócił z urlopu do swojej pracowni w szpitalu {St Mary's|Sent Merys} w Londynie.",
+  "Na jednej z zapomnianych płytek z gronkowcami wyrosła pleśń, a wokół niej bakterie zniknęły.",
+  "Pleśń należała do gatunku {Penicillium notatum|penicilium notatum}, więc substancję nazwał penicyliną.",
+  "Fleming opisał odkrycie, ale nie potrafił oczyścić penicyliny w ilości wystarczającej do leczenia.",
+]
+
+[[passages]]
+heading = "Lizozym"
+chapter = "Penicylina"
+sentences = [
+  "Fleming nie trafił na penicylinę zupełnie przypadkiem, bo od lat szukał substancji niszczących bakterie.",
+  "Kilka lat wcześniej odkrył lizozym, enzym obecny we łzach i ślinie, podobno wtedy, gdy miał katar i kropla z nosa spadła na płytkę.",
+  "Lizozym niszczył jednak głównie niegroźne bakterie, więc nie nadawał się na lek.",
+]
+
+[[passages]]
+heading = "Oksford"
+chapter = "Penicylina"
+sentences = [
+  "Dziesięć lat później penicyliną zajęli się w Oksfordzie Howard {Florey|Flori} i Ernst {Chain|Czejn}.",
+  "Metodę wytwarzania opracował Norman {Heatley|Hitli}, który hodował pleśń w naczyniach przypominających szpitalne baseny.",
+  "Pierwszym pacjentem był w {1941|tysiąc dziewięćset czterdziestym pierwszym} roku policjant Albert Alexander, którego stan wyraźnie się poprawił.",
+  "Niestety zabrakło leku i pacjent zmarł, chociaż penicylinę odzyskiwano nawet z jego moczu.",
+]
+
+[[passages]]
+heading = "Jak działa penicylina"
+chapter = "Penicylina"
+sentences = [
+  "Penicylina, podobnie jak inne antybiotyki beta-laktamowe, hamuje budowę ściany komórkowej bakterii i działa bakteriobójczo.",
+  "Bakteria rośnie, ściana nie nadąża i komórka po prostu pęka.",
+  "Nasze komórki nie mają ściany komórkowej, dlatego penicylina jest dla nas tak mało toksyczna.",
+  "Największym problemem bywa uczulenie, które może skończyć się wstrząsem anafilaktycznym.",
+]
+
+[[passages]]
+heading = "Peoria"
+chapter = "Penicylina"
+sentences = [
+  "W czasie wojny produkcję przeniesiono do Stanów Zjednoczonych, do laboratorium w {Peorii|Peorii}.",
+  "Szukano tam wydajniejszych szczepów pleśni, a najlepszy znaleziono na spleśniałym melonie z miejscowego targu.",
+  "Przed lądowaniem w Normandii penicyliny było już tyle, że wystarczyło jej dla rannych żołnierzy.",
+  "W {1945|tysiąc dziewięćset czterdziestym piątym} roku Fleming, {Florey|Flori} i {Chain|Czejn} otrzymali Nagrodę Nobla.",
+]
+
+[[passages]]
+heading = "Waksman i Schatz"
+chapter = "Streptomycyna"
+sentences = [
+  "Penicylina nie działała jednak na prątki gruźlicy.",
+  "Szukał na nie leku w glebie Selman Waksman z Uniwersytetu {Rutgersa|Ratgersa}, urodzony w Imperium Rosyjskim.",
+  "W {1943|tysiąc dziewięćset czterdziestym trzecim} roku jego doktorant Albert {Schatz|Szac} wyizolował z promieniowców streptomycynę.",
+  "Był to pierwszy antybiotyk skuteczny przeciwko prątkom gruźlicy.",
+  "Nagrodę Nobla dostał tylko Waksman, a {Schatz|Szac} musiał walczyć w sądzie o uznanie swojego udziału.",
+]
+
+[[passages]]
+heading = "Sanatoria"
+sentences = [
+  "Krótka dygresja o gruźlicy.",
+  "Przed streptomycyną chorych wysyłano do sanatoriów w górach, gdzie leżeli na werandach i oddychali świeżym powietrzem.",
+  "W Polsce słynęły sanatoria w Zakopanem i w Otwocku.",
+  "Wiele z tych drewnianych budynków stoi do dziś.",
+]
+
+[[passages]]
+heading = "Oporność"
+chapter = "Oporność na antybiotyki"
+sentences = [
+  "Już Fleming w swoim wykładzie noblowskim ostrzegał, że zbyt małe dawki penicyliny uodpornią bakterie.",
+  "Bakterie bronią się na kilka sposobów.",
+  "Wytwarzają enzymy rozkładające lek, takie jak beta-laktamazy, zmieniają miejsce, na które lek działa, albo wypompowują go z komórki.",
+  "Najgroźniejszy w szpitalach jest gronkowiec złocisty oporny na metycylinę, czyli {MRSA|em er es a}.",
+  "W jego zakażeniach stosuje się między innymi wankomycynę, jeden z leków ostatniej szansy.",
+]
+
+[[passages]]
+heading = "Co możemy zrobić"
+chapter = "Oporność na antybiotyki"
+sentences = [
+  "Co z tego wynika dla nas?",
+  "Antybiotyk nie działa na wirusy, więc przy zwykłym przeziębieniu nic nie pomoże.",
+  "Kurację trzeba prowadzić tak, jak zalecił lekarz, a nie przerywać jej po dwóch dniach, kiedy poczujemy się lepiej.",
+  "Nie wolno też dawać innym resztek antybiotyku z domowej apteczki.",
+]
+
+[[passages]]
+heading = "Antybiotyki w hodowli"
+sentences = [
+  "Jeszcze jedna rzecz, o której mało się mówi.",
+  "W wielu krajach większość antybiotyków nie trafia do ludzi, tylko do zwierząt hodowlanych.",
+  "Przez lata dodawano je do paszy, bo zwierzęta szybciej przybierały na wadze.",
+  "W Unii Europejskiej zakazano tego w {2006|dwa tysiące szóstym} roku.",
+  "Bakterie oporne z ferm mogą przekazywać geny oporności bakteriom, które zakażają ludzi.",
+]
+
+[[passages]]
+heading = "Zakończenie"
+sentences = [
+  "Na dzisiaj kończymy.",
+  "Za tydzień porozmawiamy o lekach przeciwbólowych, od kory wierzby po morfinę.",
+  "Proszę przejrzeć w skrypcie rozdział o aspirynie.",
+  "Dziękuję i do zobaczenia.",
+]
+
+[terms]
+"Semmelweis" = "lekarz, wprowadził mycie rąk w wapnie chlorowanym"
+"Domagk" = "odkrywca działania Prontosilu"
+"Prontosil" = "barwnik, z którego w organizmie powstaje sulfanilamid"
+"Tréfouël" = "badacze z Instytutu Pasteura"
+"Bovet" = "badacz z Instytutu Pasteura"
+"sulfanilamid" = "czynna postać Prontosilu"
+"bakteriostatycznie" = "hamując namnażanie bakterii"
+"Penicillium notatum" = "pleśń wytwarzająca penicylinę"
+"Florey" = "oczyścił penicylinę w Oksfordzie"
+"Chain" = "oczyścił penicylinę w Oksfordzie"
+"Heatley" = "opracował metodę wytwarzania penicyliny"
+"Peoria" = "miasto laboratorium produkcji penicyliny"
+"beta-laktamowe" = "grupa antybiotyków z penicyliną"
+"Waksman" = "kierownik pracowni, w której odkryto streptomycynę"
+"Schatz" = "odkrywca streptomycyny"
+"Rutgersa" = "uniwersytet Waksmana"
+"streptomycyna" = "pierwszy lek skuteczny w gruźlicy"
+"beta-laktamazy" = "enzymy bakterii rozkładające antybiotyki"
+"MRSA" = "gronkowiec złocisty oporny na metycylinę"
+"wankomycyna" = "antybiotyk stosowany w zakażeniach MRSA"
+"lizozym" = "enzym łez i śliny, odkryty przez Fleminga"
+
+[[queries]]
+type = "term"
+text = "Prontosil"
+from = "Czerwony barwnik"
+to = "nie działał wcale"
+
+[[queries]]
+type = "term"
+text = "beta-laktamazy"
+from = "Wytwarzają enzymy rozkładające lek"
+to = "Wytwarzają enzymy rozkładające lek"
+
+[[queries]]
+type = "term"
+text = "MRSA"
+from = "Najgroźniejszy w szpitalach"
+to = "leków ostatniej szansy"
+
+[[queries]]
+type = "name"
+text = "Florey i Chain"
+from = "Dziesięć lat później penicyliną"
+to = "hodował pleśń"
+
+[[queries]]
+type = "name"
+text = "Albert Schatz"
+from = "jego doktorant Albert"
+to = "o uznanie swojego udziału"
+
+[[queries]]
+type = "name"
+text = "Semmelweis"
+from = "pokazał, że wystarczy myć ręce"
+to = "pokazał, że wystarczy myć ręce"
+
+[[queries]]
+type = "phrase"
+text = "pleśń na płytce z gronkowcami"
+from = "Na jednej z zapomnianych płytek"
+to = "nazwał penicyliną"
+
+[[queries]]
+type = "phrase"
+text = "spleśniały melon"
+from = "Szukano tam wydajniejszych"
+to = "Szukano tam wydajniejszych"
+
+[[queries]]
+type = "descriptive"
+text = "dlaczego penicylina nie szkodzi ludzkim komórkom"
+from = "Bakteria rośnie, ściana"
+to = "tak mało toksyczna"
+
+[[queries]]
+type = "descriptive"
+text = "jak leczono gruźlicę przed antybiotykami"
+from = "Przed streptomycyną"
+to = "stoi do dziś"
+
+[[queries]]
+type = "descriptive"
+text = "czy antybiotyk pomoże na przeziębienie"
+from = "Antybiotyk nie działa na wirusy"
+to = "domowej apteczki"

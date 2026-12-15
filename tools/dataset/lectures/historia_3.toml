@@ -1,0 +1,251 @@
+# Invented lecture (LLD §13.1). `{written|spoken}`: spelling of the transcript | words for the voice.
+# `chapter`: the chapter of the session script the passage talks about (ADR-0038); none: not in it.
+session = "Historia techniki"
+file = "cz_03_lacznosc.avi"
+title = "Telefon i radio"
+voice = "darkman"
+seed = 103
+audio = "mp3_cbr"
+index = false
+
+[[passages]]
+heading = "Powitanie"
+sentences = [
+  "Dzień dobry, to nasz ostatni wykład w tym cyklu.",
+  "Obiecałem pytania na początek, więc proszę odłożyć telefony, chociaż dzisiaj właśnie o nich będzie.",
+]
+
+[[passages]]
+heading = "Bell i Gray"
+chapter = "Telefon"
+sentences = [
+  "Kto złożył wniosek patentowy na telefon czternastego lutego {1876|tysiąc osiemset siedemdziesiątego szóstego} roku?",
+  "Zgadza się, Alexander Graham Bell, ale tego samego dnia w tym samym urzędzie pojawił się Elisha {Gray|Grej}.",
+  "{Gray|Grej} złożył tylko tak zwane zastrzeżenie, czyli zapowiedź przyszłego patentu.",
+  "Do dziś historycy spierają się, czyj dokument trafił do urzędu wcześniej.",
+  "Patent dostał Bell i to on przeszedł do historii.",
+]
+answer = "Bell."
+
+[[passages]]
+heading = "Pierwsza rozmowa"
+chapter = "Telefon"
+sentences = [
+  "Kilka dni po otrzymaniu patentu Bell przeprowadził pierwszą udaną rozmowę.",
+  "Według jego notatek poprosił asystenta, Thomasa {Watsona|Łotsona}, żeby do niego przyszedł, bo chce go widzieć.",
+  "{Watson|Łotson} siedział w sąsiednim pokoju i usłyszał to w słuchawce.",
+  "Bell był z zawodu nauczycielem głuchych, jego matka słabo słyszała, a żona była niesłysząca.",
+]
+
+[[passages]]
+heading = "Meucci"
+chapter = "Telefon"
+sentences = [
+  "Trzecim kandydatem do tytułu wynalazcy telefonu jest Antonio {Meucci|Meuczi}.",
+  "Był włoskim emigrantem w Nowym Jorku i już na początku lat siedemdziesiątych złożył zastrzeżenie dotyczące swojego urządzenia, nazwanego {telettrofono|teletrofono}.",
+  "Nie miał pieniędzy, żeby je odnowić, i jego prawa wygasły.",
+  "W {2002|dwa tysiące drugim} roku Izba Reprezentantów Stanów Zjednoczonych przyjęła rezolucję doceniającą jego pracę.",
+]
+
+[[passages]]
+heading = "Ochorowicz"
+chapter = "Telefon"
+sentences = [
+  "Teraz polski wątek, którego w podręcznikach zwykle brakuje.",
+  "Julian Ochorowicz był psychologiem i filozofem, ale też wynalazcą.",
+  "W Paryżu pracował nad mikrofonami i słuchawkami, tak żeby głos dało się przesłać dalej i wyraźniej.",
+  "Przyjaźnił się z Bolesławem Prusem i podobno był pierwowzorem Juliana {Ochockiego|Ochockiego} z Lalki.",
+]
+
+[[passages]]
+heading = "Maxwell"
+chapter = "Fale Maxwella i Hertza"
+sentences = [
+  "Przechodzimy do fal.",
+  "James Clerk {Maxwell|Makswel} opisał pole elektryczne i magnetyczne układem równań, które Oliver {Heaviside|Hewisajd} zapisał później w znanej dziś postaci czterech równań.",
+  "Z równań wynikało, że zmienne pole rozchodzi się jako fala z prędkością światła.",
+  "{Maxwell|Makswel} wywnioskował z tego, że samo światło jest falą elektromagnetyczną.",
+  "Nie doczekał doświadczalnego potwierdzenia, bo zmarł w {1879|tysiąc osiemset siedemdziesiątym dziewiątym} roku.",
+]
+
+[[passages]]
+heading = "Hertz"
+chapter = "Fale Maxwella i Hertza"
+sentences = [
+  "Fale wykrył Heinrich {Hertz|Herc} w {Karlsruhe|Karlsrue}.",
+  "Jego nadajnik iskrowy wytwarzał fale, a odbiornikiem była przerwa w pętli drutu, w której pojawiała się drobna iskra.",
+  "Iskra była tak słaba, że trzeba było ją oglądać w zaciemnionym pokoju.",
+  "Zapytany, do czego to się przyda, {Hertz|Herc} podobno odpowiedział, że do niczego.",
+  "Jednostkę częstotliwości nazwano później jego nazwiskiem.",
+]
+
+[[passages]]
+heading = "Koherer"
+chapter = "Telegrafia bez drutu"
+sentences = [
+  "Żeby odbierać fale z większej odległości, potrzebny był czulszy detektor.",
+  "Służył do tego koherer, czyli szklana rurka z opiłkami metalu.",
+  "Pod wpływem fali opiłki zlepiały się i opór rurki gwałtownie spadał, a potem trzeba było w nią lekko stuknąć, żeby je rozdzielić.",
+  "Koherer opisał Francuz {Édouard Branly|Eduar Branli}, a ulepszył Anglik Oliver {Lodge|Lodż}.",
+]
+
+[[passages]]
+heading = "Popow i Marconi"
+chapter = "Telegrafia bez drutu"
+sentences = [
+  "W {1895|tysiąc osiemset dziewięćdziesiątym piątym} roku Aleksandr Popow pokazał w Petersburgu odbiornik, który rejestrował wyładowania atmosferyczne, czyli burze.",
+  "W Rosji siódmego maja obchodzi się z tego powodu Dzień Radia.",
+  "W tym samym czasie młody Guglielmo {Marconi|Markoni} prowadził próby w posiadłości rodziny pod Bolonią.",
+  "We Włoszech nikt się nim nie zainteresował, więc wyjechał do Anglii i tam opatentował swój system.",
+]
+
+[[passages]]
+heading = "Przez Atlantyk"
+chapter = "Telegrafia bez drutu"
+sentences = [
+  "Dwunastego grudnia {1901|tysiąc dziewięćset pierwszego} roku {Marconi|Markoni} czekał na Nowej Fundlandii przy odbiorniku podłączonym do anteny na latawcu.",
+  "Z Kornwalii, ze stacji w {Poldhu|Poldiu}, nadawano w kółko jedną literę alfabetu {Morse'a|Morsa}.",
+  "Jaka to była litera?",
+  "Tak, trzy kropki, najprostszy sygnał do rozpoznania w szumie.",
+  "Część fizyków do dziś wątpi, czy {Marconi|Markoni} naprawdę coś wtedy usłyszał.",
+  "W {1909|tysiąc dziewięćset dziewiątym} roku dostał wraz z Ferdinandem Braunem Nagrodę Nobla z fizyki.",
+]
+answer = "Es?"
+
+[[passages]]
+heading = "Titanic"
+sentences = [
+  "Mała dygresja, o którą zawsze pytają miłośnicy statków.",
+  "Kiedy w {1912|tysiąc dziewięćset dwunastym} roku tonął {Titanic|Tytanik}, radiooperatorzy firmy {Marconiego|Markoniego} nadawali wezwania o pomoc.",
+  "Dzięki temu przypłynął statek {Carpathia|Karpatia} i uratował ponad siedemset osób.",
+  "Po tej katastrofie wprowadzono przepisy, które nakazywały całodobowy nasłuch radiowy na statkach.",
+]
+
+[[passages]]
+heading = "Fessenden"
+chapter = "Głos w eterze"
+sentences = [
+  "Telegraf bez drutu przesyłał tylko kropki i kreski alfabetu {Morse'a|Morsa}.",
+  "Kanadyjczyk Reginald {Fessenden|Fesenden} chciał przesyłać głos i muzykę.",
+  "Zaproponował falę ciągłą, której amplitudę zmienia dźwięk, czyli modulację amplitudy.",
+  "Według jego relacji w Wigilię {1906|tysiąc dziewięćset szóstego} roku nadał ze stacji w {Brant Rock|Brant Rok} kolędę zagraną na skrzypcach i fragment Ewangelii.",
+  "Radiooperatorzy na statkach usłyszeli nagle w słuchawkach ludzki głos zamiast kropek i kresek.",
+]
+
+[[passages]]
+heading = "Audion"
+chapter = "Głos w eterze"
+sentences = [
+  "Ostatni element tej historii to lampa elektronowa.",
+  "{Lee de Forest|Li de Forest} zbudował w {1906|tysiąc dziewięćset szóstym} roku audion, lampę z trzema elektrodami.",
+  "Dopiero kilka lat później okazało się, że audion potrafi wzmacniać słabe sygnały.",
+  "Bez wzmacniacza nie byłoby ani radia dla wszystkich, ani rozmów telefonicznych przez cały kontynent.",
+]
+
+[[passages]]
+heading = "Radio w Polsce"
+sentences = [
+  "Na koniec jeszcze polski akcent, którego w skrypcie nie ma.",
+  "Polskie Radio zaczęło regularnie nadawać w {1926|tysiąc dziewięćset dwudziestym szóstym} roku z Warszawy.",
+  "Kilka lat później w Raszynie pod Warszawą zbudowano jeden z najsilniejszych nadajników w Europie.",
+  "We wrześniu {1939|tysiąc dziewięćset trzydziestego dziewiątego} roku przez radio przemawiał do mieszkańców prezydent Warszawy Stefan Starzyński.",
+]
+
+[[passages]]
+heading = "Zakończenie cyklu"
+sentences = [
+  "Na tym kończymy cały cykl.",
+  "Zaczęliśmy od lampy naftowej w lwowskiej aptece, a skończyliśmy na radiu, które słychać na całym świecie.",
+  "Zaliczenie odbędzie się za dwa tygodnie w tej samej sali.",
+  "Dziękuję państwu za uwagę i życzę powodzenia.",
+]
+
+[terms]
+"Bell" = "twórca telefonu"
+"Gray" = "złożył zastrzeżenie patentowe tego samego dnia co Bell"
+"Watson" = "asystent Bella"
+"Meucci" = "włoski wynalazca, zastrzeżenie dotyczące telefonu"
+"telettrofono" = "nazwa urządzenia Meucciego"
+"Ochorowicz" = "polski uczony, ulepszał mikrofony i słuchawki"
+"Maxwell" = "twórca teorii pola elektromagnetycznego"
+"Heaviside" = "zapisał równania Maxwella w postaci czterech równań"
+"Hertz" = "potwierdził istnienie fal elektromagnetycznych"
+"Karlsruhe" = "miasto doświadczeń Hertza"
+"koherer" = "detektor fal z opiłkami metalu"
+"Branly" = "opisał koherer"
+"Lodge" = "ulepszył koherer"
+"Popow" = "rosyjski pionier radia"
+"Marconi" = "pionier telegrafii bez drutu"
+"Poldhu" = "stacja nadawcza w Kornwalii"
+"Carpathia" = "statek, który uratował rozbitków"
+"Fessenden" = "pionier nadawania głosu"
+"Brant Rock" = "stacja nadawcza Fessendena"
+"audion" = "lampa elektronowa z trzema elektrodami"
+"Raszyn" = "miejsce silnego nadajnika radiowego"
+"Starzyński" = "prezydent Warszawy w 1939 roku"
+
+[[queries]]
+type = "term"
+text = "koherer"
+from = "Służył do tego koherer"
+to = "ulepszył Anglik"
+
+[[queries]]
+type = "term"
+text = "modulacja amplitudy"
+from = "Zaproponował falę ciągłą"
+to = "Zaproponował falę ciągłą"
+
+[[queries]]
+type = "term"
+text = "audion"
+from = "zbudował w"
+to = "potrafi wzmacniać"
+
+[[queries]]
+type = "name"
+text = "Antonio Meucci"
+from = "Trzecim kandydatem"
+to = "rezolucję doceniającą"
+
+[[queries]]
+type = "name"
+text = "Julian Ochorowicz"
+from = "Julian Ochorowicz był"
+to = "pierwowzorem"
+
+[[queries]]
+type = "name"
+text = "Heinrich Hertz"
+from = "Fale wykrył Heinrich"
+to = "Jednostkę częstotliwości"
+
+[[queries]]
+type = "phrase"
+text = "sygnał przez Atlantyk"
+from = "Dwunastego grudnia"
+to = "naprawdę coś wtedy usłyszał"
+
+[[queries]]
+type = "phrase"
+text = "pierwsza rozmowa telefoniczna"
+from = "Kilka dni po otrzymaniu patentu"
+to = "usłyszał to w słuchawce"
+
+[[queries]]
+type = "descriptive"
+text = "jak radio pomogło przy zatonięciu statku"
+from = "tonął"
+to = "całodobowy nasłuch"
+
+[[queries]]
+type = "descriptive"
+text = "kto pierwszy zgłosił telefon do urzędu patentowego"
+from = "Kto złożył wniosek patentowy"
+to = "przeszedł do historii"
+
+[[queries]]
+type = "descriptive"
+text = "co wynikało z równań Maxwella"
+from = "Z równań wynikało"
+to = "falą elektromagnetyczną"

@@ -1,0 +1,79 @@
+# Invented session script shared by the lectures of one session (LLD §13, ADR-0038).
+# Written as a continuous text, not slides; the lectures say more than it does.
+session = "Historia prawa"
+file = "Skrypt - historia prawa.pdf"
+title = "Historia prawa prywatnego: od Rzymu do kodeksów"
+
+[[chapters]]
+heading = "Ustawa XII tablic"
+paragraphs = [
+  "Najstarszą spisaną ustawą rzymską jest Ustawa XII tablic, przygotowana w latach 451–450 przed naszą erą przez komisję dziesięciu mężów, decemwirów. Spisanie prawa było odpowiedzią na żądania plebejuszy, którzy chcieli znać reguły stosowane przez patrycjuszowskich kapłanów i urzędników. Tekst ustawy nie zachował się; znamy go z cytatów u późniejszych autorów.",
+]
+
+[[chapters]]
+heading = "Gajusz i jego Instytucje"
+paragraphs = [
+  "Około 160 roku naszej ery prawnik znany tylko jako Gajusz napisał Instytucje, podręcznik w czterech księgach. Materiał podzielił na prawo dotyczące osób, rzeczy i powództw, czyli personae, res i actiones; ten układ przejęło wiele późniejszych kodeksów. Rękopis Instytucji odkrył w 1816 roku w Weronie Barthold Georg Niebuhr, pod tekstem nadpisanym w średniowieczu.",
+]
+
+[[chapters]]
+heading = "Juryści okresu klasycznego"
+paragraphs = [
+  "Szczytowym okresem nauki prawa rzymskiego były pierwsze wieki cesarstwa. Najbardziej cenionymi jurystami byli Papinian, Paulus, Ulpian i Modestyn. Ustawa o cytowaniu z 426 roku nakazywała sędziom opierać się na pismach tych czterech prawników oraz Gajusza; przy rozbieżności rozstrzygała większość, a przy równości głosów zdanie Papiniana.",
+  "Wiele zasad sformułowanych przez jurystów klasycznych stosuje się do dziś, na przykład regułę, że nikt nie może przenieść na drugiego więcej praw, niż sam posiada, nemo plus iuris ad alium transferre potest, quam ipse habet.",
+]
+
+[[chapters]]
+heading = "Kodyfikacja Justyniana"
+paragraphs = [
+  "Cesarz Justynian, panujący w latach 527–565, polecił zebrać całe prawo rzymskie. Pracami kierował Trybonian. W latach 529–534 powstały Kodeks z konstytucjami cesarskimi, Digesta, zwane też Pandektami, z wyciągami z pism jurystów w pięćdziesięciu księgach, oraz Instytucje, podręcznik dla studentów. Później dodano Nowele, czyli nowe ustawy Justyniana. Całość nazwano w XVI wieku Corpus Iuris Civilis.",
+]
+
+[[chapters]]
+heading = "Glosatorzy"
+paragraphs = [
+  "Pod koniec XI wieku w Bolonii Irneriusz zaczął wykładać prawo rzymskie na podstawie odnalezionych Digestów. On i jego uczniowie objaśniali tekst krótkimi uwagami zapisywanymi między wierszami i na marginesach, czyli glosami, dlatego nazwano ich glosatorami. Czterej uczniowie Irneriusza, Bulgarus, Martinus, Jacobus i Hugo, doradzali cesarzowi Fryderykowi Barbarossie. Około 1230 roku Akursjusz zebrał glosy w Glossa ordinaria, którą sądy traktowały niemal jak źródło prawa.",
+]
+
+[[chapters]]
+heading = "Komentatorzy"
+paragraphs = [
+  "W XIV wieku komentatorzy, zwani też postglosatorami, dostosowywali prawo rzymskie do potrzeb włoskich miast i praktyki sądowej. Najwybitniejszymi z nich byli Bartolus de Saxoferrato i jego uczeń Baldus de Ubaldis. Autorytet Bartolusa był tak wielki, że mówiono: nemo bonus iurista nisi Bartolista, nie ma dobrego prawnika, który nie byłby bartolistą.",
+]
+
+[[chapters]]
+heading = "Prawo kanoniczne"
+paragraphs = [
+  "Około 1140 roku mnich Gracjan, nauczający w Bolonii, uporządkował w Dekrecie sprzeczne ze sobą przepisy kościelne. W 1234 roku papież Grzegorz IX ogłosił zbiór dekretałów przygotowany przez Rajmunda z Penyafort. Zbiory te, nazwane później Corpus Iuris Canonici, obowiązywały w Kościele katolickim aż do 1917 roku. Prawo kanoniczne wpłynęło między innymi na prawo małżeńskie i procesowe w całej Europie.",
+]
+
+[[chapters]]
+heading = "Statuty polskie i litewskie"
+paragraphs = [
+  "W połowie XIV wieku Kazimierz Wielki wydał statuty dla Małopolski i Wielkopolski, nazywane wiślickim i piotrkowskim. W 1506 roku kanclerz Jan Łaski ogłosił drukiem zbiór praw i przywilejów Królestwa, znany jako Statut Łaskiego.",
+  "W Wielkim Księstwie Litewskim wydano trzy Statuty litewskie, w latach 1529, 1566 i 1588. Trzeci, przygotowany pod kierunkiem Lwa Sapiehy i napisany w języku ruskim, obowiązywał na ziemiach dawnego Księstwa aż do 1840 roku.",
+]
+
+[[chapters]]
+heading = "Kodeks Napoleona"
+paragraphs = [
+  "Francuski kodeks cywilny ogłoszono w 1804 roku. Projekt przygotowała czteroosobowa komisja: Jean-Étienne-Marie Portalis, François Tronchet, Félix Bigot de Préameneu i Jacques de Maleville, a Napoleon osobiście uczestniczył w wielu posiedzeniach Rady Stanu. Kodeks opierał się na równości obywateli wobec prawa, wolności umów i nienaruszalności własności. W Księstwie Warszawskim wprowadzono go w 1808 roku, a na ziemiach dawnego Królestwa Polskiego jego przepisy obowiązywały częściowo do 1946 roku.",
+]
+
+[[chapters]]
+heading = "Kodeks austriacki"
+paragraphs = [
+  "W Austrii w 1811 roku ogłoszono Powszechną księgę ustaw cywilnych, w skrócie ABGB, której głównym autorem był Franz von Zeiller. Kodeks jest krótszy od francuskiego i zawiera wiele ogólnych zasad, które sędzia stosuje w nowych sytuacjach. Z licznymi zmianami obowiązuje w Austrii do dziś, a w Galicji obowiązywał do 1946 roku.",
+]
+
+[[chapters]]
+heading = "Spór o kodyfikację w Niemczech"
+paragraphs = [
+  "W 1814 roku Anton Friedrich Justus Thibaut wezwał do uchwalenia wspólnego kodeksu cywilnego dla wszystkich państw niemieckich. Odpowiedział mu Friedrich Carl von Savigny, twórca szkoły historycznej, według którego prawo wyrasta z ducha narodu i jego czas na kodyfikację jeszcze nie nadszedł. Uczniowie Savigny'ego, pandektyści, tacy jak Bernhard Windscheid, zbudowali precyzyjny system pojęć prawa cywilnego. Na nim oparto niemiecki kodeks cywilny BGB, uchwalony w 1896 roku i obowiązujący od 1 stycznia 1900 roku.",
+]
+
+[[chapters]]
+heading = "Kodyfikacje w Polsce międzywojennej"
+paragraphs = [
+  "Po odzyskaniu niepodległości na ziemiach polskich obowiązywało pięć różnych systemów prawa. W 1919 roku powołano Komisję Kodyfikacyjną, która miała je ujednolicić. Jej największymi osiągnięciami były kodeks karny z 1932 roku, nazywany od nazwiska głównego autora kodeksem Makarewicza, oraz kodeks zobowiązań z 1933 roku, którego projekt przygotowali Ernest Till i Roman Longchamps de Bérier. Jednolity kodeks cywilny uchwalono dopiero w 1964 roku.",
+]

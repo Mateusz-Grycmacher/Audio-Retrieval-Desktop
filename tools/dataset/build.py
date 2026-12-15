@@ -18,7 +18,6 @@ from typing import Literal
 import av
 import numpy as np
 from fpdf import FPDF
-from PIL import Image, ImageDraw, ImageFont
 from piper import PiperVoice, SynthesisConfig
 from tools.dataset.lecture import (
     Lecture,
@@ -27,6 +26,7 @@ from tools.dataset.lecture import (
     read_lecture,
     read_script,
 )
+from tools.dataset.slides import FRAME, Slide, film, slide_for
 from tools.dataset.sound import RATE, Hall, Sound, clip, distant_clip, overlaid, place
 
 from ard.ingest.scan import fingerprint
@@ -35,7 +35,6 @@ HERE = Path(__file__).parent
 FONT = Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")  # dev machine (Linux)
 VOICES = ("darkman", "mc_speech")
 FPS = 5
-SLIDE = (640, 360)
 AUDIENCE = (
     "Masz notatki z zeszłego tygodnia?",
     "Nie wiem, chyba to będzie na kolokwium.",
@@ -67,7 +66,7 @@ class Recording:
     sound: Sound
     sentences: tuple[SpokenSentence, ...]
     events: tuple[Event, ...]
-    slides: tuple[tuple[float, str], ...]  # start, heading
+    slides: tuple[tuple[float, Slide], ...]  # start, slide (ADR-0039)
 
 
 class Sources:
@@ -112,10 +111,11 @@ def record(lecture: Lecture, sources: Sources) -> Recording:
     sentences: list[SpokenSentence] = []
     pieces: list[tuple[float, Sound]] = []
     events: list[Event] = []
-    slides: list[tuple[float, str]] = []
+    slides: list[tuple[float, Slide]] = []
+    camera = np.random.default_rng(lecture.seed + 7919)  # apart from `rng`: speech unchanged
     t = 1.5
     for passage in lecture.passages:
-        slides.append((t - 0.5, passage.heading))
+        slides.append((t - 0.5, slide_for(lecture, passage, camera)))
         answer = passage.answer
         for sentence in passage.sentences:
             tempo = 1 / rng.uniform(0.78, 1.28)
@@ -214,7 +214,7 @@ def write_avi(path: Path, lecture: Lecture, recording: Recording) -> None:
     with av.open(str(path), "w", format="avi") as out:
         codec = "pcm_s16le" if lecture.audio == "pcm" else "libmp3lame"
         video = out.add_stream("mpeg4", rate=FPS)
-        video.width, video.height = SLIDE
+        video.width, video.height = FRAME
         video.pix_fmt = "yuv420p"
         video.codec_context.gop_size = 10 * FPS
         audio = out.add_stream(codec, rate=RATE, layout="mono")
@@ -224,7 +224,8 @@ def write_avi(path: Path, lecture: Lecture, recording: Recording) -> None:
         elif lecture.audio == "mp3_cbr":
             audio.codec_context.bit_rate = 64_000
         pcm = (np.clip(recording.sound, -1, 1) * 32767).astype(np.int16)
-        pictures = [(at, _slide(lecture.title, heading)) for at, heading in recording.slides]
+        camera = np.random.default_rng(lecture.seed + 104729)
+        pictures = [(at, film(slide, camera)) for at, slide in recording.slides]
         for second in range(len(pcm) // RATE + 1):
             for n in range(second * FPS, (second + 1) * FPS):
                 shown = [p for at, p in pictures if at <= n / FPS] or [pictures[0][1]]
@@ -245,15 +246,6 @@ def write_avi(path: Path, lecture: Lecture, recording: Recording) -> None:
         assert at > 0
         data[at : at + 4] = b"JUNK"
         path.write_bytes(data)
-
-
-def _slide(title: str, heading: str) -> Image.Image:
-    picture = Image.new("RGB", SLIDE, "white")
-    draw = ImageDraw.Draw(picture)
-    draw.rectangle((0, 0, SLIDE[0], 46), fill="#23395b")
-    draw.text((16, 14), title, font=ImageFont.truetype(str(FONT), 16), fill="white")
-    draw.text((32, 150), heading, font=ImageFont.truetype(str(FONT), 22), fill="black")
-    return picture
 
 
 def write_pdf(path: Path, lecture: Lecture) -> None:
@@ -375,6 +367,7 @@ def build(names: Sequence[str], sources_dir: Path, out: Path, base: Path | None 
                 "sentences": [asdict(s) for s in recording.sentences],
                 "events": [asdict(e) for e in recording.events],
                 "terms": sorted(lecture.terms),
+                "slides": _slide_times(recording, duration),
             },
         )
         recordings.append(
@@ -411,6 +404,20 @@ def build(names: Sequence[str], sources_dir: Path, out: Path, base: Path | None 
         out / "manifest.json",
         {p.relative_to(out).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in files},
     )
+
+
+def _slide_times(recording: Recording, duration: float) -> list[dict[str, object]]:
+    """What the camera showed and when: `lines` empty when no slide was visible."""
+    starts = [at for at, _ in recording.slides] + [duration]
+    return [
+        {
+            "start_s": round(max(at, 0.0), 3),
+            "end_s": round(end, 3),
+            "lines": list(slide.lines),
+            "view": slide.view,
+        }
+        for (at, slide), end in zip(recording.slides, starts[1:], strict=True)
+    ]
 
 
 def _mkdir(path: Path) -> Path:

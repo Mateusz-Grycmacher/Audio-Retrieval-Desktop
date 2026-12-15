@@ -9,6 +9,9 @@ Short invented Polish lectures for tests: recordings, exact transcripts, PDF scr
    uv run --group dataset python -m tools.dataset build --sources DIR --out DIR [LECTURE …]
    ```
 
+   With `--base DIR` an earlier built set is copied unchanged and only the lectures it does not hold are built (v2: `--base` the unpacked v1).
+   Session scripts shared by the lectures of a session are in `scripts/`; the camera views of the slides are drawn in `slides.py`.
+
 3. The user listens to the recordings and reads the PDF files. Nothing is published before that.
 4. After the user's consent:
 

@@ -1,0 +1,261 @@
+# Invented lecture (LLD §13.1). `{written|spoken}`: spelling of the transcript | words for the voice.
+# `chapter`: the chapter of the session script the passage talks about (ADR-0038); none: not in it.
+session = "Farmakologia"
+file = "zajecia_2_leki_przeciwbolowe.avi"
+title = "Leki przeciwbólowe"
+voice = "mc_speech"
+seed = 112
+audio = "mp3_cbr"
+index = true
+
+[[passages]]
+heading = "Pytanie z zeszłego tygodnia"
+chapter = "Oporność na antybiotyki"
+sentences = [
+  "Dzień dobry, zanim zaczniemy, jedno pytanie z zeszłego tygodnia.",
+  "Ktoś zapytał mnie po zajęciach, czy oporność na antybiotyki może zniknąć.",
+  "Czasem tak, bo geny oporności kosztują bakterię energię i bez antybiotyku tracą przewagę.",
+  "Niestety dzieje się to powoli, dużo wolniej niż powstawanie oporności.",
+]
+
+[[passages]]
+heading = "Ból"
+sentences = [
+  "Dzisiaj zajmiemy się bólem.",
+  "Ból jest sygnałem ostrzegawczym, a ludzie, którzy od urodzenia go nie czują, często nie zauważają poważnych urazów.",
+  "Problem zaczyna się wtedy, gdy ból trwa miesiącami i sam staje się chorobą.",
+]
+
+[[passages]]
+heading = "Kora wierzby"
+chapter = "Kora wierzby i aspiryna"
+sentences = [
+  "Wyciągi z kory wierzby stosowano przeciw gorączce i bólowi od starożytności.",
+  "Wspominają o nich teksty przypisywane Hipokratesowi.",
+  "W {1763|tysiąc siedemset sześćdziesiątym trzecim} roku angielski pastor Edward Stone opisał w liście do Towarzystwa Królewskiego, jak leczył gorączkę sproszkowaną korą wierzby.",
+  "Stone rozumował, że lekarstwo powinno rosnąć tam, gdzie choroba, a wierzby rosną na podmokłych terenach, gdzie często chorowano na gorączkę.",
+]
+
+[[passages]]
+heading = "Salicyna"
+chapter = "Kora wierzby i aspiryna"
+sentences = [
+  "W dziewiętnastym wieku chemicy wyodrębnili z kory salicynę, od łacińskiej nazwy wierzby, {Salix|saliks}.",
+  "Z salicyny otrzymano kwas salicylowy, który działał, ale bardzo podrażniał żołądek.",
+  "Pacjenci przyjmujący duże dawki skarżyli się na bóle brzucha i krwawienia.",
+]
+
+[[passages]]
+heading = "Hoffmann"
+chapter = "Kora wierzby i aspiryna"
+sentences = [
+  "W {1897|tysiąc osiemset dziewięćdziesiątym siódmym} roku Felix {Hoffmann|Hofman} z firmy {Bayer|Bajer} otrzymał czysty kwas acetylosalicylowy.",
+  "Według rodzinnej opowieści chciał ulżyć ojcu, który chorował na reumatyzm.",
+  "Arthur {Eichengrün|Ajchengrin}, jego przełożony, twierdził po latach, że to on kierował pracami, a jego rolę pomijano, bo był Żydem.",
+  "Lek trafił do sprzedaży w {1899|tysiąc osiemset dziewięćdziesiątym dziewiątym} roku pod nazwą {Aspirin|aspirin}.",
+]
+
+[[passages]]
+heading = "Znak towarowy"
+chapter = "Kora wierzby i aspiryna"
+sentences = [
+  "Ciekawostka prawna.",
+  "Po pierwszej wojnie światowej firma {Bayer|Bajer} straciła w wielu krajach prawa do nazwy {Aspirin|aspirin}.",
+  "Dlatego w Stanach Zjednoczonych aspiryna stała się zwykłą nazwą leku, a w Niemczech nadal jest znakiem towarowym.",
+]
+
+[[passages]]
+heading = "John Vane"
+chapter = "Mechanizm działania NLPZ"
+sentences = [
+  "Przez ponad siedemdziesiąt lat nikt nie wiedział, jak aspiryna działa.",
+  "Wyjaśnił to dopiero w {1971|tysiąc dziewięćset siedemdziesiątym pierwszym} roku brytyjski farmakolog John {Vane|Wejn}.",
+  "Niesteroidowe leki przeciwzapalne hamują cyklooksygenazę, enzym wytwarzający prostaglandyny.",
+  "Prostaglandyny uwrażliwiają zakończenia nerwowe na ból, podnoszą temperaturę ciała i nasilają stan zapalny.",
+  "{Vane|Wejn} otrzymał za to Nagrodę Nobla razem z dwoma Szwedami, {Sune Bergströmem|Sune Berjstremem} i {Bengtem Samuelssonem|Bentem Samuelsonem}.",
+]
+
+[[passages]]
+heading = "Dwie cyklooksygenazy"
+chapter = "Mechanizm działania NLPZ"
+sentences = [
+  "Cyklooksygenaza występuje w dwóch odmianach.",
+  "{COX-1|koks jeden} chroni między innymi błonę śluzową żołądka, a {COX-2|koks dwa} powstaje głównie w stanie zapalnym.",
+  "Dlatego leki hamujące obie odmiany mogą uszkadzać żołądek.",
+  "Aspiryna wiąże się z enzymem na trwałe, a płytki krwi nie mają jądra i nie potrafią wytworzyć nowego enzymu.",
+  "Dlatego małe dawki aspiryny utrudniają zlepianie się płytek przez kilka dni, aż szpik wytworzy nowe.",
+]
+
+[[passages]]
+heading = "Ibuprofen"
+chapter = "Ibuprofen i paracetamol"
+sentences = [
+  "Ibuprofen opracowali w latach sześćdziesiątych Stewart Adams i John {Nicholson|Nikolson} w brytyjskiej firmie {Boots|Buts}.",
+  "Szukali leku na reumatyzm, który byłby łagodniejszy dla żołądka niż aspiryna.",
+  "Adams podobno sprawdził nowy lek na sobie, kiedy przed ważnym wystąpieniem bolała go głowa po wieczorze z przyjaciółmi.",
+  "Ibuprofen jest dziś jednym z najczęściej kupowanych leków bez recepty.",
+]
+
+[[passages]]
+heading = "Paracetamol"
+chapter = "Ibuprofen i paracetamol"
+sentences = [
+  "Paracetamol ma dziwną historię.",
+  "Otrzymał go pod koniec dziewiętnastego wieku amerykański chemik Harmon {Northrop|Nortrop} {Morse|Mors}.",
+  "Joseph von Mering sprawdził go u pacjentów, ale niesłusznie uznał za szkodliwy, i lek odłożono na pół wieku.",
+  "Paracetamol działa przeciwbólowo i przeciwgorączkowo, ale prawie nie działa przeciwzapalnie.",
+  "W przedawkowaniu uszkadza wątrobę, a odtrutką jest {N-acetylocysteina|en acetylocysteina}, którą trzeba podać szybko.",
+]
+
+[[passages]]
+heading = "Ten sam von Mering"
+chapter = "Trzustka i cukrzyca"
+sentences = [
+  "Zapamiętajcie państwo nazwisko von Meringa, bo spotkamy je jeszcze za tydzień.",
+  "To ten sam badacz, który razem z Oskarem Minkowskim usunął psu trzustkę i wywołał u niego cukrzycę.",
+]
+
+[[passages]]
+heading = "Opium"
+chapter = "Morfina i opioidy"
+sentences = [
+  "Samo opium, czyli zaschnięty sok z niedojrzałych makówek, znano od tysięcy lat.",
+  "W dziewiętnastym wieku Wielka Brytania prowadziła z Chinami dwie wojny opiumowe, bo chciała dalej sprzedawać tam opium.",
+  "W Europie sprzedawano laudanum, czyli nalewkę z opium, którą podawano nawet niemowlętom przy ząbkowaniu.",
+]
+
+[[passages]]
+heading = "Morfina"
+chapter = "Morfina i opioidy"
+sentences = [
+  "Na koniec najsilniejsze leki przeciwbólowe.",
+  "Na początku dziewiętnastego wieku młody aptekarz Friedrich {Sertürner|Zertyrner} wyodrębnił z opium morfinę.",
+  "Nazwał ją od imienia Morfeusza, boga snów, bo po dużych dawkach zwierzęta i ludzie zasypiali.",
+  "{Sertürner|Zertyrner} testował morfinę na sobie i kolegach, którzy po dużej dawce poważnie się rozchorowali.",
+  "Morfina działa przez receptory opioidowe w ośrodkowym układzie nerwowym.",
+]
+
+[[passages]]
+heading = "Kodeina"
+chapter = "Morfina i opioidy"
+sentences = [
+  "Później z opium wyodrębniono kodeinę, słabszą od morfiny i stosowaną także przeciw kaszlowi.",
+  "Kodeina działa dopiero po przemianie w morfinę w wątrobie.",
+  "U części ludzi ta przemiana jest bardzo szybka, a u innych prawie nie zachodzi, więc ta sama dawka działa zupełnie inaczej.",
+]
+
+[[passages]]
+heading = "Przedawkowanie"
+chapter = "Morfina i opioidy"
+sentences = [
+  "Najgroźniejszym skutkiem przedawkowania opioidów jest zahamowanie oddychania.",
+  "Odwraca je nalokson, który wypiera opioid z receptorów.",
+  "W niektórych krajach nalokson w aerozolu do nosa noszą przy sobie policjanci i ratownicy.",
+  "Kto wie, dlaczego po podaniu naloksonu trzeba pacjenta dalej obserwować?",
+  "Tak, nalokson działa krócej niż wiele opioidów i oddech może znowu zwolnić.",
+]
+answer = "Bo krótko działa."
+
+[[passages]]
+heading = "Ból przewlekły"
+sentences = [
+  "Mała dygresja na koniec.",
+  "Przez lata lekarze bali się przepisywać silne leki przeciwbólowe nawet chorym na nowotwory.",
+  "Hospicja walczyły o to, żeby ludzie nie umierali w cierpieniu.",
+  "Dziś mówi się o dobrym leczeniu bólu, ale też o uzależnieniach, które w niektórych krajach przybrały skalę epidemii.",
+]
+
+[[passages]]
+heading = "Zakończenie"
+sentences = [
+  "Za tydzień ostatni wykład, poświęcony cukrzycy i insulinie.",
+  "Dziękuję państwu.",
+]
+
+[terms]
+"Edward Stone" = "pastor, opisał leczenie gorączki korą wierzby"
+"salicyna" = "substancja z kory wierzby"
+"Salix" = "łacińska nazwa wierzby"
+"Hoffmann" = "chemik firmy Bayer, otrzymał kwas acetylosalicylowy"
+"Eichengrün" = "chemik firmy Bayer, przełożony Hoffmanna"
+"kwas acetylosalicylowy" = "substancja czynna aspiryny"
+"Vane" = "farmakolog, wyjaśnił działanie aspiryny"
+"Bergström" = "współlaureat Nagrody Nobla z 1982 roku"
+"Samuelsson" = "współlaureat Nagrody Nobla z 1982 roku"
+"cyklooksygenaza" = "enzym wytwarzający prostaglandyny"
+"prostaglandyny" = "substancje nasilające ból i zapalenie"
+"COX-2" = "odmiana cyklooksygenazy powstająca w stanie zapalnym"
+"Nicholson" = "współtwórca ibuprofenu"
+"Boots" = "firma, w której opracowano ibuprofen"
+"Northrop Morse" = "chemik, otrzymał paracetamol"
+"N-acetylocysteina" = "odtrutka w przedawkowaniu paracetamolu"
+"Sertürner" = "aptekarz, wyodrębnił morfinę"
+"nalokson" = "antagonista receptorów opioidowych"
+"laudanum" = "nalewka z opium"
+"kodeina" = "alkaloid opium, przemieniany w morfinę"
+
+[[queries]]
+type = "term"
+text = "cyklooksygenaza"
+from = "Niesteroidowe leki przeciwzapalne hamują"
+to = "nasilają stan zapalny"
+
+[[queries]]
+type = "term"
+text = "nalokson"
+from = "Odwraca je nalokson"
+to = "oddech może znowu zwolnić"
+
+[[queries]]
+type = "term"
+text = "N-acetylocysteina"
+from = "W przedawkowaniu uszkadza wątrobę"
+to = "W przedawkowaniu uszkadza wątrobę"
+
+[[queries]]
+type = "name"
+text = "Felix Hoffmann"
+from = "otrzymał czysty kwas acetylosalicylowy"
+to = "pod nazwą"
+
+[[queries]]
+type = "name"
+text = "Sertürner"
+from = "młody aptekarz Friedrich"
+to = "poważnie się rozchorowali"
+
+[[queries]]
+type = "name"
+text = "Edward Stone"
+from = "angielski pastor Edward Stone"
+to = "Stone rozumował"
+
+[[queries]]
+type = "phrase"
+text = "kora wierzby"
+from = "Wyciągi z kory wierzby"
+to = "Wspominają o nich teksty"
+
+[[queries]]
+type = "phrase"
+text = "aspiryna a płytki krwi"
+from = "Aspiryna wiąże się z enzymem"
+to = "aż szpik wytworzy nowe"
+
+[[queries]]
+type = "descriptive"
+text = "dlaczego paracetamol przez długi czas nie był stosowany"
+from = "Joseph von Mering sprawdził"
+to = "Joseph von Mering sprawdził"
+
+[[queries]]
+type = "descriptive"
+text = "czym ibuprofen miał być lepszy od aspiryny"
+from = "Szukali leku na reumatyzm"
+to = "Szukali leku na reumatyzm"
+
+[[queries]]
+type = "descriptive"
+text = "czy bakterie mogą stracić oporność na antybiotyk"
+from = "czy oporność na antybiotyki może zniknąć"
+to = "wolniej niż powstawanie oporności"
