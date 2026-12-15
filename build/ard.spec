@@ -27,7 +27,7 @@ binaries += collect_dynamic_libs("onnxruntime")
 for f in Path(sqlite_vec.__file__).parent.glob("vec0.*"):
     binaries.append((str(f), "sqlite_vec"))
 
-datas = [*copy_metadata("ard"), *collect_data_files("faster_whisper")]
+datas = [*copy_metadata("ard"), *collect_data_files("faster_whisper"), *collect_data_files("wordfreq")]
 
 EXCLUDES = [
     # dev-only and heavy libraries that must never be bundled
@@ -53,7 +53,7 @@ a = Analysis(
     datas=datas,
     hiddenimports=["ard.selftest", "ard.ui.main_window", "sqlite_vec", "ctranslate2", "pynvml",
                    "onnxruntime", "faster_whisper", "av", "morfeusz2", "_morfeusz2",
-                   "ard.core.text.lemma"],
+                   "ard.core.text.lemma", "wordfreq", "pypdfium2", "ard.ingest.script"],
     excludes=EXCLUDES,
     noarchive=False,
 )
